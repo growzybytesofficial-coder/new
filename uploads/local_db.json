@@ -28,35 +28,7 @@
     }
   ],
   "productimages": [],
-  "orders": [
-    {
-      "_id": "6aa2cb9c3939cea8d7ba574f",
-      "orderId": "JIT-77235",
-      "customerName": "Rahul Sharma",
-      "customerEmail": "rahul@example.com",
-      "customerPhone": "9876543210",
-      "shippingAddress": {
-        "addressLine1": "Shop 12, Station Road",
-        "city": "Agra",
-        "state": "Uttar Pradesh",
-        "pincode": "282001"
-      },
-      "items": [
-        {
-          "id": 1,
-          "name": "25 PIN M/M CABLE",
-          "price": 13,
-          "quantity": 5,
-          "total": 65
-        }
-      ],
-      "totalAmount": 65,
-      "paymentMethod": "COD",
-      "status": "Processing",
-      "createdAt": "2026-09-10T15:24:12.888Z",
-      "updatedAt": "2026-09-10T15:24:46.541Z"
-    }
-  ],
+  "orders": [],
   "enquiries": [
     {
       "_id": "6aa2cb873939cea8d7ba574c",

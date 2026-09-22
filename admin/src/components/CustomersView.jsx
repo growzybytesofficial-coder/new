@@ -185,30 +185,41 @@ export default function CustomersView({
   }, [initialSubTab]);
 
   // Actions
+  const persistCustomers = (nextCustomers) => {
+    localStorage.setItem('admin_customers', JSON.stringify(nextCustomers));
+    setCustomers?.(nextCustomers);
+  };
+
   const approveWholesaler = (id) => {
-    setLocalCustomers(prev =>
-      prev.map(c => c._id === id ? { ...c, role: 'wholesaler', status: 'Active' } : c)
-    );
+    setLocalCustomers(prev => {
+      const next = prev.map(c => c._id === id ? { ...c, role: 'wholesaler', status: 'Active' } : c);
+      persistCustomers(next);
+      return next;
+    });
     showToast('Customer B2B trade account approved! Wholesaler status is active.');
   };
 
   const suspendCustomer = (id) => {
-    setLocalCustomers(prev =>
-      prev.map(c => c._id === id ? { ...c, status: 'Suspended' } : c)
-    );
+    setLocalCustomers(prev => {
+      const next = prev.map(c => c._id === id ? { ...c, status: 'Suspended' } : c);
+      persistCustomers(next);
+      return next;
+    });
     showToast('Customer login session suspended.', 'error');
   };
 
   const activateCustomer = (id) => {
-    setLocalCustomers(prev =>
-      prev.map(c => c._id === id ? { ...c, status: 'Active' } : c)
-    );
+    setLocalCustomers(prev => {
+      const next = prev.map(c => c._id === id ? { ...c, status: 'Active' } : c);
+      persistCustomers(next);
+      return next;
+    });
     showToast('Customer login restored to active state.');
   };
 
   const adjustCashback = (id, amount) => {
-    setLocalCustomers(prev =>
-      prev.map(c => {
+    setLocalCustomers(prev => {
+      const next = prev.map(c => {
         if (c._id === id) {
           const current = c.cashbackBalance || 0;
           const next = Math.max(0, current + amount);
@@ -217,8 +228,10 @@ export default function CustomersView({
           return updated;
         }
         return c;
-      })
-    );
+      });
+      persistCustomers(next);
+      return next;
+    });
   };
 
   // Customer Edit Save Handler

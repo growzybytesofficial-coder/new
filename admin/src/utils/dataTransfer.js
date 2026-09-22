@@ -20,11 +20,14 @@ export function downloadFile(content, fileName, mimeType = 'text/plain;charset=u
   const link = document.createElement('a');
   link.setAttribute('href', url);
   link.setAttribute('download', fileName);
-  link.style.visibility = 'hidden';
+  link.style.display = 'none';
   document.body.appendChild(link);
   link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  // Keep the object URL alive until the browser has started the download.
+  window.setTimeout(() => {
+    link.remove();
+    URL.revokeObjectURL(url);
+  }, 1000);
 }
 
 // Convert Array of Objects to CSV string with Excel-friendly UTF-8 BOM
@@ -444,11 +447,16 @@ export function parseHtmlTables(htmlText) {
 
 // Universal master parser: Accepts File object + raw buffer / string, detects type & parses
 export async function parseAnyFile(file) {
-  const fileName = file.name || '';
-  const ext = fileName.split('.').pop().toLowerCase();
+  const fileName = String(file.name || '').trim();
+  const ext = fileName.includes('.') ? fileName.split('.').pop().toLowerCase() : '';
+  const mimeType = String(file.type || '').toLowerCase();
 
   // 1. Binary Excel formats
-  if (['xlsx', 'xls', 'ods', 'xlsm', 'xlsb'].includes(ext)) {
+  if (
+    ['xlsx', 'xls', 'ods', 'xlsm', 'xlsb'].includes(ext) ||
+    mimeType.includes('spreadsheet') ||
+    mimeType.includes('excel')
+  ) {
     const arrayBuffer = await file.arrayBuffer();
     return {
       format: ext.toUpperCase(),
@@ -459,21 +467,21 @@ export async function parseAnyFile(file) {
   // Text-based formats
   const text = await file.text();
 
-  if (['xml', 'rss', 'atom'].includes(ext)) {
+  if (['xml', 'rss', 'atom'].includes(ext) || mimeType.includes('xml')) {
     return {
       format: 'XML',
       rows: parseXml(text)
     };
   }
 
-  if (['json', 'jsonl', 'ndjson'].includes(ext)) {
+  if (['json', 'jsonl', 'ndjson'].includes(ext) || mimeType.includes('json')) {
     return {
       format: ext.toUpperCase(),
       rows: parseJsonOrJsonLines(text)
     };
   }
 
-  if (['yaml', 'yml'].includes(ext)) {
+  if (['yaml', 'yml'].includes(ext) || mimeType.includes('yaml')) {
     return {
       format: 'YAML',
       rows: parseYaml(text)
@@ -487,7 +495,7 @@ export async function parseAnyFile(file) {
     };
   }
 
-  if (['html', 'htm'].includes(ext)) {
+  if (['html', 'htm'].includes(ext) || mimeType.includes('html')) {
     return {
       format: 'HTML',
       rows: parseHtmlTables(text)

@@ -64,7 +64,13 @@ export default function ProductsView({
   const [localStock, setLocalStock] = useState({});
   const [localStatus, setLocalStatus] = useState({});
   const [seoData, setSeoData] = useState(() => {
-    return JSON.parse(localStorage.getItem('admin_product_seo_data')) || {};
+    try {
+      const value = localStorage.getItem('admin_product_seo_data');
+      return value ? JSON.parse(value) : {};
+    } catch {
+      localStorage.removeItem('admin_product_seo_data');
+      return {};
+    }
   });
 
   // Add Product form state

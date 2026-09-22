@@ -47,9 +47,11 @@ export default function ImportModal({
   if (!isOpen) return null;
 
   const handleFileChange = (e) => {
-    const uploadedFile = e.target.files[0];
+    const uploadedFile = e.target.files?.[0];
     if (!uploadedFile) return;
     processFile(uploadedFile);
+    // Allow selecting the same file again after a failed import or reset.
+    e.target.value = '';
   };
 
   const handleDrop = (e) => {
@@ -108,6 +110,7 @@ export default function ImportModal({
           };
         } else if (type === 'orders') {
           return {
+            _id: r._id || r.order_id || r.orderid || `order-import-${Date.now()}-${idx}`,
             orderId: r.orderid || r.order_id || `ITS-IMP-${Date.now().toString().slice(-5)}-${idx}`,
             customerName: r.customername || r.customer_name || 'Direct Buyer',
             customerEmail: r.customeremail || r.customer_email || 'buyer@example.com',

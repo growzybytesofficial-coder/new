@@ -114,15 +114,26 @@ export default function TaxInvoiceView({
   const invoicePrintRef = useRef(null);
 
   const [invoiceData, setInvoiceData] = useState(() => {
-    const saved = localStorage.getItem('admin_active_invoice');
-    return saved ? JSON.parse(saved) : DEFAULT_ADMIN_INVOICE;
+    try {
+      const saved = localStorage.getItem('admin_active_invoice');
+      return saved ? JSON.parse(saved) : DEFAULT_ADMIN_INVOICE;
+    } catch {
+      localStorage.removeItem('admin_active_invoice');
+      return DEFAULT_ADMIN_INVOICE;
+    }
   });
 
   const [isEditing, setIsEditing] = useState(false);
   const [selectedOrderId, setSelectedOrderId] = useState('');
   const [activeTab, setActiveTab] = useState('preview'); // 'preview', 'editor', 'saved'
   const [savedInvoices, setSavedInvoices] = useState(() => {
-    return JSON.parse(localStorage.getItem('admin_saved_invoices')) || [];
+    try {
+      const saved = localStorage.getItem('admin_saved_invoices');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      localStorage.removeItem('admin_saved_invoices');
+      return [];
+    }
   });
   const [searchFilter, setSearchFilter] = useState('');
   const [isSendingMail, setIsSendingMail] = useState(false);
@@ -338,11 +349,10 @@ export default function TaxInvoiceView({
       if (response.ok || data.success) {
         showToast(`Tax invoice successfully emailed to ${invoiceData.billingEmail}!`, 'success');
       } else {
-        // Fallback notification for demo/sandbox
-        showToast(`Invoice dispatched to ${invoiceData.billingEmail}`, 'success');
+        showToast(data.message || 'Invoice email could not be sent.', 'error');
       }
     } catch (err) {
-      showToast(`Invoice dispatched to ${invoiceData.billingEmail}`, 'success');
+      showToast(`Invoice email failed: ${err.message}`, 'error');
     } finally {
       setIsSendingMail(false);
     }

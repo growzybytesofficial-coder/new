@@ -57,6 +57,16 @@ import Logo from './components/Logo.jsx';
 
 import './index.css';
 
+const readStoredJson = (key, fallback) => {
+  try {
+    const value = localStorage.getItem(key);
+    return value ? JSON.parse(value) : fallback;
+  } catch {
+    localStorage.removeItem(key);
+    return fallback;
+  }
+};
+
 function AdminApp() {
   // Authentication states
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -80,27 +90,27 @@ function AdminApp() {
   const [showAddProduct, setShowAddProduct] = useState(false);
 
   // Loaded/Mock datasets with LocalStorage persistence
-  const [productsList, setProductsList] = useState(() => JSON.parse(localStorage.getItem('admin_products')) || products);
-  const [staffList, setStaffList] = useState(() => JSON.parse(localStorage.getItem('admin_staff')) || defaultStaff);
-  const [categoriesList, setCategoriesList] = useState(() => JSON.parse(localStorage.getItem('admin_categories')) || defaultCategories);
-  const [brandsList, setBrandsList] = useState(() => JSON.parse(localStorage.getItem('admin_brands')) || defaultBrands);
-  const [couponsList, setCouponsList] = useState(() => JSON.parse(localStorage.getItem('admin_coupons')) || defaultCoupons);
-  const [bannersList, setBannersList] = useState(() => JSON.parse(localStorage.getItem('admin_banners')) || defaultBanners);
-  const [blogsList, setBlogsList] = useState(() => JSON.parse(localStorage.getItem('admin_blogs')) || defaultBlogs);
-  const [faqsList, setFaqsList] = useState(() => JSON.parse(localStorage.getItem('admin_faqs')) || defaultFaqs);
-  const [testimonialsList, setTestimonialsList] = useState(() => JSON.parse(localStorage.getItem('admin_testimonials')) || defaultTestimonials);
-  const [suppliersList, setSuppliersList] = useState(() => JSON.parse(localStorage.getItem('admin_suppliers')) || defaultSuppliers);
-  const [logisticsZones, setLogisticsZones] = useState(() => JSON.parse(localStorage.getItem('admin_logistics')) || defaultLogistics);
-  const [appsList, setAppsList] = useState(() => JSON.parse(localStorage.getItem('admin_apps')) || initialApps);
-  const [systemLogs, setSystemLogs] = useState(() => JSON.parse(localStorage.getItem('admin_system_logs')) || initialSystemLogs);
-  const [storeSettings, setStoreSettings] = useState(() => JSON.parse(localStorage.getItem('admin_store_settings')) || {
+  const [productsList, setProductsList] = useState(() => readStoredJson('admin_products', products));
+  const [staffList, setStaffList] = useState(() => readStoredJson('admin_staff', defaultStaff));
+  const [categoriesList, setCategoriesList] = useState(() => readStoredJson('admin_categories', defaultCategories));
+  const [brandsList, setBrandsList] = useState(() => readStoredJson('admin_brands', defaultBrands));
+  const [couponsList, setCouponsList] = useState(() => readStoredJson('admin_coupons', defaultCoupons));
+  const [bannersList, setBannersList] = useState(() => readStoredJson('admin_banners', defaultBanners));
+  const [blogsList, setBlogsList] = useState(() => readStoredJson('admin_blogs', defaultBlogs));
+  const [faqsList, setFaqsList] = useState(() => readStoredJson('admin_faqs', defaultFaqs));
+  const [testimonialsList, setTestimonialsList] = useState(() => readStoredJson('admin_testimonials', defaultTestimonials));
+  const [suppliersList, setSuppliersList] = useState(() => readStoredJson('admin_suppliers', defaultSuppliers));
+  const [logisticsZones, setLogisticsZones] = useState(() => readStoredJson('admin_logistics', defaultLogistics));
+  const [appsList, setAppsList] = useState(() => readStoredJson('admin_apps', initialApps));
+  const [systemLogs, setSystemLogs] = useState(() => readStoredJson('admin_system_logs', initialSystemLogs));
+  const [storeSettings, setStoreSettings] = useState(() => readStoredJson('admin_store_settings', {
     storeName: 'IT SAATHI',
     gstRate: 18,
     storePhone: '+91 80060 33345',
     storeEmail: 'Support@itsaathi.com',
     lowStockLimit: 10,
     globalCashbackPercent: 2
-  });
+  }));
 
   // DB Sync collections
   const [imageMap, setImageMap] = useState({});
@@ -986,6 +996,7 @@ function AdminApp() {
           {activeTab === 'orders' && (
             <OrdersView
               orders={orders}
+              setOrders={setOrders}
               isFetchingOrders={isFetchingOrders}
               orderSearchTerm={orderSearchTerm}
               setOrderSearchTerm={setOrderSearchTerm}
@@ -1048,7 +1059,7 @@ function AdminApp() {
             <DataManagementView
               products={productsList}
               setProductsList={setProductsList}
-              customers={customers.length > 0 ? customers : (JSON.parse(localStorage.getItem('admin_customers')) || [])}
+              customers={customers.length > 0 ? customers : readStoredJson('admin_customers', [])}
               setCustomersList={(newList) => {
                 setCustomers(newList);
                 localStorage.setItem('admin_customers', JSON.stringify(newList));

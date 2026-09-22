@@ -16,6 +16,7 @@ const getDirname = () => {
   }
 };
 const __dirnameResolved = getDirname();
+const repositoryRoot = path.resolve(__dirnameResolved, '..', '..');
 
 
 import authRoutes from './routes/authRoutes.js';
@@ -119,20 +120,22 @@ app.use('/api', (err, req, res, next) => {
 export const setupFrontendRouting = async (targetApp = app) => {
   // Resolve static directories with robust fallbacks
   const candidateAdminDirs = [
+    path.resolve(repositoryRoot, 'dist', 'admin'),
     path.resolve(process.cwd(), 'dist', 'admin'),
     path.resolve(__dirnameResolved, 'admin'),
     path.resolve(__dirnameResolved, '..', 'dist', 'admin'),
-    path.resolve(process.cwd(), 'admin', 'dist'),
-    path.resolve(process.cwd(), 'admin', 'build'),
+    path.resolve(repositoryRoot, 'admin', 'dist'),
+    path.resolve(repositoryRoot, 'admin', 'build'),
   ];
   let adminDist = candidateAdminDirs.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) || candidateAdminDirs[0];
 
   const candidateFrontendDirs = [
+    path.resolve(repositoryRoot, 'dist'),
     path.resolve(process.cwd(), 'dist'),
     path.resolve(__dirnameResolved),
     path.resolve(__dirnameResolved, '..', 'dist'),
-    path.resolve(process.cwd(), 'frontend', 'dist'),
-    path.resolve(process.cwd(), 'frontend', 'build'),
+    path.resolve(repositoryRoot, 'frontend', 'dist'),
+    path.resolve(repositoryRoot, 'frontend', 'build'),
   ];
   let frontendDist = candidateFrontendDirs.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) || candidateFrontendDirs[0];
 
@@ -144,20 +147,31 @@ export const setupFrontendRouting = async (targetApp = app) => {
   // 2. Bundled CJS executable (dist/server.cjs)
   // 3. Frontend static build exists in dist/
   // 4. Or running in Cloud Run container (K_SERVICE is set)
-  const isProduction =
+  const isDevelopment = process.env.NODE_ENV === 'development';
+  const isProduction = !isDevelopment && (
     isBundled ||
     process.env.NODE_ENV === 'production' ||
     hasFrontendDist ||
-    Boolean(process.env.K_SERVICE);
+    Boolean(process.env.K_SERVICE)
+  );
 
   if (!isProduction) {
     console.log('🚀 Setting up Vite development middleware...');
     try {
+      // The admin app is built with a /admin base path, so serve its existing
+      // bundle explicitly while the storefront continues through Vite.
+      if (fs.existsSync(path.join(adminDist, 'index.html'))) {
+        targetApp.use('/admin', express.static(adminDist));
+        targetApp.get(['/admin', '/admin/*'], (req, res) => {
+          res.sendFile(path.join(adminDist, 'index.html'));
+        });
+      }
+
       const { createServer: createViteServer } = await import('vite');
 
       // Setup admin Vite middleware at /admin
       const adminVite = await createViteServer({
-        root: path.resolve(process.cwd(), 'admin'),
+        root: path.resolve(repositoryRoot, 'admin'),
         base: '/admin/',
         server: { 
           middlewareMode: true,
@@ -170,7 +184,7 @@ export const setupFrontendRouting = async (targetApp = app) => {
 
       // Setup frontend Vite middleware
       const vite = await createViteServer({
-        root: path.resolve(process.cwd(), 'frontend'),
+        root: path.resolve(repositoryRoot, 'frontend'),
         server: { 
           middlewareMode: true,
           hmr: false,

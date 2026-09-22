@@ -9,7 +9,7 @@
     "admin"
   ],
   "scripts": {
-    "dev": "node --watch-path=backend/src backend/src/server.js --port 3000",
+    "dev": "node scripts/dev.js",
     "start": "node server.ts",
     "gcp-build": "npm run build",
     "build:frontend": "npm run build --workspace=frontend",

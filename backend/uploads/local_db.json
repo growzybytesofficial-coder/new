@@ -1,0 +1,19 @@
+{
+  "users": [
+    {
+      "_id": "60c72b2f9b1d8b2e5c8b4567",
+      "name": "IT SAATHI Admin",
+      "email": "admin@itsaathi.in",
+      "password": "$2a$10$rdKSCJ7mniJE0SN0HpfMpukZJyANbtIuQrKJxlFXUXBGH5l10biG.",
+      "phone": "8006033345",
+      "role": "admin",
+      "forcePasswordChange": true,
+      "addresses": [],
+      "createdAt": "2026-09-18T06:04:02.065Z",
+      "updatedAt": "2026-09-18T06:04:02.065Z"
+    }
+  ],
+  "productimages": [],
+  "orders": [],
+  "enquiries": []
+}

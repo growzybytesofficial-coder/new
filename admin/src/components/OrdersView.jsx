@@ -79,9 +79,16 @@ export default function OrdersView({
   const handleSaveInvoiceDetails = () => {
     if (!selectedOrderForInvoice) return;
     
-    // Save locally to selected order
-    selectedOrderForInvoice.trackingNumber = trackingNumber;
-    selectedOrderForInvoice.privateNote = privateNote;
+    setOrders(prev => prev.map(order => (
+      order._id === selectedOrderForInvoice._id
+        ? { ...order, trackingNumber, privateNote }
+        : order
+    )));
+    localStorage.setItem('admin_orders', JSON.stringify(orders.map(order => (
+      order._id === selectedOrderForInvoice._id
+        ? { ...order, trackingNumber, privateNote }
+        : order
+    ))));
 
     showToast(`Invoice tracking updated for order ${selectedOrderForInvoice.orderId}`);
     setSelectedOrderForInvoice(null);

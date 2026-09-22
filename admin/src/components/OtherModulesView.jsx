@@ -57,7 +57,7 @@ export default function OtherModulesView({
   const [testCouponInput, setTestCouponInput] = useState('');
   const [testResult, setTestResult] = useState('');
 
-  const [cashbackPercent, setCashbackPercent] = useState(2);
+  const [cashbackPercent, setCashbackPercent] = useState(() => Number(storeSettings?.globalCashbackPercent ?? 2));
   const [adjustCashbackUserId, setAdjustCashbackUserId] = useState('');
   const [adjustCashbackAmount, setAdjustCashbackAmount] = useState(100);
 
@@ -1336,7 +1336,7 @@ export default function OtherModulesView({
                   type="text"
                   className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-slate-50"
                   value={storeSettings.storePhone}
-                  onChange={(e) => setSessionStorage(prev => ({ ...prev, storePhone: e.target.value }))}
+                  onChange={(e) => setStoreSettings(prev => ({ ...prev, storePhone: e.target.value }))}
                 />
               </div>
               <div className="space-y-1">

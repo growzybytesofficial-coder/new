@@ -16,7 +16,7 @@ import {
   Lock,
   Check,
 } from 'lucide-react'
-import aboutOwner from '../assets/about-owner.jpeg'
+import aboutOwner from '../assets/about-owner.jpg'
 import Logo from '../components/Logo'
 
 const businessHighlights = [
