@@ -671,12 +671,15 @@ function AdminApp() {
       const data = await response.json();
 
       if (response.ok && data.success) {
+        const token = data.accessToken || data.token;
+        if (!token) throw new Error('Login response did not include an access token.');
+
         const role = data.user?.role || 'admin';
         if (role !== 'admin' && role !== 'manager') {
           throw new Error('Access denied. Administrator privileges required.');
         }
 
-        localStorage.setItem('admin_token', data.accessToken || data.token);
+        localStorage.setItem('admin_token', token);
         localStorage.setItem('admin_user', JSON.stringify(data.user));
         setAdminUser(data.user);
         setIsAuthenticated(true);

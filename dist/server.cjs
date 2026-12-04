@@ -988,6 +988,7 @@ var import_express2 = __toESM(require("express"), 1);
 var import_multer = __toESM(require("multer"), 1);
 var import_path2 = __toESM(require("path"), 1);
 var import_fs2 = __toESM(require("fs"), 1);
+var import_cloudinary = require("cloudinary");
 
 // backend/src/models/ProductImage.js
 var import_crypto4 = require("crypto");
@@ -1009,7 +1010,10 @@ var upsertByProductSlug = async (productSlug, imageUrl) => {
   );
   return rows[0] ? mapProductImage(rows[0]) : null;
 };
-var ProductImage_default = { find, upsertByProductSlug };
+var deleteByProductSlug = async (productSlug) => {
+  await query("DELETE FROM product_images WHERE productSlug = ?", [productSlug]);
+};
+var ProductImage_default = { find, upsertByProductSlug, deleteByProductSlug };
 
 // backend/src/routes/productRoutes.js
 var initialProducts = [];
@@ -1030,7 +1034,7 @@ var isLegacySeedCatalog = (products) => {
     return legacyProductMarkers.some((marker) => name.includes(marker));
   });
 };
-var readSharedCatalog = () => {
+var readFileCatalog = () => {
   try {
     if (import_fs2.default.existsSync(catalogFilePath)) {
       const raw = import_fs2.default.readFileSync(catalogFilePath, "utf8");
@@ -1047,6 +1051,47 @@ var readSharedCatalog = () => {
   }
   return initialProducts;
 };
+var parseSpecs = (value) => {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== "string" || !value.trim()) return [];
+  try {
+    const parsed = JSON.parse(value);
+    if (Array.isArray(parsed)) return parsed;
+  } catch {
+    return value.split(/[;\r\n]+/).map((item) => item.trim()).filter(Boolean);
+  }
+  return [];
+};
+var normalizeDatabaseProduct = (row) => {
+  const id = row.id ?? row.product_id ?? row.productId;
+  const name = String(row.name ?? row.product_name ?? "");
+  const slug = row.slug || `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "")}-${id}`;
+  const oldPrice = row.oldPrice ?? row.old_price ?? row.oldprice;
+  return {
+    ...row,
+    id,
+    slug,
+    name,
+    sku: row.sku ?? row.sku_code ?? "",
+    category: row.category ?? "",
+    price: Number(row.price) || 0,
+    oldPrice: oldPrice == null || oldPrice === "" ? null : Number(oldPrice) || null,
+    short: row.short ?? row.short_description ?? row.shortDescription ?? "",
+    description: row.description ?? row.full_description ?? "",
+    specs: parseSpecs(row.specs),
+    image: row.image ?? row.image_url ?? null
+  };
+};
+var readSharedCatalog = async () => {
+  const [rows] = await query(
+    `SELECT id, name, sku, category, price, old_price, badge, section,
+            short_description, description, specs
+     FROM products
+     ORDER BY id`
+  );
+  if (rows.length) return rows.map(normalizeDatabaseProduct);
+  return readFileCatalog();
+};
 var writeSharedCatalog = (products) => {
   if (!Array.isArray(products)) return false;
   try {
@@ -1058,24 +1103,6 @@ var writeSharedCatalog = (products) => {
   }
 };
 var router2 = import_express2.default.Router();
-var uploadsDir = import_path2.default.resolve(process.cwd(), "uploads");
-try {
-  if (!import_fs2.default.existsSync(uploadsDir)) {
-    import_fs2.default.mkdirSync(uploadsDir, { recursive: true });
-  }
-} catch (err) {
-  console.warn("Note: uploads directory creation:", err.message);
-}
-var storage = import_multer.default.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, uploadsDir);
-  },
-  filename: (req, file, cb) => {
-    const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
-    const ext = import_path2.default.extname(file.originalname);
-    cb(null, `product-${uniqueSuffix}${ext}`);
-  }
-});
 var fileFilter = (req, file, cb) => {
   const allowedTypes = /jpeg|jpg|png|webp|gif|svg/;
   const mimetype = allowedTypes.test(file.mimetype);
@@ -1086,11 +1113,37 @@ var fileFilter = (req, file, cb) => {
   cb(new Error("Only image files (jpg, jpeg, png, webp, gif, svg) are allowed!"));
 };
 var upload = (0, import_multer.default)({
-  storage,
+  storage: import_multer.default.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
   // 5MB limit
   fileFilter
 });
+var uploadProductImage = (file, productSlug) => {
+  const config = {
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+    api_key: process.env.CLOUDINARY_API_KEY,
+    api_secret: process.env.CLOUDINARY_API_SECRET
+  };
+  if (Object.values(config).some((value) => !value)) {
+    throw new Error("Cloudinary is not configured. Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET.");
+  }
+  import_cloudinary.v2.config(config);
+  return new Promise((resolve, reject) => {
+    import_cloudinary.v2.uploader.upload_stream(
+      {
+        folder: "itsaathi/products",
+        public_id: productSlug,
+        overwrite: true,
+        resource_type: "image"
+      },
+      (error, result) => {
+        if (error) return reject(error);
+        if (!result?.secure_url) return reject(new Error("Cloudinary did not return an image URL"));
+        resolve(result.secure_url);
+      }
+    ).end(file.buffer);
+  });
+};
 var getImageMap = async () => {
   const mappings = await ProductImage_default.find({});
   const responseMap = {};
@@ -1116,7 +1169,7 @@ router2.get("/images", async (req, res) => {
 });
 router2.get("/categories", async (req, res) => {
   try {
-    const liveProducts = readSharedCatalog();
+    const liveProducts = await readSharedCatalog();
     const categoriesSet = /* @__PURE__ */ new Set();
     liveProducts.forEach((p) => {
       if (p.category) categoriesSet.add(p.category);
@@ -1137,7 +1190,7 @@ router2.get("/categories", async (req, res) => {
 router2.get("/featured", async (req, res) => {
   try {
     const imageMap = await getImageMap();
-    const liveProducts = readSharedCatalog();
+    const liveProducts = await readSharedCatalog();
     const featured = liveProducts.filter((p) => p.section === "featured" || p.badge === "Popular" || p.badge === "Best Seller").slice(0, 12).map((p) => ({
       ...p,
       image: imageMap[p.slug] || p.image || null
@@ -1155,7 +1208,7 @@ router2.get("/featured", async (req, res) => {
     });
   }
 });
-router2.post("/image", upload.single("image"), async (req, res) => {
+router2.post("/image", protect, adminOrManager, upload.single("image"), async (req, res) => {
   try {
     const { productSlug, imageUrl } = req.body;
     if (!productSlug) {
@@ -1164,10 +1217,14 @@ router2.post("/image", upload.single("image"), async (req, res) => {
         message: "Product slug is required"
       });
     }
-    let finalImageUrl = imageUrl;
-    if (req.file) {
-      finalImageUrl = `/uploads/${req.file.filename}`;
+    if (imageUrl === "" && !req.file) {
+      await ProductImage_default.deleteByProductSlug(productSlug);
+      return res.status(200).json({
+        success: true,
+        message: "Product image mapping removed successfully"
+      });
     }
+    const finalImageUrl = req.file ? await uploadProductImage(req.file, productSlug) : imageUrl;
     if (!finalImageUrl) {
       return res.status(400).json({
         success: false,
@@ -1212,7 +1269,7 @@ router2.get("/", async (req, res) => {
   try {
     const { search, category, section, badge, limit = 50, page = 1 } = req.query;
     const imageMap = await getImageMap();
-    const liveProducts = readSharedCatalog();
+    const liveProducts = await readSharedCatalog();
     let filtered = liveProducts;
     if (category && category.toLowerCase() !== "all") {
       const targetCat = category.toLowerCase();
@@ -1258,7 +1315,7 @@ router2.get("/:idOrSlug", async (req, res) => {
   try {
     const { idOrSlug } = req.params;
     const imageMap = await getImageMap();
-    const liveProducts = readSharedCatalog();
+    const liveProducts = await readSharedCatalog();
     const product = liveProducts.find(
       (p) => String(p.id) === String(idOrSlug) || p.slug === idOrSlug || p.sku && p.sku.toLowerCase() === idOrSlug.toLowerCase()
     );
@@ -1869,18 +1926,26 @@ var getDirname = () => {
 var __dirnameResolved = getDirname();
 var repositoryRoot = import_path4.default.resolve(__dirnameResolved, "..", "..");
 var app = (0, import_express6.default)();
+app.locals.databaseReady = false;
 app.set("trust proxy", 1);
 app.use((0, import_helmet.default)({
   contentSecurityPolicy: false
   // Turn off CSP for easy integration with third party APIs in preview
 }));
-var allowedOrigins = [
-  process.env.CLIENT_URL || "http://localhost:3003",
-  process.env.ADMIN_URL || "http://localhost:3003/admin"
-];
 app.use((0, import_cors.default)({
   origin: (origin, callback) => {
-    return callback(null, true);
+    if (!origin || process.env.NODE_ENV !== "production") return callback(null, true);
+    const allowedOrigins = [
+      process.env.CLIENT_URL || "http://localhost:3003",
+      process.env.ADMIN_URL || "http://localhost:3003"
+    ].map((value) => {
+      try {
+        return new URL(value).origin;
+      } catch {
+        return null;
+      }
+    });
+    return callback(null, allowedOrigins.includes(origin));
   },
   credentials: true
 }));
@@ -1898,8 +1963,18 @@ app.get(["/health", "/api/health", "/_ah/health", "/_ah/start"], (req, res) => {
     status: "ok",
     success: true,
     message: "IT SAATHI Backend API is running smoothly",
+    database: app.locals.databaseReady ? "connected" : "unavailable",
     timestamp: (/* @__PURE__ */ new Date()).toISOString()
   });
+});
+app.use("/api", (req, res, next) => {
+  if (!app.locals.databaseReady) {
+    return res.status(503).json({
+      success: false,
+      message: "Database unavailable; API temporarily unavailable"
+    });
+  }
+  next();
 });
 app.use("/api", apiLimiter);
 app.use("/api/auth", authRoutes_default);
@@ -2019,7 +2094,6 @@ var setupFrontendRouting = async (targetApp = app) => {
 var app_default = app;
 
 // backend/src/server.js
-import_dotenv.default.config();
 var currentDirectory = process.cwd();
 var projectRoot = import_fs5.default.existsSync(import_path5.default.join(currentDirectory, "backend", "package.json")) ? currentDirectory : import_path5.default.resolve(currentDirectory, "..");
 import_dotenv.default.config({ path: import_path5.default.join(projectRoot, ".env") });
@@ -2076,7 +2150,14 @@ async function resolveServerPort() {
   return pickedPort;
 }
 async function startServer() {
-  await db_default();
+  let databaseReady = false;
+  try {
+    await db_default();
+    databaseReady = true;
+  } catch (err) {
+    console.error("MySQL connection failed; starting with database-dependent API disabled:", err.message);
+  }
+  app_default.locals.databaseReady = databaseReady;
   try {
     await setupFrontendRouting(app_default);
   } catch (err) {
