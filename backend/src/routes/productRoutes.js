@@ -2,8 +2,11 @@ import express from 'express';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
+import { v2 as cloudinary } from 'cloudinary';
 import ProductImage from '../models/ProductImage.js';
 import { query } from '../config/db.js';
+import { protect } from '../middleware/authMiddleware.js';
+import { adminOrManager } from '../middleware/adminMiddleware.js';
 
 const initialProducts = [];
 
@@ -112,28 +115,6 @@ const writeSharedCatalog = (products) => {
 
 const router = express.Router();
 
-// Ensure uploads folder exists safely
-const uploadsDir = path.resolve(process.cwd(), 'uploads');
-try {
-  if (!fs.existsSync(uploadsDir)) {
-    fs.mkdirSync(uploadsDir, { recursive: true });
-  }
-} catch (err) {
-  console.warn('Note: uploads directory creation:', err.message);
-}
-
-// Multer Storage Configuration
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, uploadsDir);
-  },
-  filename: (req, file, cb) => {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
-    const ext = path.extname(file.originalname);
-    cb(null, `product-${uniqueSuffix}${ext}`);
-  },
-});
-
 // Filter to only allow image uploads
 const fileFilter = (req, file, cb) => {
   const allowedTypes = /jpeg|jpg|png|webp|gif|svg/;
@@ -147,10 +128,38 @@ const fileFilter = (req, file, cb) => {
 };
 
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
   fileFilter,
 });
+
+const uploadProductImage = (file, productSlug) => {
+  const config = {
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+    api_key: process.env.CLOUDINARY_API_KEY,
+    api_secret: process.env.CLOUDINARY_API_SECRET,
+  };
+  if (Object.values(config).some((value) => !value)) {
+    throw new Error('Cloudinary is not configured. Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET.');
+  }
+
+  cloudinary.config(config);
+  return new Promise((resolve, reject) => {
+    cloudinary.uploader.upload_stream(
+      {
+        folder: 'itsaathi/products',
+        public_id: productSlug,
+        overwrite: true,
+        resource_type: 'image',
+      },
+      (error, result) => {
+        if (error) return reject(error);
+        if (!result?.secure_url) return reject(new Error('Cloudinary did not return an image URL'));
+        resolve(result.secure_url);
+      }
+    ).end(file.buffer);
+  });
+};
 
 // Helper to get image mappings
 const getImageMap = async () => {
@@ -229,7 +238,7 @@ router.get('/featured', async (req, res) => {
 });
 
 // POST /api/products/image - Upload/Insert a product image
-router.post('/image', upload.single('image'), async (req, res) => {
+router.post('/image', protect, adminOrManager, upload.single('image'), async (req, res) => {
   try {
     const { productSlug, imageUrl } = req.body;
 
@@ -240,12 +249,17 @@ router.post('/image', upload.single('image'), async (req, res) => {
       });
     }
 
-    let finalImageUrl = imageUrl;
-
-    // If a file was uploaded, construct its local URL path
-    if (req.file) {
-      finalImageUrl = `/uploads/${req.file.filename}`;
+    if (imageUrl === '' && !req.file) {
+      await ProductImage.deleteByProductSlug(productSlug);
+      return res.status(200).json({
+        success: true,
+        message: 'Product image mapping removed successfully',
+      });
     }
+
+    const finalImageUrl = req.file
+      ? await uploadProductImage(req.file, productSlug)
+      : imageUrl;
 
     if (!finalImageUrl) {
       return res.status(400).json({

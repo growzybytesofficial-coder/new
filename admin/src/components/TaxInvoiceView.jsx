@@ -21,6 +21,7 @@ import {
   Copy
 } from 'lucide-react';
 import { numberToWordsINR } from '../utils/numberToWords.js';
+import { apiFetch } from '../utils/api.js';
 import Logo from './Logo.jsx';
 
 export const DEFAULT_ADMIN_INVOICE = {
@@ -340,7 +341,7 @@ export default function TaxInvoiceView({
     }
     setIsSendingMail(true);
     try {
-      const response = await fetch('/api/orders/invoice/email', {
+      const response = await apiFetch('/api/orders/invoice/email', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

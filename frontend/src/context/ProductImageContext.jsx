@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect } from 'react'
+import { apiFetch } from '../utils/api.js'
 
 const ProductImageContext = createContext(null)
 
@@ -7,7 +8,7 @@ export function ProductImageProvider({ children }) {
 
   const fetchProductImages = async () => {
     try {
-      const response = await fetch('/api/products/images')
+      const response = await apiFetch('/api/products/images')
       const data = await response.json()
       if (data.success && data.images) {
         setProductImages(data.images)

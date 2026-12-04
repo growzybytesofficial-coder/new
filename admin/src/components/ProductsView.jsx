@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { apiFetch } from '../utils/api.js';
 import {
   Search,
   SlidersHorizontal,
@@ -196,7 +197,7 @@ export default function ProductsView({
     window.dispatchEvent(new CustomEvent('itsaathi-catalog-sync', { detail: nextProducts }));
 
     try {
-      await fetch('/api/products/sync', {
+      await apiFetch('/api/products/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ products: nextProducts }),

@@ -1,3 +1,5 @@
+import { apiFetch } from '../utils/api.js'
+
 export const PRODUCT_SYNC_STORAGE_KEY = 'itsaathi_catalog_products'
 export const PRODUCT_SYNC_EVENT_NAME = 'itsaathi-catalog-sync'
 export const PRODUCT_SYNC_SOURCE_KEY = 'itsaathi_catalog_source'
@@ -83,7 +85,7 @@ export const readCatalogProducts = async () => {
 
   try {
     const fetchPage = async (page) => {
-      const response = await fetch(`/api/products?limit=200&page=${page}`)
+      const response = await apiFetch(`/api/products?limit=200&page=${page}`)
       if (!response.ok) {
         throw new Error(`Product API request failed with status ${response.status}`)
       }

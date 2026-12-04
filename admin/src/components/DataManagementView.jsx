@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import { apiFetch } from '../utils/api.js';
 import {
   Database,
   Upload,
@@ -85,7 +86,7 @@ export default function DataManagementView({
     window.dispatchEvent(new CustomEvent('itsaathi-catalog-sync', { detail: nextProducts }));
 
     try {
-      await fetch('/api/products/sync', {
+      await apiFetch('/api/products/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ products: nextProducts }),

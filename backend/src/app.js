@@ -39,16 +39,22 @@ app.use(helmet({
 }));
 
 // CORS Configuration
-const allowedOrigins = [
-  process.env.CLIENT_URL || 'http://localhost:3003',
-  process.env.ADMIN_URL || 'http://localhost:3003/admin',
-];
-
 app.use(cors({
   origin: (origin, callback) => {
-    // Allow requests with no origin (like mobile apps, curl, server-to-server)
-    // and allow all incoming origins in preview / production Cloud Run deployments
-    return callback(null, true);
+    if (!origin || process.env.NODE_ENV !== 'production') return callback(null, true);
+
+    const allowedOrigins = [
+      process.env.CLIENT_URL || 'http://localhost:3003',
+      process.env.ADMIN_URL || 'http://localhost:3003',
+    ].map((value) => {
+      try {
+        return new URL(value).origin;
+      } catch {
+        return null;
+      }
+    });
+
+    return callback(null, allowedOrigins.includes(origin));
   },
   credentials: true,
 }));

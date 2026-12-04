@@ -9,6 +9,7 @@ import {
   Phone,
   ShieldCheck,
 } from 'lucide-react'
+import { apiFetch } from '../utils/api.js'
 
 const contactCards = [
   {
@@ -86,7 +87,7 @@ export default function Contact() {
     setSubmittedEnquiryId('')
 
     try {
-      const response = await fetch('/api/enquiries', {
+      const response = await apiFetch('/api/enquiries', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'

@@ -78,6 +78,35 @@ npm run dev
 
 ---
 
+## 🌐 Production API on Cloud Run
+
+The storefront and admin panel can call a separately deployed API by setting
+`VITE_API_URL` to the Cloud Run service URL when building the frontend and admin:
+
+```bash
+$env:VITE_API_URL = 'https://your-cloud-run-service.run.app'
+npm run build
+```
+
+Set these variables on the Cloud Run service (use Secret Manager for credentials
+and signing secrets):
+
+- `NODE_ENV=production`
+- `CLIENT_URL=https://your-storefront-domain`
+- `ADMIN_URL=https://your-admin-domain` (use the same origin if the admin is at `/admin`)
+- `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, and `DB_NAME`
+- `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET`
+- `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET`
+
+For Hostinger MySQL, enable remote access only for the API server's fixed outbound
+IP. Cloud Run's default outbound IP is not fixed; configure Cloud Run VPC egress
+through Cloud NAT with a reserved static IP, then allowlist that address in
+Hostinger. Do not allow connections from every IP. Deploy the API, verify
+`https://your-cloud-run-service.run.app/api/health` reports `"database":"connected"`,
+then rebuild/redeploy the frontend with its actual API URL.
+
+---
+
 ## 🧪 Postman / API Testing Guide
 
 ### 📍 Core Auth API Endpoints (Port 3000 / 5000)

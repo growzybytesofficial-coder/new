@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { apiFetch } from '../utils/api.js';
 import {
   Users,
   ShieldAlert,
@@ -326,7 +327,7 @@ export default function OtherModulesView({
   // Public Enquiries
   const resolveEnquiry = async (id, name, email) => {
     try {
-      const response = await fetch(`/api/enquiries/${id}/status`, {
+      const response = await apiFetch(`/api/enquiries/${id}/status`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -350,7 +351,7 @@ export default function OtherModulesView({
   const deleteEnquiryObj = async (id) => {
     if (!confirm('Are you sure you want to delete this enquiry record?')) return;
     try {
-      const response = await fetch(`/api/enquiries/${id}`, {
+      const response = await apiFetch(`/api/enquiries/${id}`, {
         method: 'DELETE',
         headers: {
           'Authorization': `Bearer ${localStorage.getItem('admin_token') || 'demo-token'}`

@@ -22,4 +22,8 @@ export const upsertByProductSlug = async (productSlug, imageUrl) => {
   return rows[0] ? mapProductImage(rows[0]) : null;
 };
 
-export default { find, upsertByProductSlug };
+export const deleteByProductSlug = async (productSlug) => {
+  await query('DELETE FROM product_images WHERE productSlug = ?', [productSlug]);
+};
+
+export default { find, upsertByProductSlug, deleteByProductSlug };

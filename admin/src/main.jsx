@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import ReactDOM from 'react-dom/client';
+import { apiFetch } from './utils/api.js';
 import {
   Upload,
   ArrowDownUp,
@@ -169,7 +170,7 @@ function AdminApp() {
 
   const hydrateAdminState = async () => {
     try {
-      const response = await fetch('/api/admin/state', { headers: getHeaders() });
+      const response = await apiFetch('/api/admin/state', { headers: getHeaders() });
       const payload = await response.json();
       if (!response.ok || !payload.success || !payload.state) throw new Error('Admin state unavailable');
 
@@ -255,7 +256,7 @@ function AdminApp() {
       storeSettings,
     };
     const saveTimer = setTimeout(() => {
-      fetch('/api/admin/state', {
+      apiFetch('/api/admin/state', {
         method: 'PUT',
         headers: getHeaders(),
         body: JSON.stringify({ state: stateToPersist }),
@@ -282,7 +283,7 @@ function AdminApp() {
     localStorage.setItem('itsaathi_catalog_source', 'admin');
     window.dispatchEvent(new CustomEvent('itsaathi-catalog-sync', { detail: productsList }));
 
-    fetch('/api/products/sync', {
+    apiFetch('/api/products/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ products: productsList }),
@@ -374,7 +375,7 @@ function AdminApp() {
   const fetchProductImages = async () => {
     setIsFetchingImages(true);
     try {
-      const response = await fetch('/api/products/images');
+      const response = await apiFetch('/api/products/images');
       const data = await response.json();
       if (data.success && data.images) {
         setImageMap(data.images);
@@ -389,7 +390,7 @@ function AdminApp() {
   const fetchOrders = async () => {
     setIsFetchingOrders(true);
     try {
-      const response = await fetch('/api/orders', { headers: getHeaders() });
+      const response = await apiFetch('/api/orders', { headers: getHeaders() });
       const data = await response.json();
       if (data.success) {
         setOrders(data.orders || []);
@@ -404,7 +405,7 @@ function AdminApp() {
   const fetchCustomers = async () => {
     setIsFetchingCustomers(true);
     try {
-      const response = await fetch('/api/auth/users', { headers: getHeaders() });
+      const response = await apiFetch('/api/auth/users', { headers: getHeaders() });
       const data = await response.json();
       if (data.success) {
         const storedCustomers = readStoredJson('admin_customers', []);
@@ -436,7 +437,7 @@ function AdminApp() {
   const fetchEnquiries = async () => {
     setIsFetchingEnquiries(true);
     try {
-      const response = await fetch('/api/enquiries', { headers: getHeaders() });
+      const response = await apiFetch('/api/enquiries', { headers: getHeaders() });
       const data = await response.json();
       if (data.success) {
         setEnquiries(data.enquiries || []);
@@ -450,7 +451,7 @@ function AdminApp() {
 
   const updateOrderStatus = async (orderId, newStatus) => {
     try {
-      const response = await fetch(`/api/orders/${orderId}/status`, {
+      const response = await apiFetch(`/api/orders/${orderId}/status`, {
         method: 'PUT',
         headers: getHeaders(),
         body: JSON.stringify({ status: newStatus })
@@ -470,7 +471,7 @@ function AdminApp() {
   const deleteOrder = async (orderId, shouldConfirm = true) => {
     if (shouldConfirm && !confirm('Are you sure you want to cancel and delete this order record?')) return;
     try {
-      const response = await fetch(`/api/orders/${orderId}`, {
+      const response = await apiFetch(`/api/orders/${orderId}`, {
         method: 'DELETE',
         headers: getHeaders()
       });
@@ -511,8 +512,11 @@ function AdminApp() {
         formData.append('imageUrl', externalUrl.trim());
       }
 
-      const response = await fetch('/api/products/image', {
+      const response = await apiFetch('/api/products/image', {
         method: 'POST',
+        headers: localStorage.getItem('admin_token')
+          ? { Authorization: `Bearer ${localStorage.getItem('admin_token')}` }
+          : {},
         body: formData,
       });
 
@@ -543,9 +547,14 @@ function AdminApp() {
     setModalError('');
 
     try {
-      const response = await fetch('/api/products/image', {
+      const response = await apiFetch('/api/products/image', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(localStorage.getItem('admin_token')
+            ? { Authorization: `Bearer ${localStorage.getItem('admin_token')}` }
+            : {}),
+        },
         body: JSON.stringify({
           productSlug: activeProduct.slug,
           imageUrl: ''
@@ -653,7 +662,7 @@ function AdminApp() {
     setIsLoading(true);
 
     try {
-      const response = await fetch('/api/auth/login', {
+      const response = await apiFetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),

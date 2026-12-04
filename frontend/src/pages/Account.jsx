@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { apiFetch } from '../utils/api.js'
 import {
   User,
   Mail,
@@ -103,7 +104,7 @@ export default function Account() {
     setIsFetchingOrders(true)
     setErrorMsg('')
     try {
-      const res = await fetch('/api/orders/my-orders', {
+      const res = await apiFetch('/api/orders/my-orders', {
         headers: {
           'Authorization': `Bearer ${token}`
         }
@@ -128,7 +129,7 @@ export default function Account() {
     setActionLoading(true)
 
     try {
-      const res = await fetch('/api/auth/login', {
+      const res = await apiFetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: loginEmail, password: loginPassword })
@@ -178,7 +179,7 @@ export default function Account() {
     }
 
     try {
-      const res = await fetch('/api/auth/register', {
+      const res = await apiFetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -240,7 +241,7 @@ export default function Account() {
     }
 
     try {
-      const res = await fetch('/api/auth/profile', {
+      const res = await apiFetch('/api/auth/profile', {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -290,7 +291,7 @@ export default function Account() {
 
     try {
       // Put directly to server profile addresses
-      const res = await fetch('/api/auth/profile', {
+      const res = await apiFetch('/api/auth/profile', {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -327,7 +328,7 @@ export default function Account() {
     const updatedAddresses = (user.addresses || []).filter((_, idx) => idx !== indexToDelete)
 
     try {
-      const res = await fetch('/api/auth/profile', {
+      const res = await apiFetch('/api/auth/profile', {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',

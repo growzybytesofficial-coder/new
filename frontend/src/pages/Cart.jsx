@@ -26,6 +26,7 @@ import {
 import { useCart } from '../context/CartContext'
 import { useToast } from '../context/ToastContext'
 import { useProductImages } from '../context/ProductImageContext'
+import { apiFetch } from '../utils/api.js'
 import confetti from 'canvas-confetti'
 
 export default function Cart() {
@@ -125,7 +126,7 @@ export default function Cart() {
         totalAmount: grandTotal
       }
 
-      const res = await fetch('/api/orders', {
+      const res = await apiFetch('/api/orders', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
