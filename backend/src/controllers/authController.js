@@ -12,7 +12,7 @@ export const registerUser = asyncHandler(async (req, res) => {
   const { name, email, password, phone, companyName, gstin, role } = req.body;
 
   // Check if email already exists
-  const emailExists = await User.findOne({ email });
+  const emailExists = await User.findByEmail(email);
   if (emailExists) {
     return res.status(400).json({
       success: false,
@@ -52,7 +52,7 @@ export const loginUser = asyncHandler(async (req, res) => {
   const { email, password } = req.body;
 
   // Find user by email (include password field)
-  const user = await User.findOne({ email }).select('+password');
+  const user = await User.findByEmail(email, { includePassword: true });
 
   if (!user) {
     return res.status(401).json({
@@ -92,39 +92,38 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
     throw new Error('No refresh token provided');
   }
 
+  let decoded;
   try {
-    const decoded = jwt.verify(
+    decoded = jwt.verify(
       refreshToken,
       process.env.JWT_REFRESH_SECRET || 'fallback_refresh_secret_1234567890'
     );
-
-    const user = await User.findById(decoded.id);
-
-    if (!user) {
-      res.status(401);
-      throw new Error('User associated with token not found');
-    }
-
-    if (user.isBlocked) {
-      res.status(403);
-      throw new Error('Account blocked, cannot refresh session');
-    }
-
-    // Generate a fresh access token
-    const accessToken = jwt.sign(
-      { id: user._id },
-      process.env.JWT_ACCESS_SECRET || 'fallback_access_secret_1234567890',
-      { expiresIn: '15m' }
-    );
-
-    res.status(200).json({
-      success: true,
-      accessToken,
-    });
   } catch (error) {
     res.status(401);
     throw new Error('Refresh token is invalid or expired');
   }
+
+  const user = await User.findById(decoded.id);
+  if (!user) {
+    res.status(401);
+    throw new Error('User associated with token not found');
+  }
+
+  if (user.isBlocked) {
+    res.status(403);
+    throw new Error('Account blocked, cannot refresh session');
+  }
+
+  const accessToken = jwt.sign(
+    { id: user._id },
+    process.env.JWT_ACCESS_SECRET || 'fallback_access_secret_1234567890',
+    { expiresIn: '15m' }
+  );
+
+  res.status(200).json({
+    success: true,
+    accessToken,
+  });
 });
 
 // @desc    Logout user & clear cookie
@@ -159,7 +158,7 @@ export const getMe = asyncHandler(async (req, res) => {
 // @route   PUT /api/auth/profile
 // @access  Private
 export const updateProfile = asyncHandler(async (req, res) => {
-  const user = await User.findById(req.user.id).select('+password');
+  const user = await User.findById(req.user.id, { includePassword: true });
 
   if (!user) {
     res.status(404);
@@ -205,7 +204,7 @@ export const updateProfile = asyncHandler(async (req, res) => {
 // @access  Public
 export const forgotPassword = asyncHandler(async (req, res) => {
   const { email } = req.body;
-  const user = await User.findOne({ email });
+  const user = await User.findByEmail(email);
 
   if (!user) {
     // Return success to avoid user enumeration attacks, but still log
@@ -224,12 +223,12 @@ export const forgotPassword = asyncHandler(async (req, res) => {
     .createHash('sha256')
     .update(resetToken)
     .digest('hex');
-  user.resetPasswordExpire = Date.now() + 30 * 60 * 1000; // 30 minutes
+  user.resetPasswordExpire = new Date(Date.now() + 30 * 60 * 1000); // 30 minutes
 
   await user.save();
 
   // Create reset url
-  const clientUrl = process.env.CLIENT_URL || 'http://localhost:3000';
+  const clientUrl = process.env.CLIENT_URL || 'http://localhost:3003';
   const resetUrl = `${clientUrl}/reset-password/${resetToken}`;
 
   const message = `
@@ -260,8 +259,8 @@ export const forgotPassword = asyncHandler(async (req, res) => {
   });
 
   if (emailResult.error) {
-    user.resetPasswordToken = undefined;
-    user.resetPasswordExpire = undefined;
+    user.resetPasswordToken = null;
+    user.resetPasswordExpire = null;
     await user.save();
 
     res.status(500);
@@ -287,10 +286,7 @@ export const resetPassword = asyncHandler(async (req, res) => {
     .update(token)
     .digest('hex');
 
-  const user = await User.findOne({
-    resetPasswordToken: hashedToken,
-    resetPasswordExpire: { $gt: Date.now() },
-  });
+  const user = await User.findByResetToken(hashedToken);
 
   if (!user) {
     res.status(400);
@@ -299,8 +295,8 @@ export const resetPassword = asyncHandler(async (req, res) => {
 
   // Set new password
   user.password = password;
-  user.resetPasswordToken = undefined;
-  user.resetPasswordExpire = undefined;
+  user.resetPasswordToken = null;
+  user.resetPasswordExpire = null;
   user.forcePasswordChange = false; // Reset force flag if any
 
   await user.save();
@@ -315,28 +311,11 @@ export const resetPassword = asyncHandler(async (req, res) => {
 // @route   GET /api/auth/users
 // @access  Private/Admin
 export const getUsers = asyncHandler(async (req, res) => {
-  let users;
-  const path = (await import('path')).default;
-  const fs = (await import('fs')).default;
-  const dbPath = path.resolve(process.cwd(), 'uploads', 'local_db.json');
-  
-  if (fs.existsSync(dbPath)) {
-    const data = JSON.parse(fs.readFileSync(dbPath, 'utf8'));
-    users = data.users || [];
-  } else {
-    users = await User.find({});
-  }
-
-  // Remove passwords for safety
-  const safeUsers = users.map(u => {
-    const userObj = u.toObject ? u.toObject() : { ...u };
-    delete userObj.password;
-    return userObj;
-  });
+  const users = await User.findAll();
 
   res.status(200).json({
     success: true,
-    users: safeUsers
+    users,
   });
 });
 

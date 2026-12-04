@@ -1,23 +1,25 @@
-import mongoose from 'mongoose';
+import { randomBytes } from 'crypto';
+import { query } from '../config/db.js';
 
-const productImageSchema = new mongoose.Schema(
-  {
-    productSlug: {
-      type: String,
-      required: true,
-      unique: true,
-      trim: true,
-    },
-    imageUrl: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-  },
-  {
-    timestamps: true,
-  }
-);
+const mapProductImage = (row) => ({ ...row, _id: row.id });
 
-const ProductImage = mongoose.model('ProductImage', productImageSchema);
-export default ProductImage;
+export const find = async () => {
+  const [rows] = await query('SELECT * FROM product_images ORDER BY createdAt DESC');
+  return rows.map(mapProductImage);
+};
+
+export const upsertByProductSlug = async (productSlug, imageUrl) => {
+  await query(
+    `INSERT INTO product_images (id, productSlug, imageUrl)
+     VALUES (?, ?, ?)
+     ON DUPLICATE KEY UPDATE imageUrl = VALUES(imageUrl), updatedAt = CURRENT_TIMESTAMP`,
+    [randomBytes(12).toString('hex'), productSlug, imageUrl]
+  );
+  const [rows] = await query(
+    'SELECT * FROM product_images WHERE productSlug = ? LIMIT 1',
+    [productSlug]
+  );
+  return rows[0] ? mapProductImage(rows[0]) : null;
+};
+
+export default { find, upsertByProductSlug };

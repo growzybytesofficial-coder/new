@@ -1,7 +1,6 @@
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import Order from '../models/Order.js';
-import User from '../models/User.js';
 import { protect } from '../middleware/authMiddleware.js';
 import { adminOrManager } from '../middleware/adminMiddleware.js';
 
@@ -122,11 +121,7 @@ router.put('/:id/status', protectAdminRoute, async (req, res) => {
       });
     }
 
-    const order = await Order.findByIdAndUpdate(
-      req.params.id,
-      { status },
-      { new: true }
-    );
+    const order = await Order.updateStatus(req.params.id, status);
 
     if (!order) {
       return res.status(404).json({
@@ -161,20 +156,7 @@ router.delete('/:id', protectAdminRoute, async (req, res) => {
       });
     }
 
-    // In a JSON-db offline setting or Mongoose, delete the order
-    // Let's implement deleting support
-    const mongoose = (await import('mongoose')).default;
-    const dbPath = (await import('path')).default.resolve(process.cwd(), 'uploads', 'local_db.json');
-    
-    // Check if we are in local offline mode
-    const fs = (await import('fs')).default;
-    if (fs.existsSync(dbPath)) {
-      const data = JSON.parse(fs.readFileSync(dbPath, 'utf8'));
-      data.orders = data.orders.filter(o => o._id !== req.params.id && o.orderId !== req.params.id);
-      fs.writeFileSync(dbPath, JSON.stringify(data, null, 2), 'utf8');
-    } else {
-      await order.deleteOne();
-    }
+    await Order.deleteById(req.params.id);
 
     res.status(200).json({
       success: true,

@@ -1,7 +1,7 @@
-# IT SAATHI - MERN Stack E-commerce Website
+# IT SAATHI - MySQL-backed E-commerce Website
 
 **Smart Tech, Trusted Service**  
-An enterprise-grade, high-performance, and secure MERN stack e-commerce web platform engineered for IT accessories, CCTV solutions, and networking products.
+An enterprise-grade, high-performance, and secure e-commerce web platform engineered for IT accessories, CCTV solutions, and networking products.
 
 ---
 
@@ -16,7 +16,7 @@ it-saathi/
 │   │   ├── config/       # Databases, Cloud Services, Payment Gateways config
 │   │   ├── controllers/  # REST Endpoints logic controllers
 │   │   ├── middleware/   # Role Auth, Error boundaries, Upload, Rate Limiting
-│   │   ├── models/       # Mongoose Schemas & Data validation hooks
+│   │   ├── models/       # MySQL-backed data access
 │   │   ├── routes/       # API routers mappings
 │   │   ├── services/     # Third-party utilities (Emails, Payment verification)
 │   │   ├── utils/        # Token generators, formatting helpers
@@ -35,7 +35,7 @@ it-saathi/
 
 - **Frontend & Admin**: React.js 18, Vite, Tailwind CSS, Lucide Icons, React Router DOM v6
 - **Backend**: Node.js, Express.js (RESTful architecture)
-- **Database**: MongoDB Atlas + Mongoose
+- **Database**: MySQL + mysql2
 - **Security**: JWT Access/Refresh tokens (HTTPOnly cookies), bcrypt password hashing, CORS whitelist, Helmet headers, express-rate-limit, request validation (express-validator)
 - **Communications**: Nodemailer SMTP / Ethereal Fallback
 - **Media**: Cloudinary + Multer
@@ -51,7 +51,8 @@ Copy `.env.example` to `.env` in both the **root** folder and `/backend` folder:
 cp .env.example .env
 cp .env.example backend/.env
 ```
-Fill in the credentials in `.env` (MongoDB Atlas URI, SMTP details, JWT secrets, Cloudinary keys, and Razorpay API keys).
+Fill in the MySQL connection settings (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, and `DB_NAME`) plus SMTP details, JWT secrets, Cloudinary keys, and Razorpay API keys in `.env`.
+The backend creates its MySQL tables on startup and imports existing local JSON records once.
 
 ### 2. Install Dependencies
 Since we are using **npm Workspaces**, run the installation once at the root:
@@ -60,12 +61,12 @@ npm install
 ```
 
 ### 3. Seed Default Admin Account
-Bootstrap your MongoDB database with the default administrator account:
+Bootstrap your MySQL database with the configured administrator account:
 ```bash
 node backend/src/seed/seedAdmin.js
 ```
-- **Username**: `admin@itsaathi.in`
-- **Password**: `ChangeMe@2026`
+- **Username**: the `ADMIN_EMAIL` value from `.env`
+- **Password**: the `ADMIN_PASSWORD` value from `.env`
 - **Role**: `admin`
 - **Note**: The user has the `forcePasswordChange` flag set to `true` for security compliance.
 
@@ -102,8 +103,8 @@ npm run dev
    - **Body (JSON)**:
      ```json
      {
-       "email": "admin@itsaathi.in",
-       "password": "ChangeMe@2026"
+       "email": "<ADMIN_EMAIL from .env>",
+       "password": "<ADMIN_PASSWORD from .env>"
      }
      ```
    - **Expected Response**: Returns an `accessToken` in the JSON body, and sets a secure `refreshToken` as an `httpOnly` cookie.

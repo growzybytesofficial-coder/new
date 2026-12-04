@@ -1,160 +1,172 @@
-import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
+import { randomBytes } from 'crypto';
+import { query } from '../config/db.js';
 
-const addressSchema = new mongoose.Schema(
-  {
-    label: {
-      type: String,
-      default: 'Home', // Home, Office, Work etc.
-      trim: true,
-    },
-    fullName: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-    phoneNumber: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-    streetAddress: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-    city: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-    state: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-    postalCode: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-    country: {
-      type: String,
-      default: 'India',
-      trim: true,
-    },
-    isDefault: {
-      type: Boolean,
-      default: false,
-    },
-  },
-  { timestamps: true }
-);
+const userFields = [
+  'name',
+  'email',
+  'phone',
+  'role',
+  'companyName',
+  'gstin',
+  'status',
+  'cashbackBalance',
+  'orderCount',
+  'totalSpent',
+  'referralCount',
+  'lastActive',
+  'isBlocked',
+  'forcePasswordChange',
+  'addresses',
+  'resetPasswordToken',
+  'resetPasswordExpire',
+  'createdAt',
+  'updatedAt',
+];
 
-const userSchema = new mongoose.Schema(
-  {
-    name: {
-      type: String,
-      required: [true, 'Please provide a name'],
-      trim: true,
-    },
-    email: {
-      type: String,
-      required: [true, 'Please provide an email'],
-      unique: true,
-      lowercase: true,
-      trim: true,
-      match: [
-        /^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,3})+$/,
-        'Please provide a valid email address',
-      ],
-    },
-    password: {
-      type: String,
-      required: [true, 'Please provide a password'],
-      minlength: [6, 'Password must be at least 6 characters'],
-      select: false, // Don't return password by default
-    },
-    phone: {
-      type: String,
-      trim: true,
-    },
-    role: {
-      type: String,
-      enum: ['customer', 'retailer', 'wholesaler', 'manager', 'admin'],
-      default: 'customer',
-    },
-    companyName: {
-      type: String,
-      default: '',
-      trim: true,
-    },
-    gstin: {
-      type: String,
-      default: '',
-      trim: true,
-    },
-    status: {
-      type: String,
-      enum: ['Active', 'Pending', 'PendingApproval', 'Suspended'],
-      default: 'Active',
-    },
-    cashbackBalance: {
-      type: Number,
-      default: 0,
-    },
-    orderCount: {
-      type: Number,
-      default: 0,
-    },
-    totalSpent: {
-      type: Number,
-      default: 0,
-    },
-    referralCount: {
-      type: Number,
-      default: 0,
-    },
-    lastActive: {
-      type: Date,
-      default: Date.now,
-    },
-    isBlocked: {
-      type: Boolean,
-      default: false,
-    },
-    forcePasswordChange: {
-      type: Boolean,
-      default: false,
-    },
-    addresses: [addressSchema],
-    resetPasswordToken: String,
-    resetPasswordExpire: Date,
-  },
-  {
-    timestamps: true,
-  }
-);
-
-// Hash password before saving
-userSchema.pre('save', async function (next) {
-  if (!this.isModified('password')) {
-    return next();
-  }
+const parseAddresses = (value) => {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== 'string') return [];
   try {
-    const salt = await bcrypt.genSalt(10);
-    this.password = await bcrypt.hash(this.password, salt);
-    next();
-  } catch (error) {
-    next(error);
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
   }
-});
-
-// Match user entered password to hashed password in database
-userSchema.methods.matchPassword = async function (enteredPassword) {
-  return await bcrypt.compare(enteredPassword, this.password);
 };
 
-const User = mongoose.model('User', userSchema);
-export default User;
-export { addressSchema };
+class UserRecord {
+  constructor(row, includePassword = false) {
+    this._id = row.id;
+    Object.defineProperty(this, 'id', { get: () => this._id });
+    for (const field of userFields) {
+      this[field] = field === 'addresses' ? parseAddresses(row[field]) : row[field];
+    }
+    this.isBlocked = Boolean(this.isBlocked);
+    this.forcePasswordChange = Boolean(this.forcePasswordChange);
+    if (includePassword) this.password = row.password;
+    Object.defineProperty(this, '_originalPassword', {
+      value: this.password,
+      writable: true,
+    });
+  }
+
+  toObject() {
+    return Object.fromEntries(
+      Object.entries(this).filter(([key]) => key !== '_originalPassword')
+    );
+  }
+
+  async matchPassword(enteredPassword) {
+    if (!this.password) return false;
+    return bcrypt.compare(enteredPassword, this.password);
+  }
+
+  async save() {
+    const passwordChanged = this.password !== this._originalPassword;
+    if (passwordChanged) {
+      this.password = await bcrypt.hash(this.password, await bcrypt.genSalt(10));
+      this._originalPassword = this.password;
+    }
+    this.email = String(this.email).trim().toLowerCase();
+    this.updatedAt = new Date();
+
+    const values = [
+      this.name,
+      this.email,
+      this.phone || null,
+      this.role || 'customer',
+      this.companyName || '',
+      this.gstin || '',
+      this.status || 'Active',
+      Number(this.cashbackBalance) || 0,
+      Number(this.orderCount) || 0,
+      Number(this.totalSpent) || 0,
+      Number(this.referralCount) || 0,
+      this.lastActive || null,
+      this.isBlocked ? 1 : 0,
+      this.forcePasswordChange ? 1 : 0,
+      JSON.stringify(this.addresses || []),
+      this.resetPasswordToken || null,
+      this.resetPasswordExpire || null,
+      this._id,
+    ];
+    const passwordUpdate = passwordChanged ? ', password = ?' : '';
+    if (passwordChanged) values.splice(values.length - 1, 0, this.password);
+
+    await query(
+      `UPDATE users SET
+        name = ?, email = ?, phone = ?, role = ?, companyName = ?, gstin = ?,
+        status = ?, cashbackBalance = ?, orderCount = ?, totalSpent = ?,
+        referralCount = ?, lastActive = ?, isBlocked = ?, forcePasswordChange = ?,
+        addresses = ?, resetPasswordToken = ?, resetPasswordExpire = ?${passwordUpdate}
+       WHERE id = ?`,
+      values
+    );
+    return this;
+  }
+}
+
+const toRecord = (row, includePassword = false) => (
+  row ? new UserRecord(row, includePassword) : null
+);
+
+export const findById = async (id, { includePassword = false } = {}) => {
+  const [rows] = await query('SELECT * FROM users WHERE id = ? LIMIT 1', [String(id)]);
+  return toRecord(rows[0], includePassword);
+};
+
+export const findByEmail = async (email, { includePassword = false } = {}) => {
+  const [rows] = await query(
+    'SELECT * FROM users WHERE email = ? LIMIT 1',
+    [String(email).trim().toLowerCase()]
+  );
+  return toRecord(rows[0], includePassword);
+};
+
+export const findByResetToken = async (token) => {
+  const [rows] = await query(
+    'SELECT * FROM users WHERE resetPasswordToken = ? AND resetPasswordExpire > CURRENT_TIMESTAMP LIMIT 1',
+    [token]
+  );
+  return toRecord(rows[0]);
+};
+
+export const findAll = async () => {
+  const [rows] = await query('SELECT * FROM users ORDER BY createdAt DESC');
+  return rows.map((row) => toRecord(row).toObject());
+};
+
+export const create = async (data) => {
+  const password = await bcrypt.hash(data.password, await bcrypt.genSalt(10));
+  const id = randomBytes(12).toString('hex');
+  await query(
+    `INSERT INTO users
+      (id, name, email, password, phone, role, companyName, gstin, status,
+       cashbackBalance, orderCount, totalSpent, referralCount, lastActive,
+       isBlocked, forcePasswordChange, addresses)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      String(data.name).trim(),
+      String(data.email).trim().toLowerCase(),
+      password,
+      data.phone || null,
+      data.role || 'customer',
+      data.companyName || '',
+      data.gstin || '',
+      data.status || 'Active',
+      Number(data.cashbackBalance) || 0,
+      Number(data.orderCount) || 0,
+      Number(data.totalSpent) || 0,
+      Number(data.referralCount) || 0,
+      data.lastActive || new Date(),
+      data.isBlocked ? 1 : 0,
+      data.forcePasswordChange ? 1 : 0,
+      JSON.stringify(data.addresses || []),
+    ]
+  );
+  return findById(id);
+};
+
+export default { findById, findByEmail, findByResetToken, findAll, create };

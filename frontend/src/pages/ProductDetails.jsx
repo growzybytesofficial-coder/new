@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   ShoppingCart,
@@ -17,7 +17,7 @@ import {
   Plus,
   Minus,
 } from 'lucide-react'
-import { products } from '../data/products'
+import { readCatalogProductsSync, subscribeToCatalogChanges } from '../data/liveProducts'
 import { useCart } from '../context/CartContext'
 import { useWishlist } from '../context/WishlistContext'
 import { useToast } from '../context/ToastContext'
@@ -32,11 +32,18 @@ export default function ProductDetails() {
   const [pincode, setPincode] = useState('')
   const [pincodeStatus, setPincodeStatus] = useState(null)
   const [justAdded, setJustAdded] = useState(false)
+  const [products, setProducts] = useState(() => readCatalogProductsSync())
 
   const { addToCart, openDrawer } = useCart()
   const { toggleWishlist, isInWishlist } = useWishlist()
   const { addToast } = useToast()
   const { productImages } = useProductImages()
+
+  useEffect(() => {
+    return subscribeToCatalogChanges((nextProducts) => {
+      setProducts(Array.isArray(nextProducts) ? nextProducts : [])
+    })
+  }, [])
 
   const product = products.find((item) => item.slug === slug)
   const imageUrl = product ? productImages[slug] : null

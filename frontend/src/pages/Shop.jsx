@@ -21,7 +21,7 @@ import {
   Eye,
   Trash2,
 } from 'lucide-react'
-import { products } from '../data/products'
+import { readCatalogProductsSync, subscribeToCatalogChanges } from '../data/liveProducts'
 import ProductCard from '../components/ProductCard'
 import QuickViewModal from '../components/QuickViewModal'
 import { useCart } from '../context/CartContext'
@@ -49,6 +49,7 @@ export default function Shop() {
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
   const [pageLimit, setPageLimit] = useState(24)
   const [quickViewProduct, setQuickViewProduct] = useState(null)
+  const [products, setProducts] = useState(() => readCatalogProductsSync())
 
   const { addToCart, openDrawer } = useCart()
   const { toggleWishlist, isInWishlist } = useWishlist()
@@ -63,14 +64,21 @@ export default function Shop() {
     if (urlSearch) setSearch(urlSearch)
   }, [searchParams])
 
+  useEffect(() => {
+    return subscribeToCatalogChanges((nextProducts) => {
+      setProducts(Array.isArray(nextProducts) ? nextProducts : [])
+    })
+  }, [])
+
   const categories = useMemo(
     () => ['All', ...new Set(products.map((item) => item.category))],
-    []
+    [products]
   )
 
   const maxPossiblePrice = useMemo(() => {
-    return Math.max(...products.map((p) => Number(p.price) || 0), 1000)
-  }, [])
+    const values = products.map((p) => Number(p.price) || 0)
+    return values.length ? Math.max(...values, 1000) : 1000
+  }, [products])
 
   const filteredProducts = useMemo(() => {
     let filtered = [...products]
@@ -113,7 +121,7 @@ export default function Shop() {
     }
 
     return filtered
-  }, [search, category, sortBy, priceMax, onSaleOnly, maxPossiblePrice])
+  }, [products, search, category, sortBy, priceMax, onSaleOnly, maxPossiblePrice])
 
   const paginatedProducts = filteredProducts.slice(0, pageLimit)
 

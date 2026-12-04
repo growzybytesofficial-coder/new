@@ -103,7 +103,7 @@ export const DEFAULT_ADMIN_INVOICE = {
     'This is a computer-generated tax invoice issued by authorized IT SAATHI billing desk.'
   ],
 
-  authorisedSignatoryFor: 'FOR JAIN IT SOLUTIONS (IT SAATHI)'
+  authorisedSignatoryFor: 'IT SAATHI'
 };
 
 export default function TaxInvoiceView({
@@ -116,7 +116,17 @@ export default function TaxInvoiceView({
   const [invoiceData, setInvoiceData] = useState(() => {
     try {
       const saved = localStorage.getItem('admin_active_invoice');
-      return saved ? JSON.parse(saved) : DEFAULT_ADMIN_INVOICE;
+      if (!saved) return DEFAULT_ADMIN_INVOICE;
+
+      const parsed = JSON.parse(saved);
+      const previousSignatory = String(parsed.authorisedSignatoryFor || '');
+      return {
+        ...DEFAULT_ADMIN_INVOICE,
+        ...parsed,
+        authorisedSignatoryFor: previousSignatory.includes('JAIN IT SOLUTIONS')
+          ? DEFAULT_ADMIN_INVOICE.authorisedSignatoryFor
+          : previousSignatory || DEFAULT_ADMIN_INVOICE.authorisedSignatoryFor
+      };
     } catch {
       localStorage.removeItem('admin_active_invoice');
       return DEFAULT_ADMIN_INVOICE;

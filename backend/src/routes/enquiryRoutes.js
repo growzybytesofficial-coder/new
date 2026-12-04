@@ -99,11 +99,7 @@ router.put('/:id/status', protectAdminRoute, async (req, res) => {
       });
     }
 
-    const enquiry = await Enquiry.findByIdAndUpdate(
-      req.params.id,
-      { status },
-      { new: true }
-    );
+    const enquiry = await Enquiry.updateStatus(req.params.id, status);
 
     if (!enquiry) {
       return res.status(404).json({
@@ -137,18 +133,7 @@ router.delete('/:id', protectAdminRoute, async (req, res) => {
       });
     }
 
-    const fs = (await import('fs')).default;
-    const path = (await import('path')).default;
-    const dbPath = path.resolve(process.cwd(), 'uploads', 'local_db.json');
-    if (fs.existsSync(dbPath)) {
-      const data = JSON.parse(fs.readFileSync(dbPath, 'utf8'));
-      if (data.enquiries) {
-        data.enquiries = data.enquiries.filter(e => e._id !== req.params.id && e.enquiryId !== req.params.id);
-        fs.writeFileSync(dbPath, JSON.stringify(data, null, 2), 'utf8');
-      }
-    } else {
-      await enquiry.deleteOne();
-    }
+    await Enquiry.deleteById(req.params.id);
 
     return res.status(200).json({
       success: true,

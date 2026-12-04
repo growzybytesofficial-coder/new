@@ -1,52 +1,42 @@
-import mongoose from 'mongoose';
 import dotenv from 'dotenv';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import User from '../models/User.js';
+import connectDB, { closeDB } from '../config/db.js';
 
-// Load environment variables
-dotenv.config({ path: path.join(process.cwd(), '.env') });
-if (!process.env.MONGODB_URI) {
-  // Try loading from backend/.env if run from root
-  dotenv.config({ path: path.join(process.cwd(), 'backend', '.env') });
-}
+const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const projectRoot = path.resolve(backendRoot, '..');
+dotenv.config({ path: path.join(projectRoot, '.env') });
+dotenv.config({ path: path.join(backendRoot, '.env') });
 
 const seedAdmin = async () => {
   try {
-    const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017/it_saathi';
-    console.log(`Connecting to database for seeding: ${uri}`);
-    await mongoose.connect(uri);
+    await connectDB();
 
-    const adminEmail = 'admin@itsaathi.in';
-
-    // Check if admin user already exists
-    const adminExists = await User.findOne({ email: adminEmail });
+    const adminEmail = process.env.ADMIN_EMAIL || 'admin@itsaathi.in';
+    const adminPassword = process.env.ADMIN_PASSWORD || 'ChangeMe@2026';
+    const adminExists = await User.findByEmail(adminEmail);
 
     if (adminExists) {
-      console.log(`ℹ️ Admin user already exists with email: ${adminEmail}`);
-      process.exit(0);
+      console.log(`Admin user already exists with email: ${adminEmail}`);
+      return;
     }
 
-    // Create seed admin
     await User.create({
       name: 'IT SAATHI Admin',
       email: adminEmail,
-      password: 'ChangeMe@2026', // Hashed automatically by schema's pre-save hook
-      phone: '8006033345',
+      password: adminPassword,
+      phone: process.env.ADMIN_PHONE || '8006033345',
       role: 'admin',
-      forcePasswordChange: true, // Forces password change on first login for security
+      forcePasswordChange: true,
     });
 
-    console.log('✅ Admin user seeded successfully!');
-    console.log('-----------------------------------------');
-    console.log('Default Credentials:');
-    console.log(`Email: ${adminEmail}`);
-    console.log('Password: ChangeMe@2026 (Force Password Change Active)');
-    console.log('-----------------------------------------');
-
-    process.exit(0);
+    console.log(`Admin user seeded successfully: ${adminEmail}`);
   } catch (error) {
-    console.error(`❌ Seeding admin failed: ${error.message}`);
-    process.exit(1);
+    console.error(`Admin seeding failed: ${error.message}`);
+    process.exitCode = 1;
+  } finally {
+    await closeDB();
   }
 };
 

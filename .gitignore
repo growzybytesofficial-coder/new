@@ -16,6 +16,9 @@ dist-ssr
 *.local
 .vite
 **/.vite
+.env
+.env.*
+!.env.example
 
 # Editor directories and files
 .vscode/*

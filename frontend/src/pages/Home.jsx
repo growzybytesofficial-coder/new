@@ -26,7 +26,7 @@ import {
   Sliders,
   Flame,
 } from 'lucide-react'
-import { products } from '../data/products'
+import { readCatalogProductsSync, subscribeToCatalogChanges } from '../data/liveProducts'
 import ProductCard from '../components/ProductCard'
 import Logo from '../components/Logo'
 import { useCart } from '../context/CartContext'
@@ -196,6 +196,7 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState('trending')
   const [openFaqIdx, setOpenFaqIdx] = useState(0)
   const [heroSearch, setHeroSearch] = useState('')
+  const [products, setProducts] = useState(() => readCatalogProductsSync())
 
   // Countdown timer for Flash Sale
   const [timeLeft, setTimeLeft] = useState({ hours: 5, minutes: 42, seconds: 19 })
@@ -213,6 +214,12 @@ export default function Home() {
       })
     }, 1000)
     return () => clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    return subscribeToCatalogChanges((nextProducts) => {
+      setProducts(Array.isArray(nextProducts) ? nextProducts : [])
+    })
   }, [])
 
   // Filtered products for tabs

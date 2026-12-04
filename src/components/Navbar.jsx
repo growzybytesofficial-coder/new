@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react'
 import { useCart } from '../context/CartContext'
-import logo from '../assets/jain-logo.jpeg'
+import Logo from './Logo'
 
 const navItems = [
   { name: 'Home', to: '/' },
@@ -96,24 +96,8 @@ export default function Navbar() {
         }`}
       >
         <div className="container-main flex h-20 items-center justify-between gap-4">
-          <Link to="/" className="group flex items-center gap-3">
-            <div className="relative">
-              <img
-                src={logo}
-                alt="IT SAATHI logo"
-                className="h-12 w-12 rounded-full object-cover ring-2 ring-red-100 transition duration-300 group-hover:scale-105 group-hover:ring-red-300"
-              />
-              <span className="absolute -bottom-1 -right-1 h-3.5 w-3.5 rounded-full border-2 border-white bg-emerald-500" />
-            </div>
-
-            <div>
-              <div className="text-base font-black tracking-wide text-red-700 sm:text-lg">
-                IT SAATHI
-              </div>
-              <div className="text-[10px] uppercase tracking-[0.28em] text-slate-500 sm:text-[11px]">
-                Smart Tech, Trusted Service
-              </div>
-            </div>
+          <Link to="/" className="group flex items-center gap-3 shrink-0">
+            <Logo variant="horizontal" size="md" className="max-w-[220px]" />
           </Link>
 
           <nav className="hidden items-center gap-2 lg:flex">

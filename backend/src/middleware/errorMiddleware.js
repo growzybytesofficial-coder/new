@@ -14,23 +14,9 @@ export const errorHandler = (err, req, res, next) => {
     console.error(err.stack);
   }
 
-  // Handle Mongoose Bad ObjectId (CastError)
-  if (err.name === 'CastError' && err.kind === 'ObjectId') {
+  if (err.code === 'ER_DUP_ENTRY') {
     statusCode = 400;
-    message = 'Resource not found or invalid format';
-  }
-
-  // Handle Mongoose Duplicate Key Error
-  if (err.code === 11000) {
-    statusCode = 400;
-    const field = Object.keys(err.keyValue || {})[0] || 'field';
-    message = `Duplicate field value entered: '${field}'. Please use another value.`;
-  }
-
-  // Handle Mongoose Validation Error
-  if (err.name === 'ValidationError') {
-    statusCode = 400;
-    message = Object.values(err.errors).map((val) => val.message).join(', ');
+    message = 'A record with this value already exists.';
   }
 
   // Handle JSON Web Token Errors

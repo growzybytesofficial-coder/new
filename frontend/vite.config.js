@@ -2,6 +2,8 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
+const backendTarget = process.env.VITE_API_URL || 'http://localhost:3005'
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
@@ -9,14 +11,14 @@ export default defineConfig({
   },
   server: {
     host: '0.0.0.0',
-    port: 5173,
+    port: Number(process.env.PORT) || 5173,
     allowedHosts: 'all',
     hmr: false,
     ws: false,
     proxy: {
-      '/admin': 'http://localhost:3000',
-      '/api': 'http://localhost:3000',
-      '/uploads': 'http://localhost:3000',
+      '/admin': backendTarget,
+      '/api': backendTarget,
+      '/uploads': backendTarget,
     },
   },
 })

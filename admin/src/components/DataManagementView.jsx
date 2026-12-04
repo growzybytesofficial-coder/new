@@ -77,6 +77,24 @@ export default function DataManagementView({
     showToast && showToast('Full store backup archive successfully generated and downloaded!');
   };
 
+  const syncCatalogToSharedStore = async (nextProducts) => {
+    const value = JSON.stringify(nextProducts);
+    localStorage.setItem('admin_products', value);
+    localStorage.setItem('itsaathi_catalog_products', value);
+    localStorage.setItem('itsaathi_catalog_source', 'admin');
+    window.dispatchEvent(new CustomEvent('itsaathi-catalog-sync', { detail: nextProducts }));
+
+    try {
+      await fetch('/api/products/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ products: nextProducts }),
+      });
+    } catch (error) {
+      // Ignore API sync failures while local browser state is already updated.
+    }
+  };
+
   // Handle Full System Restore
   const handleFullRestore = (e) => {
     const file = e.target.files[0];
@@ -91,7 +109,7 @@ export default function DataManagementView({
 
         if (data.products && Array.isArray(data.products)) {
           setProductsList && setProductsList(data.products);
-          localStorage.setItem('admin_products', JSON.stringify(data.products));
+          syncCatalogToSharedStore(data.products);
         }
         if (data.customers && Array.isArray(data.customers)) {
           setCustomersList && setCustomersList(data.customers);
@@ -143,11 +161,11 @@ export default function DataManagementView({
           }
         });
         setProductsList && setProductsList(merged);
-        localStorage.setItem('admin_products', JSON.stringify(merged));
+        syncCatalogToSharedStore(merged);
       } else {
         const appended = [...products, ...importedRows];
         setProductsList && setProductsList(appended);
-        localStorage.setItem('admin_products', JSON.stringify(appended));
+        syncCatalogToSharedStore(appended);
       }
     } else if (activeImportType === 'customers') {
       if (mode === 'merge') {

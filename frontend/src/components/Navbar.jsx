@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useMemo, useState, useRef } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
   ChevronRight,
@@ -19,10 +19,10 @@ import {
 import { useCart } from '../context/CartContext'
 import { useWishlist } from '../context/WishlistContext'
 import { useProductImages } from '../context/ProductImageContext'
-import { products } from '../data/products'
+import { readCatalogProductsSync, subscribeToCatalogChanges } from '../data/liveProducts'
 import Logo from './Logo'
 
-const navItems = [
+const baseNavItems = [
   { name: 'Home', to: '/' },
   { name: 'Shop Products', to: '/shop' },
   { name: 'About Us', to: '/about' },
@@ -43,6 +43,7 @@ export default function Navbar() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchResults, setSearchResults] = useState([])
+  const [products, setProducts] = useState(() => readCatalogProductsSync())
   const searchRef = useRef(null)
 
   const { cartCount, openDrawer } = useCart()
@@ -50,6 +51,24 @@ export default function Navbar() {
   const { productImages } = useProductImages()
   const location = useLocation()
   const navigate = useNavigate()
+  const navItems = useMemo(
+    () =>
+      baseNavItems.map((item) =>
+        item.to === '/shop'
+          ? { ...item, badge: products.length ? `${products.length}` : null }
+          : item
+      ),
+    [products.length]
+  )
+  const productCategories = useMemo(() => {
+    const categories = products
+      .map((product) => String(product.category || '').trim())
+      .filter(Boolean)
+      .filter((category, index, values) => values.indexOf(category) === index)
+      .slice(0, 6)
+
+    return categories.length ? categories : ['CCTV Range', 'Power Solutions', 'Networking']
+  }, [products])
 
   // Rotate announcement every 4.5 seconds
   useEffect(() => {
@@ -76,6 +95,23 @@ export default function Navbar() {
     setSearchQuery('')
   }, [location.pathname])
 
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setMenuOpen(false)
+        setSearchOpen(false)
+      }
+    }
+
+    document.addEventListener('keydown', handleKeyDown)
+    document.body.style.overflow = menuOpen ? 'hidden' : ''
+
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+      document.body.style.overflow = ''
+    }
+  }, [menuOpen])
+
   // Click outside search popup
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -89,6 +125,12 @@ export default function Navbar() {
 
   // Live search calculation
   useEffect(() => {
+    return subscribeToCatalogChanges((nextProducts) => {
+      setProducts(Array.isArray(nextProducts) ? nextProducts : [])
+    })
+  }, [])
+
+  useEffect(() => {
     if (!searchQuery.trim()) {
       setSearchResults([])
       return
@@ -97,14 +139,14 @@ export default function Navbar() {
     const filtered = products
       .filter(
         (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.category.toLowerCase().includes(q) ||
-          p.sku.toLowerCase().includes(q) ||
-          (p.short && p.short.toLowerCase().includes(q))
+          String(p.name || '').toLowerCase().includes(q) ||
+          String(p.category || '').toLowerCase().includes(q) ||
+          String(p.sku || '').toLowerCase().includes(q) ||
+          String(p.short || '').toLowerCase().includes(q)
       )
       .slice(0, 6)
     setSearchResults(filtered)
-  }, [searchQuery])
+  }, [searchQuery, products])
 
   const handleSearchSubmit = (e) => {
     e.preventDefault()
@@ -159,7 +201,7 @@ export default function Navbar() {
           </div>
 
           {/* Top Quick Links */}
-          <div className="flex items-center gap-4 text-slate-600">
+          <div className="hidden items-center gap-4 text-slate-600 sm:flex">
             <Link to="/shop" className="hover:text-red-600 font-medium transition flex items-center gap-1">
               <ShoppingCart size={13} className="text-red-600" />
               <span>Shop Products</span>
@@ -170,12 +212,6 @@ export default function Navbar() {
               <span>Account / Orders</span>
             </Link>
             <span className="h-3 w-px bg-slate-300" />
-            <a
-              href="/admin/"
-              className="hidden sm:inline-flex items-center gap-1 text-red-600 hover:text-red-700 font-bold transition"
-            >
-              <span>Admin Portal</span>
-            </a>
           </div>
         </div>
       </div>
@@ -242,7 +278,7 @@ export default function Navbar() {
 
               {/* Autocomplete Dropdown Popup */}
               {searchOpen && (
-                <div className="absolute right-0 top-12 z-50 w-80 sm:w-96 rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden animate-pop-in">
+                <div className="absolute right-0 top-12 z-50 w-[min(24rem,calc(100vw-2rem))] rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden animate-pop-in">
                   {/* Mobile Search input inside popup */}
                   <div className="p-3 border-b border-slate-100 md:hidden">
                     <form onSubmit={handleSearchSubmit}>
@@ -321,7 +357,7 @@ export default function Navbar() {
                     <div className="p-4 space-y-3">
                       <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Popular Categories</div>
                       <div className="flex flex-wrap gap-1.5">
-                        {['CCTV Range', 'Power Solutions', 'Networking', 'Cables Range', 'Converters'].map((c) => (
+                        {productCategories.map((c) => (
                           <Link
                             key={c}
                             to={`/shop?category=${encodeURIComponent(c)}`}
@@ -368,9 +404,11 @@ export default function Navbar() {
 
             {/* Mobile Menu Hamburger Button */}
             <button
-              onClick={() => setMenuOpen(!menuOpen)}
+              onClick={() => setMenuOpen((previous) => !previous)}
               className="inline-flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 transition hover:border-red-600 hover:text-red-600 lg:hidden"
               aria-label="Toggle menu"
+              aria-expanded={menuOpen}
+              aria-controls="mobile-navigation"
             >
               {menuOpen ? <X size={20} /> : <Menu size={20} />}
             </button>
@@ -379,8 +417,9 @@ export default function Navbar() {
 
         {/* Mobile Navigation Drawer */}
         <div
+          id="mobile-navigation"
           className={`overflow-hidden border-t border-slate-200 bg-white transition-all duration-300 lg:hidden ${
-            menuOpen ? 'max-h-[560px] opacity-100' : 'max-h-0 opacity-0'
+            menuOpen ? 'max-h-[calc(100vh-5rem)] overflow-y-auto opacity-100' : 'max-h-0 opacity-0'
           }`}
         >
           <div className="container-main py-4">
@@ -391,20 +430,20 @@ export default function Navbar() {
                   <ChevronRight size={16} />
                 </NavLink>
               ))}
+              {productCategories.map((category) => (
+                <NavLink
+                  key={category}
+                  to={`/shop?category=${encodeURIComponent(category)}`}
+                  className="flex items-center justify-between rounded-2xl bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-600 transition hover:bg-red-50 hover:text-red-600"
+                >
+                  <span>{category}</span>
+                  <ChevronRight size={16} />
+                </NavLink>
+              ))}
               <NavLink to="/account" className={mobileNavLinkClass}>
                 <span>My Account & Orders</span>
                 <ChevronRight size={16} />
               </NavLink>
-              <a
-                href="/admin/"
-                className="flex items-center justify-between rounded-2xl bg-red-50 px-4 py-3 text-sm font-bold text-red-700 hover:bg-red-100 transition-all duration-200"
-              >
-                <span className="flex items-center gap-2">
-                  <span className="flex h-2 w-2 rounded-full bg-red-600 animate-ping" />
-                  Admin Dashboard Panel
-                </span>
-                <ChevronRight size={16} />
-              </a>
             </div>
 
             <div className="mt-4 grid grid-cols-2 gap-2 border-t border-slate-200 pt-4">

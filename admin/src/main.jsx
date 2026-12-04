@@ -71,8 +71,8 @@ function AdminApp() {
   // Authentication states
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [adminUser, setAdminUser] = useState(null);
-  const [loginEmail, setLoginEmail] = useState('admin@itsaathi.in');
-  const [loginPassword, setLoginPassword] = useState('ChangeMe@2026');
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
   const [authError, setAuthError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
@@ -90,7 +90,8 @@ function AdminApp() {
   const [showAddProduct, setShowAddProduct] = useState(false);
 
   // Loaded/Mock datasets with LocalStorage persistence
-  const [productsList, setProductsList] = useState(() => readStoredJson('admin_products', products));
+  // Only admin-managed products should appear on the website. Do not preload a static catalog.
+  const [productsList, setProductsList] = useState(() => readStoredJson('admin_products', []));
   const [staffList, setStaffList] = useState(() => readStoredJson('admin_staff', defaultStaff));
   const [categoriesList, setCategoriesList] = useState(() => readStoredJson('admin_categories', defaultCategories));
   const [brandsList, setBrandsList] = useState(() => readStoredJson('admin_brands', defaultBrands));
@@ -117,7 +118,7 @@ function AdminApp() {
   const [isFetchingImages, setIsFetchingImages] = useState(false);
   const [orders, setOrders] = useState([]);
   const [isFetchingOrders, setIsFetchingOrders] = useState(false);
-  const [customers, setCustomers] = useState([]);
+  const [customers, setCustomers] = useState(() => readStoredJson('admin_customers', []));
   const [isFetchingCustomers, setIsFetchingCustomers] = useState(false);
   const [enquiries, setEnquiries] = useState([]);
   const [isFetchingEnquiries, setIsFetchingEnquiries] = useState(false);
@@ -144,10 +145,148 @@ function AdminApp() {
   // Global Toaster notifications
   const [toastMessage, setToastMessage] = useState('');
   const [toastType, setToastType] = useState('success');
+  const [hasHydratedAdminState, setHasHydratedAdminState] = useState(false);
+
+  const mergeStateArrays = (serverItems, localItems) => {
+    const merged = Array.isArray(serverItems) ? [...serverItems] : [];
+    if (!Array.isArray(localItems)) return merged;
+
+    localItems.forEach((localItem) => {
+      const localKey = localItem?._id || localItem?.id || localItem?.email || localItem?.slug || localItem?.name;
+      const existingIndex = localKey
+        ? merged.findIndex((serverItem) => {
+            const serverKey = serverItem?._id || serverItem?.id || serverItem?.email || serverItem?.slug || serverItem?.name;
+            return serverKey === localKey;
+          })
+        : -1;
+
+      if (existingIndex === -1) merged.push(localItem);
+      else merged[existingIndex] = { ...merged[existingIndex], ...localItem };
+    });
+
+    return merged;
+  };
+
+  const hydrateAdminState = async () => {
+    try {
+      const response = await fetch('/api/admin/state', { headers: getHeaders() });
+      const payload = await response.json();
+      if (!response.ok || !payload.success || !payload.state) throw new Error('Admin state unavailable');
+
+      const serverState = payload.state;
+      const localState = {
+        products: readStoredJson('admin_products', []),
+        customers: readStoredJson('admin_customers', []),
+        staff: readStoredJson('admin_staff', defaultStaff),
+        categories: readStoredJson('admin_categories', defaultCategories),
+        brands: readStoredJson('admin_brands', defaultBrands),
+        coupons: readStoredJson('admin_coupons', defaultCoupons),
+        banners: readStoredJson('admin_banners', defaultBanners),
+        blogs: readStoredJson('admin_blogs', defaultBlogs),
+        faqs: readStoredJson('admin_faqs', defaultFaqs),
+        testimonials: readStoredJson('admin_testimonials', defaultTestimonials),
+        suppliers: readStoredJson('admin_suppliers', defaultSuppliers),
+        logisticsZones: readStoredJson('admin_logistics', defaultLogistics),
+        apps: readStoredJson('admin_apps', initialApps),
+        systemLogs: readStoredJson('admin_system_logs', initialSystemLogs),
+        storeSettings: readStoredJson('admin_store_settings', storeSettings),
+      };
+      const persistedState = serverState.updatedAt ? serverState : {
+        ...serverState,
+        products: mergeStateArrays(serverState.products, localState.products),
+        customers: mergeStateArrays(serverState.customers, localState.customers),
+        staff: mergeStateArrays(serverState.staff, localState.staff),
+        categories: mergeStateArrays(serverState.categories, localState.categories),
+        brands: mergeStateArrays(serverState.brands, localState.brands),
+        coupons: mergeStateArrays(serverState.coupons, localState.coupons),
+        banners: mergeStateArrays(serverState.banners, localState.banners),
+        blogs: mergeStateArrays(serverState.blogs, localState.blogs),
+        faqs: mergeStateArrays(serverState.faqs, localState.faqs),
+        testimonials: mergeStateArrays(serverState.testimonials, localState.testimonials),
+        suppliers: mergeStateArrays(serverState.suppliers, localState.suppliers),
+        logisticsZones: mergeStateArrays(serverState.logisticsZones, localState.logisticsZones),
+        apps: mergeStateArrays(serverState.apps, localState.apps),
+        systemLogs: mergeStateArrays(serverState.systemLogs, localState.systemLogs),
+        storeSettings: { ...serverState.storeSettings, ...localState.storeSettings },
+      };
+
+      setProductsList(persistedState.products || []);
+      setCustomers(persistedState.customers || []);
+      setStaffList(persistedState.staff || []);
+      setCategoriesList(persistedState.categories || []);
+      setBrandsList(persistedState.brands || []);
+      setCouponsList(persistedState.coupons || []);
+      setBannersList(persistedState.banners || []);
+      setBlogsList(persistedState.blogs || []);
+      setFaqsList(persistedState.faqs || []);
+      setTestimonialsList(persistedState.testimonials || []);
+      setSuppliersList(persistedState.suppliers || []);
+      setLogisticsZones(persistedState.logisticsZones || []);
+      setAppsList(persistedState.apps || []);
+      setSystemLogs(persistedState.systemLogs || []);
+      setStoreSettings(persistedState.storeSettings || {});
+    } catch (error) {
+      console.warn('Admin state hydration failed; keeping local state:', error.message);
+    } finally {
+      setHasHydratedAdminState(true);
+    }
+  };
+
+  useEffect(() => {
+    if (!hasHydratedAdminState || !isAuthenticated) return undefined;
+
+    const stateToPersist = {
+      products: productsList,
+      customers,
+      staff: staffList,
+      categories: categoriesList,
+      brands: brandsList,
+      coupons: couponsList,
+      banners: bannersList,
+      blogs: blogsList,
+      faqs: faqsList,
+      testimonials: testimonialsList,
+      suppliers: suppliersList,
+      logisticsZones,
+      apps: appsList,
+      systemLogs,
+      orders,
+      enquiries,
+      storeSettings,
+    };
+    const saveTimer = setTimeout(() => {
+      fetch('/api/admin/state', {
+        method: 'PUT',
+        headers: getHeaders(),
+        body: JSON.stringify({ state: stateToPersist }),
+      }).then(async (response) => {
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || !payload.success) {
+          throw new Error(payload.message || `Save failed (${response.status})`);
+        }
+      }).catch((error) => {
+        console.error('Admin state save failed:', error.message);
+        setToastMessage('Admin data could not be saved to the server. Check the connection and try again.');
+        setToastType('error');
+      });
+    }, 250);
+
+    return () => clearTimeout(saveTimer);
+  }, [hasHydratedAdminState, isAuthenticated, productsList, customers, staffList, categoriesList, brandsList, couponsList, bannersList, blogsList, faqsList, testimonialsList, suppliersList, logisticsZones, appsList, systemLogs, orders, enquiries, storeSettings]);
 
   // Persistent local cache updates
   useEffect(() => {
-    localStorage.setItem('admin_products', JSON.stringify(productsList));
+    const value = JSON.stringify(productsList);
+    localStorage.setItem('admin_products', value);
+    localStorage.setItem('itsaathi_catalog_products', value);
+    localStorage.setItem('itsaathi_catalog_source', 'admin');
+    window.dispatchEvent(new CustomEvent('itsaathi-catalog-sync', { detail: productsList }));
+
+    fetch('/api/products/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ products: productsList }),
+    }).catch(() => {});
   }, [productsList]);
   useEffect(() => {
     localStorage.setItem('admin_staff', JSON.stringify(staffList));
@@ -202,20 +341,21 @@ function AdminApp() {
         localStorage.removeItem('admin_user');
       }
     }
-    fetchProductImages();
   }, []);
 
   useEffect(() => {
     if (isAuthenticated) {
-      fetchProductImages();
-      fetchOrders();
-      fetchCustomers();
-      fetchEnquiries();
+      hydrateAdminState().then(() => {
+        fetchProductImages();
+        fetchOrders();
+        fetchCustomers();
+        fetchEnquiries();
+      });
     }
   }, [isAuthenticated]);
 
   const getHeaders = () => {
-    const token = localStorage.getItem('admin_token') || 'demo-token';
+    const token = localStorage.getItem('admin_token');
     return {
       'Authorization': `Bearer ${token}`,
       'Content-Type': 'application/json'
@@ -267,7 +407,24 @@ function AdminApp() {
       const response = await fetch('/api/auth/users', { headers: getHeaders() });
       const data = await response.json();
       if (data.success) {
-        setCustomers(data.users || []);
+        const storedCustomers = readStoredJson('admin_customers', []);
+        const mergedCustomers = [...(data.users || [])];
+
+        storedCustomers.forEach((storedCustomer) => {
+          const index = mergedCustomers.findIndex((customer) =>
+            (storedCustomer._id && customer._id === storedCustomer._id) ||
+            (storedCustomer.email && customer.email === storedCustomer.email)
+          );
+
+          if (index === -1) {
+            mergedCustomers.push(storedCustomer);
+          } else {
+            mergedCustomers[index] = { ...mergedCustomers[index], ...storedCustomer };
+          }
+        });
+
+        setCustomers(mergedCustomers);
+        localStorage.setItem('admin_customers', JSON.stringify(mergedCustomers));
       }
     } catch (err) {
       console.error('Error fetching customers:', err);
@@ -310,8 +467,8 @@ function AdminApp() {
     }
   };
 
-  const deleteOrder = async (orderId) => {
-    if (!confirm('Are you sure you want to cancel and delete this order record?')) return;
+  const deleteOrder = async (orderId, shouldConfirm = true) => {
+    if (shouldConfirm && !confirm('Are you sure you want to cancel and delete this order record?')) return;
     try {
       const response = await fetch(`/api/orders/${orderId}`, {
         method: 'DELETE',
@@ -485,13 +642,21 @@ function AdminApp() {
   const handleLogin = async (e) => {
     e.preventDefault();
     setAuthError('');
+
+    const email = loginEmail.trim();
+    const password = loginPassword;
+    if (!email || !password.trim()) {
+      setAuthError('Username and password are required.');
+      return;
+    }
+
     setIsLoading(true);
 
     try {
       const response = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: loginEmail, password: loginPassword }),
+        body: JSON.stringify({ email, password }),
       });
 
       const data = await response.json();
@@ -502,7 +667,7 @@ function AdminApp() {
           throw new Error('Access denied. Administrator privileges required.');
         }
 
-        localStorage.setItem('admin_token', data.token || 'demo-token');
+        localStorage.setItem('admin_token', data.accessToken || data.token);
         localStorage.setItem('admin_user', JSON.stringify(data.user));
         setAdminUser(data.user);
         setIsAuthenticated(true);
@@ -515,19 +680,6 @@ function AdminApp() {
     } finally {
       setIsLoading(false);
     }
-  };
-
-  const handleDemoBypass = () => {
-    const demoUser = {
-      name: 'Demo Admin',
-      email: 'demo@itsaathi.in',
-      role: 'admin'
-    };
-    localStorage.setItem('admin_token', 'demo-token');
-    localStorage.setItem('admin_user', JSON.stringify(demoUser));
-    setAdminUser(demoUser);
-    setIsAuthenticated(true);
-    showToast('Entered Administration Sandbox', 'success');
   };
 
   const handleLogout = () => {
@@ -565,7 +717,7 @@ function AdminApp() {
           <form onSubmit={handleLogin} className="mt-6 space-y-4 font-semibold text-slate-700">
             <div className="space-y-1.5">
               <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                Email Address
+                Username / Email Address
               </label>
               <input
                 type="email"
@@ -598,18 +750,6 @@ function AdminApp() {
             </button>
           </form>
 
-          <div className="relative my-6 text-center">
-            <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-slate-150"></div></div>
-            <span className="relative bg-white px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">Sandbox Preview Bypass</span>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleDemoBypass}
-            className="w-full rounded-xl border border-slate-200 py-3 text-xs font-bold text-slate-700 hover:bg-slate-50 hover:border-slate-300 transition cursor-pointer shadow-2xs"
-          >
-            Enter Demo Administrative Sandbox
-          </button>
         </div>
       </div>
     );
@@ -1059,7 +1199,7 @@ function AdminApp() {
             <DataManagementView
               products={productsList}
               setProductsList={setProductsList}
-              customers={customers.length > 0 ? customers : readStoredJson('admin_customers', [])}
+              customers={customers}
               setCustomersList={(newList) => {
                 setCustomers(newList);
                 localStorage.setItem('admin_customers', JSON.stringify(newList));

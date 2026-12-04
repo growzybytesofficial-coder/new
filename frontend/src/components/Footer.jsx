@@ -69,7 +69,6 @@ const quickCompanyLinks = [
   { name: 'Storefront Home', to: '/' },
   { name: 'All Hardware Catalog', to: '/shop' },
   { name: 'Corporate Support', to: '/contact' },
-  { name: 'Authorized Admin Portal', to: '/admin/', isExternal: true }
 ]
 
 export default function Footer() {

@@ -1,563 +1,311 @@
-import mongoose from 'mongoose';
 import fs from 'fs';
 import path from 'path';
-import bcrypt from 'bcryptjs';
-import User from '../models/User.js';
-import ProductImage from '../models/ProductImage.js';
-import Order from '../models/Order.js';
-import Enquiry from '../models/Enquiry.js';
+import mysql from 'mysql2/promise';
+import { randomBytes } from 'crypto';
 
-const dbPath = path.resolve(process.cwd(), 'uploads', 'local_db.json');
+let pool;
 
-// Helper to construct chainable Mongoose queries
-function makeQuery(promise) {
-  promise.select = function() { return promise; };
-  promise.sort = function() { return promise; };
-  promise.populate = function() { return promise; };
-  promise.lean = function() { return promise; };
-  promise.exec = function() { return promise; };
-  return promise;
-}
+const findDatabaseRoot = () => {
+  let directory = process.cwd();
+  while (directory !== path.dirname(directory)) {
+    if (fs.existsSync(path.join(directory, 'backend', 'src', 'server.js'))) return directory;
+    directory = path.dirname(directory);
+  }
+  return process.cwd();
+};
 
-let inMemoryDb = null;
+const databaseRoot = findDatabaseRoot();
 
-// Ensure database file exists with initial data
-export function initLocalDb() {
-  if (inMemoryDb) return;
+const timestamp = (value) => {
+  const date = value ? new Date(value) : new Date();
+  return Number.isNaN(date.getTime())
+    ? new Date()
+    : date.toISOString().slice(0, 19).replace('T', ' ');
+};
 
+const jsonValue = (value, fallback) => JSON.stringify(value === undefined ? fallback : value);
+
+const legacyRows = (filePath, key) => {
+  if (!fs.existsSync(filePath)) return [];
+  const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  return Array.isArray(data[key]) ? data[key] : [];
+};
+
+const migrateLegacyData = async () => {
+  const connection = await pool.getConnection();
   try {
-    const dir = path.dirname(dbPath);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
+    const [existing] = await connection.execute(
+      'SELECT name FROM app_migrations WHERE name = ?',
+      ['legacy_json_to_mysql_v1']
+    );
+    if (existing.length) return;
 
-    if (!fs.existsSync(dbPath)) {
-      // Generate a hashed password for default admin
-      const salt = bcrypt.genSaltSync(10);
-      const hashedPassword = bcrypt.hashSync('ChangeMe@2026', salt);
+    await connection.beginTransaction();
+    const localDbPaths = [
+      path.join(databaseRoot, 'uploads', 'local_db.json'),
+      path.join(databaseRoot, 'backend', 'uploads', 'local_db.json'),
+    ];
 
-      const initialData = {
-        users: [
-          {
-            _id: '60c72b2f9b1d8b2e5c8b4567',
-            name: 'IT SAATHI Admin',
-            email: 'admin@itsaathi.in',
-            password: hashedPassword,
-            phone: '8006033345',
-            role: 'admin',
-            forcePasswordChange: true,
-            addresses: [],
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString()
-          }
-        ],
-        productimages: [],
-        orders: [],
-        enquiries: []
-      };
-
-      try {
-        fs.writeFileSync(dbPath, JSON.stringify(initialData, null, 2), 'utf8');
-      } catch (writeErr) {
-        console.warn('Filesystem read-only or unwritable, using in-memory DB fallback:', writeErr.message);
-        inMemoryDb = initialData;
+    for (const filePath of localDbPaths) {
+      for (const user of legacyRows(filePath, 'users')) {
+        if (!user.email || !user.password) {
+          throw new Error(`Cannot migrate incomplete legacy user from ${filePath}`);
+        }
+        await connection.execute(
+          `INSERT IGNORE INTO users
+            (id, name, email, password, phone, role, companyName, gstin, status,
+             cashbackBalance, orderCount, totalSpent, referralCount, lastActive,
+             isBlocked, forcePasswordChange, addresses, resetPasswordToken,
+             resetPasswordExpire, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            user._id || randomBytes(12).toString('hex'),
+            user.name || 'Customer',
+            String(user.email).toLowerCase(),
+            user.password,
+            user.phone || null,
+            user.role || 'customer',
+            user.companyName || '',
+            user.gstin || '',
+            user.status || 'Active',
+            Number(user.cashbackBalance) || 0,
+            Number(user.orderCount) || 0,
+            Number(user.totalSpent) || 0,
+            Number(user.referralCount) || 0,
+            timestamp(user.lastActive),
+            Boolean(user.isBlocked),
+            Boolean(user.forcePasswordChange),
+            jsonValue(user.addresses, []),
+            user.resetPasswordToken || null,
+            user.resetPasswordExpire ? timestamp(user.resetPasswordExpire) : null,
+            timestamp(user.createdAt),
+            timestamp(user.updatedAt),
+          ]
+        );
       }
-    } else {
-      // Migrate existing DB format to have orders & enquiries if missing
-      try {
-        const data = fs.readFileSync(dbPath, 'utf8');
-        const parsed = JSON.parse(data);
-        let changed = false;
-        if (!parsed.orders) {
-          parsed.orders = [];
-          changed = true;
-        }
-        if (!parsed.enquiries) {
-          parsed.enquiries = [];
-          changed = true;
-        }
-        if (changed) {
-          try {
-            fs.writeFileSync(dbPath, JSON.stringify(parsed, null, 2), 'utf8');
-          } catch (writeErr) {
-            inMemoryDb = parsed;
-          }
-        }
-      } catch (e) {
-        console.error('Error migrating local db:', e);
+
+      for (const image of legacyRows(filePath, 'productimages')) {
+        if (!image.productSlug || !image.imageUrl) continue;
+        await connection.execute(
+          `INSERT IGNORE INTO product_images (id, productSlug, imageUrl, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?)`,
+          [
+            image._id || randomBytes(12).toString('hex'),
+            image.productSlug,
+            image.imageUrl,
+            timestamp(image.createdAt),
+            timestamp(image.updatedAt),
+          ]
+        );
+      }
+
+      for (const order of legacyRows(filePath, 'orders')) {
+        if (!order.orderId) continue;
+        await connection.execute(
+          `INSERT IGNORE INTO orders
+            (id, orderId, customerName, customerEmail, customerPhone, shippingAddress,
+             items, totalAmount, status, paymentMethod, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            order._id || randomBytes(12).toString('hex'),
+            order.orderId,
+            order.customerName || '',
+            order.customerEmail || '',
+            order.customerPhone || '',
+            order.shippingAddress || '',
+            jsonValue(order.items, []),
+            Number(order.totalAmount) || 0,
+            order.status || 'Pending',
+            order.paymentMethod || 'COD',
+            timestamp(order.createdAt),
+            timestamp(order.updatedAt),
+          ]
+        );
+      }
+
+      for (const enquiry of legacyRows(filePath, 'enquiries')) {
+        if (!enquiry.enquiryId) continue;
+        await connection.execute(
+          `INSERT IGNORE INTO enquiries
+            (id, enquiryId, name, email, phone, city, subject, inquiryType, message,
+             needCallback, bulkPricing, status, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            enquiry._id || randomBytes(12).toString('hex'),
+            enquiry.enquiryId,
+            enquiry.name || '',
+            enquiry.email || '',
+            enquiry.phone || '',
+            enquiry.city || '',
+            enquiry.subject || 'General Inquiry',
+            enquiry.inquiryType || 'Product Inquiry',
+            enquiry.message || '',
+            Boolean(enquiry.needCallback),
+            Boolean(enquiry.bulkPricing),
+            enquiry.status || 'New',
+            timestamp(enquiry.createdAt),
+            timestamp(enquiry.updatedAt),
+          ]
+        );
       }
     }
-  } catch (err) {
-    console.warn('initLocalDb error, fallback to in-memory DB:', err.message);
-    if (!inMemoryDb) {
-      const salt = bcrypt.genSaltSync(10);
-      const hashedPassword = bcrypt.hashSync('ChangeMe@2026', salt);
-      inMemoryDb = {
-        users: [
-          {
-            _id: '60c72b2f9b1d8b2e5c8b4567',
-            name: 'IT SAATHI Admin',
-            email: 'admin@itsaathi.in',
-            password: hashedPassword,
-            phone: '8006033345',
-            role: 'admin',
-            forcePasswordChange: true,
-            addresses: [],
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString()
-          }
-        ],
-        productimages: [],
-        orders: [],
-        enquiries: []
-      };
-    }
-  }
-}
 
-export function readLocalDb() {
-  if (inMemoryDb) return inMemoryDb;
-  initLocalDb();
-  if (inMemoryDb) return inMemoryDb;
-  try {
-    const data = fs.readFileSync(dbPath, 'utf8');
-    const parsed = JSON.parse(data);
-    if (!parsed.enquiries) parsed.enquiries = [];
-    return parsed;
-  } catch (error) {
-    console.error('Error reading local DB:', error);
-    return { users: [], productimages: [], orders: [], enquiries: [] };
-  }
-}
-
-export function writeLocalDb(data) {
-  if (inMemoryDb) {
-    inMemoryDb = data;
-    return;
-  }
-  try {
-    fs.writeFileSync(dbPath, JSON.stringify(data, null, 2), 'utf8');
-  } catch (error) {
-    console.warn('Error writing local DB to disk, saving to memory fallback:', error.message);
-    inMemoryDb = data;
-  }
-}
-
-// Setup fallbacks for models when MongoDB is disconnected
-function setupOfflineFallbacks() {
-  console.log('ℹ️ Activating high-performance JSON-based Local DB fallbacks for preview mode.');
-
-  // Initialize DB JSON file
-  initLocalDb();
-
-  // Override User findOne
-  User.findOne = function(query) {
-    const db = readLocalDb();
-    let found = null;
-    
-    if (query.email) {
-      const emailLower = query.email.toLowerCase();
-      found = db.users.find(u => u.email.toLowerCase() === emailLower);
-    } else if (query.resetPasswordToken) {
-      found = db.users.find(u => 
-        u.resetPasswordToken === query.resetPasswordToken && 
-        (!u.resetPasswordExpire || new Date(u.resetPasswordExpire) > new Date())
+    const legacyStatePaths = [
+      path.join(databaseRoot, 'backend', 'uploads', 'admin_state.json'),
+      path.join(databaseRoot, 'uploads', 'admin_state.json'),
+    ];
+    for (const filePath of legacyStatePaths) {
+      if (!fs.existsSync(filePath)) continue;
+      const state = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      await connection.execute(
+        'INSERT IGNORE INTO admin_state (id, state) VALUES (1, ?)',
+        [JSON.stringify(state)]
       );
-    } else if (query._id) {
-      found = db.users.find(u => u._id === query._id.toString());
+      break;
     }
 
-    const promise = new Promise((resolve) => {
-      if (!found) return resolve(null);
-      const doc = new User(found);
-      doc._id = found._id;
-      resolve(doc);
-    });
+    await connection.execute(
+      'INSERT IGNORE INTO app_migrations (name) VALUES (?)',
+      ['legacy_json_to_mysql_v1']
+    );
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+};
 
-    return makeQuery(promise);
-  };
+export const getPool = () => {
+  if (!pool) throw new Error('MySQL connection has not been initialized');
+  return pool;
+};
 
-  // Override User findById
-  User.findById = function(id) {
-    const db = readLocalDb();
-    const found = db.users.find(u => u._id === id.toString());
-    const promise = new Promise((resolve) => {
-      if (!found) return resolve(null);
-      const doc = new User(found);
-      doc._id = found._id;
-      resolve(doc);
-    });
-    return makeQuery(promise);
-  };
+export const query = (sql, parameters = []) => getPool().execute(sql, parameters);
 
-  // Override User create
-  User.create = async function(data) {
-    const db = readLocalDb();
-    const id = new mongoose.Types.ObjectId().toString();
-    const newUser = {
-      _id: id,
-      ...data,
-      addresses: data.addresses || [],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
+export const closeDB = async () => {
+  if (!pool) return;
+  const activePool = pool;
+  pool = undefined;
+  await activePool.end();
+};
 
-    if (newUser.password && !newUser.password.startsWith('$2a$') && !newUser.password.startsWith('$2b$')) {
-      const salt = bcrypt.genSaltSync(10);
-      newUser.password = bcrypt.hashSync(newUser.password, salt);
-    }
+const initializeSchema = async () => {
+  const statements = [
+    `CREATE TABLE IF NOT EXISTS users (
+      id VARCHAR(64) PRIMARY KEY,
+      name VARCHAR(255) NOT NULL,
+      email VARCHAR(254) NOT NULL UNIQUE,
+      password VARCHAR(255) NOT NULL,
+      phone VARCHAR(64) NULL,
+      role VARCHAR(32) NOT NULL DEFAULT 'customer',
+      companyName VARCHAR(255) NOT NULL DEFAULT '',
+      gstin VARCHAR(32) NOT NULL DEFAULT '',
+      status VARCHAR(32) NOT NULL DEFAULT 'Active',
+      cashbackBalance DECIMAL(12, 2) NOT NULL DEFAULT 0,
+      orderCount INT NOT NULL DEFAULT 0,
+      totalSpent DECIMAL(12, 2) NOT NULL DEFAULT 0,
+      referralCount INT NOT NULL DEFAULT 0,
+      lastActive DATETIME NULL,
+      isBlocked BOOLEAN NOT NULL DEFAULT FALSE,
+      forcePasswordChange BOOLEAN NOT NULL DEFAULT FALSE,
+      addresses JSON NOT NULL,
+      resetPasswordToken VARCHAR(128) NULL,
+      resetPasswordExpire DATETIME NULL,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS product_images (
+      id VARCHAR(64) PRIMARY KEY,
+      productSlug VARCHAR(255) NOT NULL UNIQUE,
+      imageUrl TEXT NOT NULL,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS orders (
+      id VARCHAR(64) PRIMARY KEY,
+      orderId VARCHAR(64) NOT NULL UNIQUE,
+      customerName VARCHAR(255) NOT NULL,
+      customerEmail VARCHAR(254) NOT NULL,
+      customerPhone VARCHAR(64) NOT NULL,
+      shippingAddress TEXT NOT NULL,
+      items JSON NOT NULL,
+      totalAmount DECIMAL(12, 2) NOT NULL,
+      status VARCHAR(32) NOT NULL DEFAULT 'Pending',
+      paymentMethod VARCHAR(32) NOT NULL DEFAULT 'COD',
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      INDEX orders_customer_email_created_at (customerEmail, createdAt)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS enquiries (
+      id VARCHAR(64) PRIMARY KEY,
+      enquiryId VARCHAR(64) NOT NULL UNIQUE,
+      name VARCHAR(255) NOT NULL,
+      email VARCHAR(254) NOT NULL,
+      phone VARCHAR(64) NOT NULL,
+      city VARCHAR(255) NOT NULL DEFAULT '',
+      subject VARCHAR(255) NOT NULL DEFAULT 'General Inquiry',
+      inquiryType VARCHAR(100) NOT NULL DEFAULT 'Product Inquiry',
+      message TEXT NOT NULL,
+      needCallback BOOLEAN NOT NULL DEFAULT FALSE,
+      bulkPricing BOOLEAN NOT NULL DEFAULT FALSE,
+      status VARCHAR(32) NOT NULL DEFAULT 'New',
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS admin_state (
+      id TINYINT PRIMARY KEY,
+      state JSON NOT NULL,
+      updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS app_migrations (
+      name VARCHAR(100) PRIMARY KEY,
+      completedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  ];
 
-    db.users.push(newUser);
-    writeLocalDb(db);
-
-    const doc = new User(newUser);
-    doc._id = id;
-    return doc;
-  };
-
-  // Override User prototype.save
-  User.prototype.save = async function() {
-    const db = readLocalDb();
-    const userObj = this.toObject();
-    
-    if (this.password) {
-      userObj.password = this.password;
-    }
-    
-    if (this.password && !this.password.startsWith('$2a$') && !this.password.startsWith('$2b$')) {
-      const salt = bcrypt.genSaltSync(10);
-      userObj.password = bcrypt.hashSync(this.password, salt);
-    }
-
-    const index = db.users.findIndex(u => u._id === this._id.toString());
-    userObj.updatedAt = new Date().toISOString();
-    
-    if (index >= 0) {
-      db.users[index] = { ...db.users[index], ...userObj };
-    } else {
-      userObj._id = this._id.toString();
-      db.users.push(userObj);
-    }
-    
-    writeLocalDb(db);
-    return this;
-  };
-
-  // Override ProductImage find
-  ProductImage.find = function(query = {}) {
-    const db = readLocalDb();
-    let results = db.productimages || [];
-    
-    if (query.productSlug) {
-      results = results.filter(img => img.productSlug === query.productSlug);
-    }
-
-    const promise = new Promise((resolve) => {
-      const docs = results.map(item => {
-        const doc = new ProductImage(item);
-        doc._id = item._id;
-        return doc;
-      });
-      resolve(docs);
-    });
-
-    return makeQuery(promise);
-  };
-
-  // Override ProductImage findOneAndUpdate
-  ProductImage.findOneAndUpdate = async function(query, update, options = {}) {
-    const db = readLocalDb();
-    db.productimages = db.productimages || [];
-
-    const { productSlug } = query;
-    let index = db.productimages.findIndex(img => img.productSlug === productSlug);
-
-    let item;
-    const updateData = update.$set || update;
-
-    if (index >= 0) {
-      db.productimages[index] = {
-        ...db.productimages[index],
-        ...updateData,
-        updatedAt: new Date().toISOString()
-      };
-      item = db.productimages[index];
-    } else if (options.upsert) {
-      const id = new mongoose.Types.ObjectId().toString();
-      item = {
-        _id: id,
-        productSlug,
-        ...updateData,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
-      };
-      db.productimages.push(item);
-    } else {
-      return null;
-    }
-
-    writeLocalDb(db);
-
-    const doc = new ProductImage(item);
-    doc._id = item._id;
-    return doc;
-  };
-
-  // Override ProductImage prototype.save
-  ProductImage.prototype.save = async function() {
-    const db = readLocalDb();
-    const imgObj = this.toObject();
-    db.productimages = db.productimages || [];
-
-    const index = db.productimages.findIndex(img => img._id === this._id.toString());
-    imgObj.updatedAt = new Date().toISOString();
-
-    if (index >= 0) {
-      db.productimages[index] = { ...db.productimages[index], ...imgObj };
-    } else {
-      imgObj._id = this._id.toString();
-      db.productimages.push(imgObj);
-    }
-
-    writeLocalDb(db);
-    return this;
-  };
-
-  // Override Order find
-  Order.find = function(query = {}) {
-    const db = readLocalDb();
-    let results = db.orders || [];
-
-    if (query.orderId) {
-      results = results.filter(o => o.orderId === query.orderId);
-    }
-    if (query.customerEmail) {
-      results = results.filter(o => o.customerEmail.toLowerCase() === query.customerEmail.toLowerCase());
-    }
-
-    const promise = new Promise((resolve) => {
-      const docs = results.map(item => {
-        const doc = new Order(item);
-        doc._id = item._id;
-        return doc;
-      });
-      resolve(docs);
-    });
-
-    return makeQuery(promise);
-  };
-
-  // Override Order findById
-  Order.findById = function(id) {
-    const db = readLocalDb();
-    const found = db.orders.find(o => o._id === id.toString() || o.orderId === id.toString());
-    const promise = new Promise((resolve) => {
-      if (!found) return resolve(null);
-      const doc = new Order(found);
-      doc._id = found._id;
-      resolve(doc);
-    });
-    return makeQuery(promise);
-  };
-
-  // Override Order findOneAndUpdate / findByIdAndUpdate
-  Order.findByIdAndUpdate = Order.findOneAndUpdate = async function(query, update, options = {}) {
-    const db = readLocalDb();
-    db.orders = db.orders || [];
-
-    const id = query._id ? query._id.toString() : (typeof query === 'string' ? query : query.toString());
-    let index = db.orders.findIndex(o => o._id === id || o.orderId === id);
-
-    let item;
-    const updateData = update.$set || update;
-
-    if (index >= 0) {
-      db.orders[index] = {
-        ...db.orders[index],
-        ...updateData,
-        updatedAt: new Date().toISOString()
-      };
-      item = db.orders[index];
-    } else {
-      return null;
-    }
-
-    writeLocalDb(db);
-
-    const doc = new Order(item);
-    doc._id = item._id;
-    return doc;
-  };
-
-  // Override Order create
-  Order.create = async function(data) {
-    const db = readLocalDb();
-    const id = new mongoose.Types.ObjectId().toString();
-    const newOrder = {
-      _id: id,
-      ...data,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
-
-    db.orders = db.orders || [];
-    db.orders.push(newOrder);
-    writeLocalDb(db);
-
-    const doc = new Order(newOrder);
-    doc._id = id;
-    return doc;
-  };
-
-  // Override Order prototype.save
-  Order.prototype.save = async function() {
-    const db = readLocalDb();
-    const ordObj = this.toObject();
-    db.orders = db.orders || [];
-
-    const index = db.orders.findIndex(o => o._id === this._id.toString() || o.orderId === this.orderId);
-    ordObj.updatedAt = new Date().toISOString();
-
-    if (index >= 0) {
-      db.orders[index] = { ...db.orders[index], ...ordObj };
-    } else {
-      ordObj._id = this._id.toString();
-      db.orders.push(ordObj);
-    }
-
-    writeLocalDb(db);
-    return this;
-  };
-
-  // Override Enquiry find
-  Enquiry.find = function(query = {}) {
-    const db = readLocalDb();
-    let results = db.enquiries || [];
-
-    if (query.enquiryId) {
-      results = results.filter(e => e.enquiryId === query.enquiryId);
-    }
-    if (query.email) {
-      results = results.filter(e => e.email.toLowerCase() === query.email.toLowerCase());
-    }
-    if (query.status) {
-      results = results.filter(e => e.status === query.status);
-    }
-
-    const promise = new Promise((resolve) => {
-      const docs = results.map(item => {
-        const doc = new Enquiry(item);
-        doc._id = item._id;
-        return doc;
-      });
-      resolve(docs);
-    });
-
-    return makeQuery(promise);
-  };
-
-  // Override Enquiry findById
-  Enquiry.findById = function(id) {
-    const db = readLocalDb();
-    const found = (db.enquiries || []).find(e => e._id === id.toString() || e.enquiryId === id.toString());
-    const promise = new Promise((resolve) => {
-      if (!found) return resolve(null);
-      const doc = new Enquiry(found);
-      doc._id = found._id;
-      resolve(doc);
-    });
-    return makeQuery(promise);
-  };
-
-  // Override Enquiry findByIdAndUpdate
-  Enquiry.findByIdAndUpdate = Enquiry.findOneAndUpdate = async function(query, update, options = {}) {
-    const db = readLocalDb();
-    db.enquiries = db.enquiries || [];
-
-    const id = query._id ? query._id.toString() : (typeof query === 'string' ? query : query.toString());
-    let index = db.enquiries.findIndex(e => e._id === id || e.enquiryId === id);
-
-    let item;
-    const updateData = update.$set || update;
-
-    if (index >= 0) {
-      db.enquiries[index] = {
-        ...db.enquiries[index],
-        ...updateData,
-        updatedAt: new Date().toISOString()
-      };
-      item = db.enquiries[index];
-    } else {
-      return null;
-    }
-
-    writeLocalDb(db);
-
-    const doc = new Enquiry(item);
-    doc._id = item._id;
-    return doc;
-  };
-
-  // Override Enquiry create
-  Enquiry.create = async function(data) {
-    const db = readLocalDb();
-    const id = new mongoose.Types.ObjectId().toString();
-    const newEnquiry = {
-      _id: id,
-      ...data,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
-
-    db.enquiries = db.enquiries || [];
-    db.enquiries.push(newEnquiry);
-    writeLocalDb(db);
-
-    const doc = new Enquiry(newEnquiry);
-    doc._id = id;
-    return doc;
-  };
-
-  // Override Enquiry prototype.save
-  Enquiry.prototype.save = async function() {
-    const db = readLocalDb();
-    const enqObj = this.toObject();
-    db.enquiries = db.enquiries || [];
-
-    const index = db.enquiries.findIndex(e => e._id === this._id.toString() || e.enquiryId === this.enquiryId);
-    enqObj.updatedAt = new Date().toISOString();
-
-    if (index >= 0) {
-      db.enquiries[index] = { ...db.enquiries[index], ...enqObj };
-    } else {
-      enqObj._id = this._id.toString();
-      db.enquiries.push(enqObj);
-    }
-
-    writeLocalDb(db);
-    return this;
-  };
-}
+  for (const statement of statements) {
+    await pool.query(statement);
+  }
+};
 
 const connectDB = async () => {
-  const uri = process.env.MONGODB_URI;
-  
-  if (!uri) {
-    console.log('ℹ️ No MONGODB_URI found. Setting up JSON DB fallback.');
-    setupOfflineFallbacks();
-    return;
+  const { DB_HOST, DB_USER, DB_PASSWORD, DB_NAME } = process.env;
+  const DB_PORT = Number(process.env.DB_PORT || 3306);
+  if (
+    !DB_HOST ||
+    !DB_USER ||
+    !DB_PASSWORD ||
+    !DB_NAME ||
+    !Number.isInteger(DB_PORT) ||
+    DB_PORT < 1 ||
+    DB_PORT > 65535
+  ) {
+    throw new Error('MySQL configuration is incomplete. Set DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, and DB_NAME.');
   }
 
+  pool = mysql.createPool({
+    host: DB_HOST,
+    port: DB_PORT,
+    user: DB_USER,
+    password: DB_PASSWORD,
+    database: DB_NAME,
+    waitForConnections: true,
+    connectionLimit: 10,
+    queueLimit: 0,
+    charset: 'utf8mb4',
+    decimalNumbers: true,
+  });
+
   try {
-    // Attempt real connection with a short timeout
-    const conn = await mongoose.connect(uri, {
-      serverSelectionTimeoutMS: 2000,
-      connectTimeoutMS: 2000,
-    });
-    console.log(`MongoDB Connected: ${conn.connection.host}`);
+    await pool.query('SELECT 1');
+    await initializeSchema();
+    await migrateLegacyData();
+    console.log(`MySQL Connected: ${DB_HOST}:${DB_PORT}/${DB_NAME}`);
   } catch (error) {
-    console.log('ℹ️ MongoDB Atlas connection unreachable or IP not whitelisted. Setting up high-performance JSON-based Local DB fallback.');
-    setupOfflineFallbacks();
+    await closeDB();
+    throw error;
   }
 };
 

@@ -28,6 +28,7 @@ import ImportModal from './ImportModal.jsx';
 import ExportModal from './ExportModal.jsx';
 import EditCustomerModal from './EditCustomerModal.jsx';
 import DeleteConfirmModal from './DeleteConfirmModal.jsx';
+import BulkActionBar from './BulkActionBar.jsx';
 import { customerExportColumns, sampleCustomerTemplate } from '../utils/dataTransfer.js';
 
 export default function CustomersView({
@@ -51,131 +52,14 @@ export default function CustomersView({
   // Edit / Delete modal states
   const [editingCustomer, setEditingCustomer] = useState(null);
   const [deletingCustomer, setDeletingCustomer] = useState(null);
+  const [selectedCustomerIds, setSelectedCustomerIds] = useState([]);
 
   // Local state for dynamic list of customers to allow mock approvals/updates
   const [localCustomers, setLocalCustomers] = useState([]);
 
-  // Sync with prop when fetched
+  // Keep the visible list aligned with the persisted parent state.
   useEffect(() => {
-    if (customers.length > 0) {
-      setLocalCustomers(customers);
-    } else {
-      // Fallback robust mock dataset if server database is empty or running offline
-      setLocalCustomers([
-        {
-          _id: 'CUST-1029',
-          name: 'Shivam Gupta',
-          email: 'shivam.delhi@gmail.com',
-          phone: '+91 80060 33345',
-          role: 'wholesaler',
-          status: 'Active',
-          companyName: 'Delhi Electronics & CCTV Solutions',
-          gstin: '07AAAAA1111A1Z1',
-          createdAt: '2026-05-10T08:00:00.000Z',
-          cashbackBalance: 345,
-          orderCount: 14,
-          totalSpent: 85400,
-          referralCount: 3,
-          lastActive: '2026-07-21T09:00:00.000Z'
-        },
-        {
-          _id: 'CUST-2934',
-          name: 'Alok Khandelwal',
-          email: 'alok.khandelwal@yahoo.com',
-          phone: '+91 98765 43210',
-          role: 'retailer',
-          status: 'Active',
-          companyName: '',
-          gstin: '',
-          createdAt: '2026-06-18T10:30:00.000Z',
-          cashbackBalance: 120,
-          orderCount: 4,
-          totalSpent: 12500,
-          referralCount: 1,
-          lastActive: '2026-07-20T14:22:00.000Z'
-        },
-        {
-          _id: 'CUST-4912',
-          name: 'Sumit Agrawal',
-          email: 'sumit.wiring@outlook.com',
-          phone: '+91 99112 23344',
-          role: 'retailer',
-          status: 'Suspended',
-          companyName: '',
-          gstin: '',
-          createdAt: '2026-04-12T11:45:00.000Z',
-          cashbackBalance: 0,
-          orderCount: 0,
-          totalSpent: 0,
-          referralCount: 0,
-          lastActive: '2026-05-30T10:00:00.000Z'
-        },
-        {
-          _id: 'CUST-5012',
-          name: 'Harish Chandra Tech',
-          email: 'harish.cctv@gmail.com',
-          phone: '+91 91234 56789',
-          role: 'wholesaler',
-          status: 'Pending',
-          companyName: 'Harish Security Systems',
-          gstin: '09BCDE1234F1Z5',
-          createdAt: '2026-07-21T04:12:00.000Z',
-          cashbackBalance: 0,
-          orderCount: 0,
-          totalSpent: 0,
-          referralCount: 0,
-          lastActive: '2026-07-21T04:12:00.000Z'
-        },
-        {
-          _id: 'CUST-6104',
-          name: 'Narendra Singh',
-          email: 'nsingh.networking@gmail.com',
-          phone: '+91 95432 10987',
-          role: 'retailer',
-          status: 'Active',
-          companyName: '',
-          gstin: '',
-          createdAt: '2026-01-15T09:00:00.000Z',
-          cashbackBalance: 450,
-          orderCount: 22,
-          totalSpent: 145000,
-          referralCount: 8,
-          lastActive: '2026-07-21T11:30:00.000Z'
-        },
-        {
-          _id: 'CUST-7088',
-          name: 'Vijay Kumar CCTV',
-          email: 'vijay.kumar@gmail.com',
-          phone: '+91 88776 65544',
-          role: 'customer',
-          status: 'Active',
-          companyName: '',
-          gstin: '',
-          createdAt: '2025-11-20T10:00:00.000Z',
-          cashbackBalance: 15,
-          orderCount: 1,
-          totalSpent: 2100,
-          referralCount: 0,
-          lastActive: '2026-03-12T08:15:00.000Z' // Dead customer
-        },
-        {
-          _id: 'CUST-9128',
-          name: 'Suresh Cables Store',
-          email: 'suresh.accessories@gmail.com',
-          phone: '+91 77665 54433',
-          role: 'wholesaler',
-          status: 'PendingApproval',
-          companyName: 'Suresh Cable & Conduits Store',
-          gstin: '07CHIPP4567M1Z9',
-          createdAt: '2026-07-20T15:40:00.000Z',
-          cashbackBalance: 0,
-          orderCount: 0,
-          totalSpent: 0,
-          referralCount: 0,
-          lastActive: '2026-07-20T15:40:00.000Z'
-        }
-      ]);
-    }
+    setLocalCustomers(Array.isArray(customers) ? customers : []);
   }, [customers]);
 
   // Handle Tab Switch from parent submenus
@@ -258,6 +142,52 @@ export default function CustomersView({
     });
     showToast(`Customer account "${custName}" deleted!`, 'info');
     setDeletingCustomer(null);
+  };
+
+  const toggleCustomerSelection = (id) => {
+    setSelectedCustomerIds(prev => prev.includes(id) ? prev.filter(itemId => itemId !== id) : [...prev, id]);
+  };
+
+  const toggleAllCustomers = () => {
+    const visibleIds = currentItems.map(customer => customer._id);
+    const allSelected = visibleIds.length > 0 && visibleIds.every(id => selectedCustomerIds.includes(id));
+    setSelectedCustomerIds(prev => allSelected
+      ? prev.filter(id => !visibleIds.includes(id))
+      : [...new Set([...prev, ...visibleIds])]);
+  };
+
+  const handleBulkDeleteCustomers = () => {
+    if (!selectedCustomerIds.length || !window.confirm(`Delete ${selectedCustomerIds.length} selected customer(s)? This cannot be undone.`)) return;
+    const ids = new Set(selectedCustomerIds);
+    setLocalCustomers(prev => {
+      const next = prev.filter(customer => !ids.has(customer._id));
+      persistCustomers(next);
+      return next;
+    });
+    setSelectedCustomerIds([]);
+    showToast(`${ids.size} customer account(s) deleted.`, 'info');
+  };
+
+  const handleBulkUpdateCustomers = () => {
+    if (!selectedCustomerIds.length) return;
+    const field = window.prompt('Bulk update field: status or role');
+    if (!field) return;
+    const normalizedField = field.trim().toLowerCase();
+    if (!['status', 'role'].includes(normalizedField)) return;
+    const value = window.prompt(normalizedField === 'role' ? 'Set role: customer, retailer, or wholesaler' : 'Set status: Active or Suspended');
+    if (!value) return;
+    const normalizedValue = value.trim();
+    if (normalizedField === 'status' && !['active', 'suspended'].includes(normalizedValue.toLowerCase())) return;
+    if (normalizedField === 'role' && !['customer', 'retailer', 'wholesaler'].includes(normalizedValue.toLowerCase())) return;
+    const updatedValue = normalizedField === 'status' ? normalizedValue[0].toUpperCase() + normalizedValue.slice(1).toLowerCase() : normalizedValue.toLowerCase();
+    const ids = new Set(selectedCustomerIds);
+    setLocalCustomers(prev => {
+      const next = prev.map(customer => ids.has(customer._id) ? { ...customer, [normalizedField]: updatedValue } : customer);
+      persistCustomers(next);
+      return next;
+    });
+    setSelectedCustomerIds([]);
+    showToast(`${ids.size} customer account(s) updated successfully.`);
   };
 
   // Filter Logic based on subTab
@@ -397,6 +327,16 @@ export default function CustomersView({
 
       {/* Customers Table */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+        <BulkActionBar
+          selectedCount={selectedCustomerIds.length}
+          totalCount={currentItems.length}
+          allSelected={currentItems.length > 0 && currentItems.every(customer => selectedCustomerIds.includes(customer._id))}
+          onToggleAll={toggleAllCustomers}
+          onClear={() => setSelectedCustomerIds([])}
+          onDelete={handleBulkDeleteCustomers}
+          onUpdate={handleBulkUpdateCustomers}
+          updateLabel="Bulk Update"
+        />
         {isFetchingCustomers ? (
           <div className="flex flex-col items-center justify-center py-20">
             <div className="animate-spin h-8 w-8 rounded-full border-4 border-slate-200 border-t-red-600 mb-3" />
@@ -415,6 +355,7 @@ export default function CustomersView({
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/50 font-bold uppercase tracking-wider text-slate-400">
+                  <th className="px-5 py-4">Select</th>
                   <th className="px-5 py-4">Customer Details</th>
                   <th className="px-5 py-4">Trade Company Details</th>
                   <th className="px-5 py-4">Status & Tier</th>
@@ -435,6 +376,15 @@ export default function CustomersView({
 
                   return (
                     <tr key={c._id} className="hover:bg-slate-50/50 transition items-start align-top">
+                      <td className="px-5 py-4">
+                        <input
+                          type="checkbox"
+                          checked={selectedCustomerIds.includes(c._id)}
+                          onChange={() => toggleCustomerSelection(c._id)}
+                          aria-label={`Select ${c.name}`}
+                          className="h-4 w-4 accent-red-600"
+                        />
+                      </td>
                       {/* Name, email, phone */}
                       <td className="px-5 py-4">
                         <div className="font-bold text-slate-900 text-sm">{c.name}</div>
@@ -643,12 +593,14 @@ export default function CustomersView({
                   }
                 });
                 localStorage.setItem('admin_customers', JSON.stringify(merged));
+                setCustomers?.(merged);
                 return merged;
               });
             } else {
               setLocalCustomers(prev => {
                 const appended = [...prev, ...importedRows];
                 localStorage.setItem('admin_customers', JSON.stringify(appended));
+                setCustomers?.(appended);
                 return appended;
               });
             }

@@ -27,6 +27,7 @@ import ImportModal from './ImportModal.jsx';
 import ExportModal from './ExportModal.jsx';
 import EditProductModal from './EditProductModal.jsx';
 import DeleteConfirmModal from './DeleteConfirmModal.jsx';
+import BulkActionBar from './BulkActionBar.jsx';
 import { productExportColumns, sampleProductTemplate } from '../utils/dataTransfer.js';
 
 export default function ProductsView({
@@ -59,6 +60,7 @@ export default function ProductsView({
   // Edit / Delete Modal states
   const [editingProduct, setEditingProduct] = useState(null);
   const [deletingProduct, setDeletingProduct] = useState(null);
+  const [selectedProductIds, setSelectedProductIds] = useState([]);
 
   // Local state to keep track of stock, visibility, and SEO
   const [localStock, setLocalStock] = useState({});
@@ -177,10 +179,33 @@ export default function ProductsView({
     setCurrentPage(1);
   }, [searchTerm, selectedCategory, selectedStatus, productFilterMode]);
 
+  useEffect(() => {
+    const visibleIds = new Set(filteredProducts.map(product => product.id));
+    setSelectedProductIds(prev => prev.filter(id => visibleIds.has(id)));
+  }, [searchTerm, selectedCategory, selectedStatus, productFilterMode, products]);
+
   const withImageCount = Object.keys(imageMap).length;
   const imageCoveragePercent = Math.round((withImageCount / products.length) * 100) || 0;
 
   // Form submit handler
+  const syncCatalogToSharedStore = async (nextProducts) => {
+    const value = JSON.stringify(nextProducts);
+    localStorage.setItem('admin_products', value);
+    localStorage.setItem('itsaathi_catalog_products', value);
+    localStorage.setItem('itsaathi_catalog_source', 'admin');
+    window.dispatchEvent(new CustomEvent('itsaathi-catalog-sync', { detail: nextProducts }));
+
+    try {
+      await fetch('/api/products/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ products: nextProducts }),
+      });
+    } catch (error) {
+      // Ignore backend sync errors; local storage event still updates the storefront in-browser.
+    }
+  };
+
   const handleAddProductSubmit = (e) => {
     e.preventDefault();
     if (!newProdName.trim() || !newProdSku.trim() || !newProdPrice.trim()) {
@@ -214,7 +239,11 @@ export default function ProductsView({
     };
 
     if (setProducts) {
-      setProducts(prev => [newProduct, ...prev]);
+      setProducts(prev => {
+        const next = [newProduct, ...prev];
+        syncCatalogToSharedStore(next);
+        return next;
+      });
     }
 
     // Set initial stock and status in our local state
@@ -238,7 +267,7 @@ export default function ProductsView({
     if (setProducts) {
       setProducts(prev => {
         const next = prev.map(p => p.id === updatedProduct.id ? updatedProduct : p);
-        localStorage.setItem('admin_products', JSON.stringify(next));
+        syncCatalogToSharedStore(next);
         return next;
       });
     }
@@ -259,7 +288,7 @@ export default function ProductsView({
     if (setProducts) {
       setProducts(prev => {
         const next = prev.filter(p => p.id !== prodId);
-        localStorage.setItem('admin_products', JSON.stringify(next));
+        syncCatalogToSharedStore(next);
         return next;
       });
     }
@@ -275,6 +304,64 @@ export default function ProductsView({
     });
     showToast(`Product "${prodName}" deleted from catalog!`, 'info');
     setDeletingProduct(null);
+  };
+
+  const toggleProductSelection = (id) => {
+    setSelectedProductIds(prev => prev.includes(id) ? prev.filter(itemId => itemId !== id) : [...prev, id]);
+  };
+
+  const toggleAllProducts = () => {
+    const visibleIds = currentProducts.map(product => product.id);
+    const allSelected = visibleIds.length > 0 && visibleIds.every(id => selectedProductIds.includes(id));
+    setSelectedProductIds(prev => allSelected
+      ? prev.filter(id => !visibleIds.includes(id))
+      : [...new Set([...prev, ...visibleIds])]);
+  };
+
+  const handleBulkDeleteProducts = () => {
+    if (!selectedProductIds.length || !window.confirm(`Delete ${selectedProductIds.length} selected product(s)? This cannot be undone.`)) return;
+    const ids = new Set(selectedProductIds);
+    setProducts?.(prev => {
+      const next = prev.filter(product => !ids.has(product.id));
+      syncCatalogToSharedStore(next);
+      return next;
+    });
+    setLocalStock(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => !ids.has(id))));
+    setLocalStatus(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => !ids.has(id))));
+    setSelectedProductIds([]);
+    showToast(`${ids.size} product(s) deleted from catalog.`, 'info');
+  };
+
+  const handleBulkUpdateProducts = () => {
+    if (!selectedProductIds.length) return;
+    const field = window.prompt('Bulk update field: status, category, or stock');
+    if (!field) return;
+    const normalizedField = field.trim().toLowerCase();
+    if (normalizedField === 'status') {
+      const value = window.prompt('Set status: active or inactive');
+      if (!value || !['active', 'inactive'].includes(value.trim().toLowerCase())) return;
+      const active = value.trim().toLowerCase() === 'active';
+      const ids = new Set(selectedProductIds);
+      setLocalStatus(prev => Object.fromEntries(Object.entries(prev).map(([id, current]) => [id, ids.has(id) ? active : current])));
+      showToast(`${ids.size} product(s) listing status updated.`);
+    } else if (normalizedField === 'category') {
+      const value = window.prompt('Enter the new category');
+      if (!value?.trim()) return;
+      const ids = new Set(selectedProductIds);
+      setProducts?.(prev => {
+        const next = prev.map(product => ids.has(product.id) ? { ...product, category: value.trim() } : product);
+        syncCatalogToSharedStore(next);
+        return next;
+      });
+      showToast(`${ids.size} product(s) category updated.`);
+    } else if (normalizedField === 'stock') {
+      const value = Number(window.prompt('Enter the new stock quantity'));
+      if (!Number.isInteger(value) || value < 0) return;
+      const ids = new Set(selectedProductIds);
+      setLocalStock(prev => Object.fromEntries(Object.entries(prev).map(([id, current]) => [id, ids.has(id) ? value : current])));
+      showToast(`${ids.size} product(s) stock updated to ${value}.`);
+    }
+    setSelectedProductIds([]);
   };
 
   // SEO Save handler
@@ -456,6 +543,16 @@ export default function ProductsView({
 
       {/* Main Table view conditional display */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+        <BulkActionBar
+          selectedCount={selectedProductIds.length}
+          totalCount={currentProducts.length}
+          allSelected={currentProducts.length > 0 && currentProducts.every(product => selectedProductIds.includes(product.id))}
+          onToggleAll={toggleAllProducts}
+          onClear={() => setSelectedProductIds([])}
+          onDelete={handleBulkDeleteProducts}
+          onUpdate={handleBulkUpdateProducts}
+          updateLabel="Bulk Update"
+        />
         {isFetchingImages ? (
           <div className="flex flex-col items-center justify-center py-20">
             <div className="animate-spin h-8 w-8 rounded-full border-4 border-slate-200 border-t-red-600 mb-3" />
@@ -587,6 +684,7 @@ export default function ProductsView({
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/50 font-bold uppercase tracking-wider text-slate-400">
+                  <th className="px-5 py-4">Select</th>
                   <th className="px-5 py-4">Thumbnail</th>
                   <th className="px-5 py-4">SKU Code</th>
                   <th className="px-5 py-4">Device Specifications</th>
@@ -605,6 +703,15 @@ export default function ProductsView({
 
                   return (
                     <tr key={product.id} className="hover:bg-slate-50/50 transition">
+                      <td className="px-5 py-3">
+                        <input
+                          type="checkbox"
+                          checked={selectedProductIds.includes(product.id)}
+                          onChange={() => toggleProductSelection(product.id)}
+                          aria-label={`Select ${product.name}`}
+                          className="h-4 w-4 accent-red-600"
+                        />
+                      </td>
                       
                       {/* Image Thumbnail */}
                       <td className="px-5 py-3">

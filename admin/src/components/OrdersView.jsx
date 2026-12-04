@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import ExportModal from './ExportModal.jsx';
 import ImportModal from './ImportModal.jsx';
+import BulkActionBar from './BulkActionBar.jsx';
 import { orderExportColumns } from '../utils/dataTransfer.js';
 
 export default function OrdersView({
@@ -43,6 +44,7 @@ export default function OrdersView({
   // Export / Import modal states
   const [showExportModal, setShowExportModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [selectedOrderIds, setSelectedOrderIds] = useState([]);
 
   // Search/Filter logic
   const filteredOrders = orders.filter((o) => {
@@ -69,6 +71,41 @@ export default function OrdersView({
   const indexOfLastItem = currentPage * itemsPerPage;
   const indexOfFirstItem = indexOfLastItem - itemsPerPage;
   const currentOrders = filteredOrders.slice(indexOfFirstItem, indexOfLastItem);
+  
+  React.useEffect(() => {
+    const visibleIds = new Set(filteredOrders.map(order => order._id));
+    setSelectedOrderIds(prev => prev.filter(id => visibleIds.has(id)));
+  }, [orders, orderSearchTerm, orderStatusFilter]);
+
+  const toggleOrderSelection = (id) => {
+    setSelectedOrderIds(prev => prev.includes(id) ? prev.filter(itemId => itemId !== id) : [...prev, id]);
+  };
+
+  const toggleAllOrders = () => {
+    const visibleIds = currentOrders.map(order => order._id);
+    const allSelected = visibleIds.length > 0 && visibleIds.every(id => selectedOrderIds.includes(id));
+    setSelectedOrderIds(prev => allSelected
+      ? prev.filter(id => !visibleIds.includes(id))
+      : [...new Set([...prev, ...visibleIds])]);
+  };
+
+  const handleBulkDeleteOrders = async () => {
+    if (!selectedOrderIds.length || !window.confirm(`Delete ${selectedOrderIds.length} selected order(s)? This cannot be undone.`)) return;
+    await Promise.all(selectedOrderIds.map(id => deleteOrder(id, false)));
+    setSelectedOrderIds([]);
+  };
+
+  const handleBulkUpdateOrders = async () => {
+    if (!selectedOrderIds.length) return;
+    const value = window.prompt('Set order status: Pending, Processing, Shipped, Delivered, or Cancelled');
+    if (!value) return;
+    const allowedStatuses = ['pending', 'processing', 'shipped', 'delivered', 'cancelled'];
+    if (!allowedStatuses.includes(value.trim().toLowerCase())) return;
+    const normalized = value.trim();
+    const status = normalized[0].toUpperCase() + normalized.slice(1).toLowerCase();
+    await Promise.all(selectedOrderIds.map(id => updateOrderStatus(id, status)));
+    setSelectedOrderIds([]);
+  };
 
   const openInvoiceModal = (order) => {
     setSelectedOrderForInvoice(order);
@@ -463,6 +500,16 @@ export default function OrdersView({
 
       {/* Orders Table */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+        <BulkActionBar
+          selectedCount={selectedOrderIds.length}
+          totalCount={currentOrders.length}
+          allSelected={currentOrders.length > 0 && currentOrders.every(order => selectedOrderIds.includes(order._id))}
+          onToggleAll={toggleAllOrders}
+          onClear={() => setSelectedOrderIds([])}
+          onDelete={handleBulkDeleteOrders}
+          onUpdate={handleBulkUpdateOrders}
+          updateLabel="Bulk Status"
+        />
         {isFetchingOrders ? (
           <div className="flex flex-col items-center justify-center py-20">
             <div className="animate-spin h-8 w-8 rounded-full border-4 border-slate-200 border-t-red-600 mb-3" />
@@ -481,6 +528,7 @@ export default function OrdersView({
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/50 font-bold uppercase tracking-wider text-slate-400">
+                  <th className="px-5 py-4">Select</th>
                   <th className="px-5 py-4">Order ID & Date</th>
                   <th className="px-5 py-4">Customer Details</th>
                   <th className="px-5 py-4">Hardware Items</th>
@@ -500,6 +548,15 @@ export default function OrdersView({
 
                   return (
                     <tr key={o._id} className="hover:bg-slate-50/50 transition items-start align-top">
+                      <td className="px-5 py-4">
+                        <input
+                          type="checkbox"
+                          checked={selectedOrderIds.includes(o._id)}
+                          onChange={() => toggleOrderSelection(o._id)}
+                          aria-label={`Select order ${o.orderId}`}
+                          className="h-4 w-4 accent-red-600"
+                        />
+                      </td>
                       {/* Order Ref */}
                       <td className="px-5 py-4">
                         <div className="font-bold text-red-700">{o.orderId}</div>

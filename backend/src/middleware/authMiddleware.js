@@ -17,37 +17,35 @@ export const protect = asyncHandler(async (req, res, next) => {
     });
   }
 
+  let decoded;
   try {
-    // Verify token
-    const decoded = jwt.verify(
+    decoded = jwt.verify(
       token,
       process.env.JWT_ACCESS_SECRET || 'fallback_access_secret_1234567890'
     );
-
-    // Get user from the token (excluding password)
-    const user = await User.findById(decoded.id);
-
-    if (!user) {
-      return res.status(401).json({
-        success: false,
-        message: 'Not authorized, user not found',
-      });
-    }
-
-    if (user.isBlocked) {
-      return res.status(403).json({
-        success: false,
-        message: 'User account is blocked. Please contact support.',
-      });
-    }
-
-    // Attach user to the request object
-    req.user = user;
-    next();
-  } catch (error) {
+  } catch {
     return res.status(401).json({
       success: false,
       message: 'Not authorized, token validation failed',
     });
   }
+
+  const user = await User.findById(decoded.id);
+
+  if (!user) {
+    return res.status(401).json({
+      success: false,
+      message: 'Not authorized, user not found',
+    });
+  }
+
+  if (user.isBlocked) {
+    return res.status(403).json({
+      success: false,
+      message: 'User account is blocked. Please contact support.',
+    });
+  }
+
+  req.user = user;
+  next();
 });

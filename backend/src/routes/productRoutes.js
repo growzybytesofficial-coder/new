@@ -3,7 +3,112 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import ProductImage from '../models/ProductImage.js';
-import { products as initialProducts } from '../../../frontend/src/data/products.js';
+import { query } from '../config/db.js';
+
+const initialProducts = [];
+
+const legacyProductMarkers = [
+  '25 pin m/m cable',
+  'adaptor 12 volt 1.5amp',
+  'hikvision 2mp hd dome surveillance camera',
+  'tp-link ac1200 dual band gigabit wi-fi router',
+  'd-link cat6 utp copper solid lan cable',
+  'scanner cable heavy',
+  'usb to vga 3.0',
+];
+
+const catalogFilePath = path.resolve(process.cwd(), 'uploads', 'itsaathi_products.json');
+
+const isLegacySeedCatalog = (products) => {
+  if (!Array.isArray(products) || products.length === 0) return false;
+  return products.some((product) => {
+    const name = String(product?.name || '').toLowerCase();
+    return legacyProductMarkers.some((marker) => name.includes(marker));
+  });
+};
+
+const readFileCatalog = () => {
+  try {
+    if (fs.existsSync(catalogFilePath)) {
+      const raw = fs.readFileSync(catalogFilePath, 'utf8');
+      const parsed = JSON.parse(raw);
+      const products = Array.isArray(parsed)
+        ? parsed
+        : parsed && Array.isArray(parsed.products)
+          ? parsed.products
+          : [];
+
+      if (isLegacySeedCatalog(products)) {
+        fs.writeFileSync(catalogFilePath, JSON.stringify([], null, 2), 'utf8');
+        return initialProducts;
+      }
+
+      return products;
+    }
+  } catch (error) {
+    console.warn('Unable to read shared product catalog:', error.message);
+  }
+  return initialProducts;
+};
+
+const parseSpecs = (value) => {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== 'string' || !value.trim()) return [];
+
+  try {
+    const parsed = JSON.parse(value);
+    if (Array.isArray(parsed)) return parsed;
+  } catch {
+    return value.split(/[;\r\n]+/).map((item) => item.trim()).filter(Boolean);
+  }
+
+  return [];
+};
+
+const normalizeDatabaseProduct = (row) => {
+  const id = row.id ?? row.product_id ?? row.productId;
+  const name = String(row.name ?? row.product_name ?? '');
+  const slug = row.slug || `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')}-${id}`;
+  const oldPrice = row.oldPrice ?? row.old_price ?? row.oldprice;
+
+  return {
+    ...row,
+    id,
+    slug,
+    name,
+    sku: row.sku ?? row.sku_code ?? '',
+    category: row.category ?? '',
+    price: Number(row.price) || 0,
+    oldPrice: oldPrice == null || oldPrice === '' ? null : Number(oldPrice) || null,
+    short: row.short ?? row.short_description ?? row.shortDescription ?? '',
+    description: row.description ?? row.full_description ?? '',
+    specs: parseSpecs(row.specs),
+    image: row.image ?? row.image_url ?? null,
+  };
+};
+
+const readSharedCatalog = async () => {
+  const [rows] = await query(
+    `SELECT id, name, sku, category, price, old_price, badge, section,
+            short_description, description, specs
+     FROM products
+     ORDER BY id`
+  );
+  if (rows.length) return rows.map(normalizeDatabaseProduct);
+
+  return readFileCatalog();
+};
+
+const writeSharedCatalog = (products) => {
+  if (!Array.isArray(products)) return false;
+  try {
+    fs.writeFileSync(catalogFilePath, JSON.stringify(products, null, 2), 'utf8');
+    return true;
+  } catch (error) {
+    console.warn('Unable to write shared product catalog:', error.message);
+    return false;
+  }
+};
 
 const router = express.Router();
 
@@ -49,16 +154,12 @@ const upload = multer({
 
 // Helper to get image mappings
 const getImageMap = async () => {
-  try {
-    const mappings = await ProductImage.find({});
-    const responseMap = {};
-    mappings.forEach((mapping) => {
-      responseMap[mapping.productSlug] = mapping.imageUrl;
-    });
-    return responseMap;
-  } catch (err) {
-    return {};
-  }
+  const mappings = await ProductImage.find({});
+  const responseMap = {};
+  mappings.forEach((mapping) => {
+    responseMap[mapping.productSlug] = mapping.imageUrl;
+  });
+  return responseMap;
 };
 
 // GET /api/products/images - Get all product-to-image mappings
@@ -81,8 +182,9 @@ router.get('/images', async (req, res) => {
 // GET /api/products/categories - Get unique list of product categories
 router.get('/categories', async (req, res) => {
   try {
+    const liveProducts = await readSharedCatalog();
     const categoriesSet = new Set();
-    initialProducts.forEach((p) => {
+    liveProducts.forEach((p) => {
       if (p.category) categoriesSet.add(p.category);
     });
     const categories = ['All', ...Array.from(categoriesSet).sort()];
@@ -103,7 +205,8 @@ router.get('/categories', async (req, res) => {
 router.get('/featured', async (req, res) => {
   try {
     const imageMap = await getImageMap();
-    const featured = initialProducts
+    const liveProducts = await readSharedCatalog();
+    const featured = liveProducts
       .filter((p) => p.section === 'featured' || p.badge === 'Popular' || p.badge === 'Best Seller')
       .slice(0, 12)
       .map((p) => ({
@@ -152,11 +255,7 @@ router.post('/image', upload.single('image'), async (req, res) => {
     }
 
     // Upsert the image URL for the product slug
-    const updatedMapping = await ProductImage.findOneAndUpdate(
-      { productSlug },
-      { imageUrl: finalImageUrl },
-      { new: true, upsert: true }
-    );
+    const updatedMapping = await ProductImage.upsertByProductSlug(productSlug, finalImageUrl);
 
     res.status(200).json({
       success: true,
@@ -173,12 +272,36 @@ router.post('/image', upload.single('image'), async (req, res) => {
 });
 
 // GET /api/products - Get all products with filtering, search, and pagination
+router.post('/sync', async (req, res) => {
+  try {
+    const { products: incomingProducts } = req.body;
+    if (!Array.isArray(incomingProducts)) {
+      return res.status(400).json({ success: false, message: 'A products array is required' });
+    }
+
+    const saved = writeSharedCatalog(incomingProducts);
+    if (!saved) {
+      return res.status(500).json({ success: false, message: 'Failed to save shared catalog' });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'Shared catalog synced successfully',
+      count: incomingProducts.length,
+      products: incomingProducts,
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Failed to sync products', error: error.message });
+  }
+});
+
 router.get('/', async (req, res) => {
   try {
     const { search, category, section, badge, limit = 50, page = 1 } = req.query;
     const imageMap = await getImageMap();
+    const liveProducts = await readSharedCatalog();
 
-    let filtered = initialProducts;
+    let filtered = liveProducts;
 
     if (category && category.toLowerCase() !== 'all') {
       const targetCat = category.toLowerCase();
@@ -236,7 +359,8 @@ router.get('/:idOrSlug', async (req, res) => {
     const { idOrSlug } = req.params;
     const imageMap = await getImageMap();
 
-    const product = initialProducts.find(
+    const liveProducts = await readSharedCatalog();
+    const product = liveProducts.find(
       (p) =>
         String(p.id) === String(idOrSlug) ||
         p.slug === idOrSlug ||

@@ -23,18 +23,6 @@ import { authLimiter } from '../middleware/rateLimitMiddleware.js';
 
 const router = express.Router();
 
-// Custom bypass middleware for development admin clients
-const protectAdminUsersRoute = async (req, res, next) => {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader === 'Bearer demo-token') {
-    req.user = { role: 'admin' };
-    return next();
-  }
-  return protect(req, res, () => {
-    adminOrManager(req, res, next);
-  });
-};
-
 // Public routes with rate limiting
 router.post('/register', authLimiter, registerValidator, registerUser);
 router.post('/login', authLimiter, loginValidator, loginUser);
@@ -46,6 +34,6 @@ router.post('/reset-password/:token', authLimiter, resetPasswordValidator, reset
 // Protected routes
 router.get('/me', protect, getMe);
 router.put('/profile', protect, updateProfileValidator, updateProfile);
-router.get('/users', protectAdminUsersRoute, getUsers);
+router.get('/users', protect, adminOrManager, getUsers);
 
 export default router;
