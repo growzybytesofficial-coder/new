@@ -1,11 +1,24 @@
 import rateLimit from 'express-rate-limit';
 
-// General API request limiter
-export const apiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // limit each IP to 100 requests per windowMs
+const apiWindowMs = 15 * 60 * 1000;
+
+// Keep catalog reads from consuming the separate write-request allowance.
+export const apiReadLimiter = rateLimit({
+  windowMs: apiWindowMs,
+  max: 1200,
   standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
   legacyHeaders: false, // Disable the `X-RateLimit-*` headers
+  message: {
+    success: false,
+    message: 'Too many requests from this IP, please try again after 15 minutes',
+  },
+});
+
+export const apiWriteLimiter = rateLimit({
+  windowMs: apiWindowMs,
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
   message: {
     success: false,
     message: 'Too many requests from this IP, please try again after 15 minutes',

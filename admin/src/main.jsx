@@ -68,6 +68,45 @@ const readStoredJson = (key, fallback) => {
   }
 };
 
+const fetchDatabaseProducts = async () => {
+  const fetchPage = async (page) => {
+    const response = await apiFetch(`/api/products?limit=200&page=${page}`);
+    const payload = await response.json();
+    if (!response.ok || !payload.success || !Array.isArray(payload.products)) {
+      throw new Error(payload.message || `Database products request failed (${response.status})`);
+    }
+    return payload;
+  };
+
+  const firstPage = await fetchPage(1);
+  const pageCount = Math.max(1, Number(firstPage.pages) || 1);
+  const remainingPages = await Promise.all(
+    Array.from({ length: pageCount - 1 }, (_, index) => fetchPage(index + 2))
+  );
+  return [firstPage, ...remainingPages].flatMap((page) => page.products);
+};
+
+const mergeDatabaseProducts = (databaseProducts, adminProducts) => {
+  const merged = databaseProducts.map((product) => ({ ...product }));
+  const getIdentity = (product) => [
+    product.id !== undefined && product.id !== null ? `id:${String(product.id).trim().toLowerCase()}` : null,
+    product.sku ? `sku:${String(product.sku).trim().toLowerCase()}` : null,
+    product.slug ? `slug:${String(product.slug).trim().toLowerCase()}` : null,
+  ].filter(Boolean);
+
+  (Array.isArray(adminProducts) ? adminProducts : []).forEach((adminProduct) => {
+    const identity = getIdentity(adminProduct);
+    if (!identity.length) return;
+
+    const index = merged.findIndex((databaseProduct) =>
+      getIdentity(databaseProduct).some((key) => identity.includes(key))
+    );
+    if (index !== -1) merged[index] = { ...merged[index], ...adminProduct };
+  });
+
+  return merged;
+};
+
 function AdminApp() {
   // Authentication states
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -119,6 +158,7 @@ function AdminApp() {
   const [isFetchingImages, setIsFetchingImages] = useState(false);
   const [orders, setOrders] = useState([]);
   const [isFetchingOrders, setIsFetchingOrders] = useState(false);
+  const [ordersError, setOrdersError] = useState('');
   const [customers, setCustomers] = useState(() => readStoredJson('admin_customers', []));
   const [isFetchingCustomers, setIsFetchingCustomers] = useState(false);
   const [enquiries, setEnquiries] = useState([]);
@@ -169,12 +209,30 @@ function AdminApp() {
   };
 
   const hydrateAdminState = async () => {
+    let hydrationSucceeded = false;
     try {
       const response = await apiFetch('/api/admin/state', { headers: getHeaders() });
       const payload = await response.json();
-      if (!response.ok || !payload.success || !payload.state) throw new Error('Admin state unavailable');
+      if (response.status === 401 || response.status === 403) {
+        localStorage.removeItem('admin_token');
+        localStorage.removeItem('admin_user');
+        setAdminUser(null);
+        setIsAuthenticated(false);
+        setAuthError(response.status === 401
+          ? 'Your admin session expired. Please sign in again.'
+          : 'This account does not have admin access.');
+        throw new Error(payload.message || 'Admin authorization failed');
+      }
+      if (!response.ok || !payload.success || !payload.state) {
+        throw new Error(payload.message || `Admin state unavailable (${response.status})`);
+      }
 
       const serverState = payload.state;
+      const serverProducts = Array.isArray(serverState.products) ? serverState.products : [];
+      const databaseProducts = await fetchDatabaseProducts();
+      const persistedProducts = databaseProducts.length
+        ? mergeDatabaseProducts(databaseProducts, serverProducts)
+        : serverProducts;
       const localState = {
         products: readStoredJson('admin_products', []),
         customers: readStoredJson('admin_customers', []),
@@ -192,9 +250,12 @@ function AdminApp() {
         systemLogs: readStoredJson('admin_system_logs', initialSystemLogs),
         storeSettings: readStoredJson('admin_store_settings', storeSettings),
       };
-      const persistedState = serverState.updatedAt ? serverState : {
-        ...serverState,
-        products: mergeStateArrays(serverState.products, localState.products),
+      const stateWithProducts = { ...serverState, products: persistedProducts };
+      const persistedState = serverState.updatedAt ? stateWithProducts : {
+        ...stateWithProducts,
+        products: databaseProducts.length
+          ? persistedProducts
+          : mergeStateArrays(persistedProducts, localState.products),
         customers: mergeStateArrays(serverState.customers, localState.customers),
         staff: mergeStateArrays(serverState.staff, localState.staff),
         categories: mergeStateArrays(serverState.categories, localState.categories),
@@ -226,10 +287,13 @@ function AdminApp() {
       setAppsList(persistedState.apps || []);
       setSystemLogs(persistedState.systemLogs || []);
       setStoreSettings(persistedState.storeSettings || {});
+      hydrationSucceeded = true;
     } catch (error) {
-      console.warn('Admin state hydration failed; keeping local state:', error.message);
+      console.error('Admin state hydration failed; keeping local state:', error.message);
+      setToastMessage(`Admin data could not be loaded from the server: ${error.message}`);
+      setToastType('error');
     } finally {
-      setHasHydratedAdminState(true);
+      if (hydrationSucceeded) setHasHydratedAdminState(true);
     }
   };
 
@@ -277,6 +341,8 @@ function AdminApp() {
 
   // Persistent local cache updates
   useEffect(() => {
+    if (!hasHydratedAdminState) return;
+
     const value = JSON.stringify(productsList);
     localStorage.setItem('admin_products', value);
     localStorage.setItem('itsaathi_catalog_products', value);
@@ -288,7 +354,7 @@ function AdminApp() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ products: productsList }),
     }).catch(() => {});
-  }, [productsList]);
+  }, [hasHydratedAdminState, productsList]);
   useEffect(() => {
     localStorage.setItem('admin_staff', JSON.stringify(staffList));
   }, [staffList]);
@@ -333,26 +399,41 @@ function AdminApp() {
   useEffect(() => {
     const savedToken = localStorage.getItem('admin_token');
     const savedUser = localStorage.getItem('admin_user');
-    if (savedToken && savedUser) {
+    const hasSavedToken = savedToken && !['undefined', 'null'].includes(savedToken.trim());
+    if (hasSavedToken && savedUser) {
       try {
         setAdminUser(JSON.parse(savedUser));
         setIsAuthenticated(true);
-      } catch (e) {
+      } catch {
         localStorage.removeItem('admin_token');
         localStorage.removeItem('admin_user');
       }
+    } else {
+      localStorage.removeItem('admin_token');
+      localStorage.removeItem('admin_user');
     }
   }, []);
 
   useEffect(() => {
-    if (isAuthenticated) {
-      hydrateAdminState().then(() => {
-        fetchProductImages();
-        fetchOrders();
-        fetchCustomers();
-        fetchEnquiries();
-      });
-    }
+    if (!isAuthenticated) return undefined;
+
+    hydrateAdminState().then(() => {
+      fetchProductImages();
+      fetchOrders();
+      fetchCustomers();
+      fetchEnquiries();
+    });
+
+    const refreshOrders = () => {
+      if (document.visibilityState === 'visible') fetchOrders();
+    };
+    const refreshInterval = window.setInterval(refreshOrders, 15000);
+    window.addEventListener('focus', refreshOrders);
+
+    return () => {
+      window.clearInterval(refreshInterval);
+      window.removeEventListener('focus', refreshOrders);
+    };
   }, [isAuthenticated]);
 
   const getHeaders = () => {
@@ -392,11 +473,14 @@ function AdminApp() {
     try {
       const response = await apiFetch('/api/orders', { headers: getHeaders() });
       const data = await response.json();
-      if (data.success) {
-        setOrders(data.orders || []);
+      if (!response.ok || !data.success || !Array.isArray(data.orders)) {
+        throw new Error(data.message || `Orders request failed (${response.status})`);
       }
+      setOrders(data.orders);
+      setOrdersError('');
     } catch (err) {
       console.error('Error fetching orders:', err);
+      setOrdersError(err instanceof Error ? err.message : 'Unable to refresh orders.');
     } finally {
       setIsFetchingOrders(false);
     }
@@ -530,7 +614,7 @@ function AdminApp() {
         showToast(`Image updated successfully for ${activeProduct.name}`);
         setIsModalOpen(false);
       } else {
-        throw new Error(data.message || 'Image upload failed');
+        throw new Error(data.error || data.message || 'Image upload failed');
       }
     } catch (err) {
       setModalError(err.message || 'Something went wrong while connecting to server.');
@@ -1131,6 +1215,11 @@ function AdminApp() {
 
         {/* Switch tab contents */}
         <div className="flex-1 p-6 md:p-8 overflow-y-auto">
+          {ordersError && (activeTab === 'dashboard' || activeTab === 'orders') && (
+            <div role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+              Orders could not be refreshed: {ordersError}. New orders may not appear until the connection is restored.
+            </div>
+          )}
           {activeTab === 'dashboard' && (
             <DashboardView
               orders={orders}

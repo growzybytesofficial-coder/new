@@ -931,15 +931,24 @@ var updateProfileValidator = [
 
 // backend/src/middleware/rateLimitMiddleware.js
 var import_express_rate_limit = __toESM(require("express-rate-limit"), 1);
-var apiLimiter = (0, import_express_rate_limit.default)({
-  windowMs: 15 * 60 * 1e3,
-  // 15 minutes
-  max: 100,
-  // limit each IP to 100 requests per windowMs
+var apiWindowMs = 15 * 60 * 1e3;
+var apiReadLimiter = (0, import_express_rate_limit.default)({
+  windowMs: apiWindowMs,
+  max: 1200,
   standardHeaders: true,
   // Return rate limit info in the `RateLimit-*` headers
   legacyHeaders: false,
   // Disable the `X-RateLimit-*` headers
+  message: {
+    success: false,
+    message: "Too many requests from this IP, please try again after 15 minutes"
+  }
+});
+var apiWriteLimiter = (0, import_express_rate_limit.default)({
+  windowMs: apiWindowMs,
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
   message: {
     success: false,
     message: "Too many requests from this IP, please try again after 15 minutes"
@@ -1124,8 +1133,10 @@ var uploadProductImage = (file, productSlug) => {
     api_key: process.env.CLOUDINARY_API_KEY,
     api_secret: process.env.CLOUDINARY_API_SECRET
   };
-  if (Object.values(config).some((value) => !value)) {
-    throw new Error("Cloudinary is not configured. Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET.");
+  if (Object.values(config).some((value) => !value || /^your_/i.test(value))) {
+    const error = new Error("Set real CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET values in the server environment.");
+    error.code = "CLOUDINARY_NOT_CONFIGURED";
+    throw error;
   }
   import_cloudinary.v2.config(config);
   return new Promise((resolve, reject) => {
@@ -1238,10 +1249,12 @@ router2.post("/image", protect, adminOrManager, upload.single("image"), async (r
       data: updatedMapping
     });
   } catch (error) {
-    res.status(500).json({
+    const configurationError = error.code === "CLOUDINARY_NOT_CONFIGURED";
+    res.status(configurationError ? 503 : 500).json({
       success: false,
-      message: "Failed to associate product image",
-      error: error.message
+      message: configurationError ? "Product image uploads are not configured" : "Failed to associate product image",
+      error: error.message,
+      code: error.code
     });
   }
 });
@@ -1976,7 +1989,10 @@ app.use("/api", (req, res, next) => {
   }
   next();
 });
-app.use("/api", apiLimiter);
+app.use("/api", (req, res, next) => {
+  const limiter = req.method === "GET" || req.method === "HEAD" ? apiReadLimiter : apiWriteLimiter;
+  return limiter(req, res, next);
+});
 app.use("/api/auth", authRoutes_default);
 app.use("/api/products", productRoutes_default);
 app.use("/api/orders", orderRoutes_default);

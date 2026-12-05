@@ -139,8 +139,10 @@ const uploadProductImage = (file, productSlug) => {
     api_key: process.env.CLOUDINARY_API_KEY,
     api_secret: process.env.CLOUDINARY_API_SECRET,
   };
-  if (Object.values(config).some((value) => !value)) {
-    throw new Error('Cloudinary is not configured. Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET.');
+  if (Object.values(config).some((value) => !value || /^your_/i.test(value))) {
+    const error = new Error('Set real CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET values in the server environment.');
+    error.code = 'CLOUDINARY_NOT_CONFIGURED';
+    throw error;
   }
 
   cloudinary.config(config);
@@ -277,10 +279,14 @@ router.post('/image', protect, adminOrManager, upload.single('image'), async (re
       data: updatedMapping,
     });
   } catch (error) {
-    res.status(500).json({
+    const configurationError = error.code === 'CLOUDINARY_NOT_CONFIGURED';
+    res.status(configurationError ? 503 : 500).json({
       success: false,
-      message: 'Failed to associate product image',
+      message: configurationError
+        ? 'Product image uploads are not configured'
+        : 'Failed to associate product image',
       error: error.message,
+      code: error.code,
     });
   }
 });

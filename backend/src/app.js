@@ -25,7 +25,7 @@ import orderRoutes from './routes/orderRoutes.js';
 import enquiryRoutes from './routes/enquiryRoutes.js';
 import adminStateRoutes from './routes/adminStateRoutes.js';
 import { notFound, errorHandler } from './middleware/errorMiddleware.js';
-import { apiLimiter } from './middleware/rateLimitMiddleware.js';
+import { apiReadLimiter, apiWriteLimiter } from './middleware/rateLimitMiddleware.js';
 
 const app = express();
 app.locals.databaseReady = false;
@@ -96,8 +96,13 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
-// Global API rate limiting
-app.use('/api', apiLimiter);
+// Catalog browsing is read-heavy; keep its allowance separate from API writes.
+app.use('/api', (req, res, next) => {
+  const limiter = req.method === 'GET' || req.method === 'HEAD'
+    ? apiReadLimiter
+    : apiWriteLimiter;
+  return limiter(req, res, next);
+});
 
 // Register API Routes
 app.use('/api/auth', authRoutes);

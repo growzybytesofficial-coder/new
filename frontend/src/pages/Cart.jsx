@@ -136,7 +136,7 @@ export default function Cart() {
 
       const data = await res.json()
 
-      if (data.success) {
+      if (res.ok && data.success && data.order) {
         setPlacedOrder(data.order)
         clearCart()
         try {
@@ -147,39 +147,11 @@ export default function Cart() {
           })
         } catch {}
       } else {
-        // Fallback demo order generation if backend is in testing mode
-        const demoOrder = {
-          orderId: `ITS-${Date.now().toString().slice(-6)}`,
-          customerName: name,
-          customerEmail: email,
-          customerPhone: phone,
-          shippingAddress: address,
-          paymentMethod,
-          totalAmount: grandTotal,
-          items: cartItems,
-          createdAt: new Date().toISOString()
-        }
-        setPlacedOrder(demoOrder)
-        clearCart()
-        try {
-          confetti({ particleCount: 80, spread: 90, origin: { y: 0.6 } })
-        } catch {}
+        setErrorMsg(data.message || `The order could not be saved (HTTP ${res.status}). Your cart is still available; please try again.`)
       }
     } catch (err) {
-      // Offline fallback
-      const demoOrder = {
-        orderId: `ITS-${Date.now().toString().slice(-6)}`,
-        customerName: name,
-        customerEmail: email,
-        customerPhone: phone,
-        shippingAddress: address,
-        paymentMethod,
-        totalAmount: grandTotal,
-        items: cartItems,
-        createdAt: new Date().toISOString()
-      }
-      setPlacedOrder(demoOrder)
-      clearCart()
+      console.error('Order submission failed:', err)
+      setErrorMsg('We could not reach the order service. Your cart is still available; please try again.')
     } finally {
       setIsSubmitting(false)
     }
