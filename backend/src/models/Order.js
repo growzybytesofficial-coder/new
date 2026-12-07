@@ -21,7 +21,7 @@ const mapOrder = (row) => ({
 
 export const find = async ({ customerEmail } = {}) => {
   const [rows] = customerEmail
-    ? await query('SELECT * FROM orders WHERE customerEmail = ? ORDER BY createdAt DESC', [customerEmail])
+    ? await query('SELECT * FROM orders WHERE LOWER(customerEmail) = ? ORDER BY createdAt DESC', [String(customerEmail).trim().toLowerCase()])
     : await query('SELECT * FROM orders ORDER BY createdAt DESC');
   return rows.map(mapOrder);
 };

@@ -136,11 +136,11 @@ export default function Account() {
       })
       const data = await res.json()
 
-      if (res.ok && data.success) {
-        localStorage.setItem('user_token', data.token)
+      if (res.ok && data.success && data.accessToken) {
+        localStorage.setItem('user_token', data.accessToken)
         localStorage.setItem('user', JSON.stringify(data.user))
         
-        setToken(data.token)
+        setToken(data.accessToken)
         setUser(data.user)
 
         // Set edit form values
@@ -186,11 +186,11 @@ export default function Account() {
       })
       const data = await res.json()
 
-      if (res.ok && data.success) {
-        localStorage.setItem('user_token', data.token)
+      if (res.ok && data.success && data.accessToken) {
+        localStorage.setItem('user_token', data.accessToken)
         localStorage.setItem('user', JSON.stringify(data.user))
         
-        setToken(data.token)
+        setToken(data.accessToken)
         setUser(data.user)
 
         // Set edit form values

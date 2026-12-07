@@ -223,8 +223,18 @@ export default function Cart() {
                 </div>
                 <div>
                   <h4 className="font-bold text-slate-800">Billing & Payment</h4>
-                  <p className="mt-2 text-slate-600 font-medium">Payment Type: {placedOrder.paymentMethod === 'COD' ? 'Cash on Delivery (COD)' : 'UPI on Delivery'}</p>
-                  <p className="text-slate-500 mt-1">Our customer support executive will call you to confirm final dispatch.</p>
+                  <p className="mt-2 text-slate-600 font-medium">Payment Type: {placedOrder.paymentMethod === 'COD' ? 'Cash on Delivery (COD)' : 'UPI Scan & Pay'}</p>
+                  {placedOrder.paymentMethod === 'UPI' && (
+                    <div className="mt-3">
+                      <img
+                        src="/upi-payment-qr.jpeg"
+                        alt="IT SAATHI UPI payment QR code"
+                        className="w-full max-w-48 rounded-2xl border border-slate-200"
+                      />
+                      <p className="mt-2 text-xs text-slate-500">Scan this QR code with any UPI app to make your payment.</p>
+                    </div>
+                  )}
+                  <p className="text-slate-500 mt-2">Our customer support executive will call you to confirm final dispatch.</p>
                 </div>
               </div>
             </div>
@@ -586,8 +596,17 @@ export default function Cart() {
                   <p className="text-[11px] text-slate-400 mt-1.5 leading-tight">
                     {paymentMethod === 'COD' 
                       ? 'Pay with cash upon physical delivery of IT equipment.' 
-                      : 'Scan and pay securely via dynamic UPI QR code on delivery.'}
+                      : 'Scan this QR code with any UPI app to make your payment.'}
                   </p>
+                  {paymentMethod === 'UPI' && (
+                    <div className="mt-3 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                      <img
+                        src="/upi-payment-qr.jpeg"
+                        alt="IT SAATHI UPI payment QR code"
+                        className="mx-auto w-full max-w-56 rounded-xl border border-slate-200 bg-white"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {/* Place Order Button */}

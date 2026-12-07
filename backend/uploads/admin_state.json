@@ -306,10 +306,10 @@
     },
     {
       "id": "prod-113",
-      "name": "CLEANER 100ML GEL {FLIP TOP}",
+      "name": "CLEANER 100ML GEL ( SPRAY )",
       "sku": "ITS-TOOL-113",
       "category": "Tools & Testers",
-      "price": 0.9,
+      "price": 16,
       "old_price": 0.9,
       "badge": "In Stock",
       "section": "catalog",
@@ -319,9 +319,10 @@
         "CLEANER 100ML GEL {FLIP TOP}"
       ],
       "slug": "cleaner-100ml-gel-flip-top-prod-113",
-      "oldPrice": 0.9,
+      "oldPrice": 39,
       "short": "CLEANER 100ML GEL {FLIP TOP}",
-      "image": null
+      "image": null,
+      "stock": 10
     },
     {
       "id": "prod-114",
@@ -347,7 +348,7 @@
       "name": "CLEANER GEL {200ML SPRAY}",
       "sku": "ITS-TOOL-115",
       "category": "Tools & Testers",
-      "price": 2.1,
+      "price": 149,
       "old_price": 2.1,
       "badge": "In Stock",
       "section": "catalog",
@@ -357,9 +358,10 @@
         "CLEANER GEL {200ML SPRAY}"
       ],
       "slug": "cleaner-gel-200ml-spray-prod-115",
-      "oldPrice": 2.1,
+      "oldPrice": 35,
       "short": "CLEANER GEL {200ML SPRAY}",
-      "image": null
+      "image": null,
+      "stock": 10
     },
     {
       "id": "prod-116",
@@ -12103,6 +12105,57 @@
   ],
   "orders": [
     {
+      "id": "239df2e564ca7c1e51f805c3",
+      "orderId": "JIT-68452",
+      "customerName": "jiihuuu",
+      "customerEmail": "Bhupendra8171121943@gmial.com",
+      "customerPhone": "8838288585",
+      "shippingAddress": "dfsgfhdg gdfhagdfhd ghgfahfgdh fghfahdfg hadsg",
+      "items": [
+        {
+          "productSlug": "adaptor-24volt-3amp-dc-prod-10",
+          "name": "ADAPTOR 24VOLT 3AMP ( DC )",
+          "sku": "ITS-PWR-010",
+          "qty": 10,
+          "price": 24.5
+        },
+        {
+          "productSlug": "cat6e-lan-cable-2-mtr-original-prod-100",
+          "name": "CAT6E LAN CABLE 2 MTR {ORIGINAL}",
+          "sku": "ITS-NET-100",
+          "qty": 1,
+          "price": 2.2
+        },
+        {
+          "productSlug": "adaptor-12-volt-1-5amp-heavy-prod-1",
+          "name": "ADAPTOR 12 VOLT 1.5AMP ( HEAVY )",
+          "sku": "ITS-PWR-001",
+          "qty": 1,
+          "price": 7.3
+        },
+        {
+          "productSlug": "cat6e-lan-cable-5-mtr-prod-101",
+          "name": "CAT6E LAN CABLE 5 MTR",
+          "sku": "ITS-NET-101",
+          "qty": 1,
+          "price": 4.6
+        },
+        {
+          "productSlug": "cctv-wall-stand-18-prod-103",
+          "name": "CCTV WALL STAND (18”)",
+          "sku": "ITS-CCTV-103",
+          "qty": 70,
+          "price": 11
+        }
+      ],
+      "totalAmount": 1214.1,
+      "status": "Processing",
+      "paymentMethod": "UPI",
+      "createdAt": "2026-12-07T03:14:49.000Z",
+      "updatedAt": "2026-12-07T03:16:46.000Z",
+      "_id": "239df2e564ca7c1e51f805c3"
+    },
+    {
       "id": "7e3cc361dee1b51d461a6ef7",
       "orderId": "JIT-55741",
       "customerName": "Bhuepndra",
@@ -12286,5 +12339,5 @@
     "lowStockLimit": 10,
     "globalCashbackPercent": 2
   },
-  "updatedAt": "2026-12-05T08:16:43.172Z"
+  "updatedAt": "2026-12-07T08:46:55.516Z"
 }

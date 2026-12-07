@@ -305,10 +305,10 @@
   },
   {
     "id": "prod-113",
-    "name": "CLEANER 100ML GEL {FLIP TOP}",
+    "name": "CLEANER 100ML GEL ( SPRAY )",
     "sku": "ITS-TOOL-113",
     "category": "Tools & Testers",
-    "price": 0.9,
+    "price": 16,
     "old_price": 0.9,
     "badge": "In Stock",
     "section": "catalog",
@@ -318,9 +318,10 @@
       "CLEANER 100ML GEL {FLIP TOP}"
     ],
     "slug": "cleaner-100ml-gel-flip-top-prod-113",
-    "oldPrice": 0.9,
+    "oldPrice": 39,
     "short": "CLEANER 100ML GEL {FLIP TOP}",
-    "image": null
+    "image": null,
+    "stock": 10
   },
   {
     "id": "prod-114",
@@ -346,7 +347,7 @@
     "name": "CLEANER GEL {200ML SPRAY}",
     "sku": "ITS-TOOL-115",
     "category": "Tools & Testers",
-    "price": 2.1,
+    "price": 149,
     "old_price": 2.1,
     "badge": "In Stock",
     "section": "catalog",
@@ -356,9 +357,10 @@
       "CLEANER GEL {200ML SPRAY}"
     ],
     "slug": "cleaner-gel-200ml-spray-prod-115",
-    "oldPrice": 2.1,
+    "oldPrice": 35,
     "short": "CLEANER GEL {200ML SPRAY}",
-    "image": null
+    "image": null,
+    "stock": 10
   },
   {
     "id": "prod-116",

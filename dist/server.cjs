@@ -1378,7 +1378,7 @@ var mapOrder = (row) => ({
   totalAmount: Number(row.totalAmount)
 });
 var find2 = async ({ customerEmail } = {}) => {
-  const [rows] = customerEmail ? await query("SELECT * FROM orders WHERE customerEmail = ? ORDER BY createdAt DESC", [customerEmail]) : await query("SELECT * FROM orders ORDER BY createdAt DESC");
+  const [rows] = customerEmail ? await query("SELECT * FROM orders WHERE LOWER(customerEmail) = ? ORDER BY createdAt DESC", [String(customerEmail).trim().toLowerCase()]) : await query("SELECT * FROM orders ORDER BY createdAt DESC");
   return rows.map(mapOrder);
 };
 var findById2 = async (id) => {
@@ -1473,7 +1473,7 @@ router3.post("/", async (req, res) => {
     const newOrder = await Order_default.create({
       orderId,
       customerName,
-      customerEmail,
+      customerEmail: String(customerEmail).trim().toLowerCase(),
       customerPhone,
       shippingAddress,
       items,

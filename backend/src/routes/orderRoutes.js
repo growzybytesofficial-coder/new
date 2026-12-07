@@ -65,7 +65,7 @@ router.post('/', async (req, res) => {
     const newOrder = await Order.create({
       orderId,
       customerName,
-      customerEmail,
+      customerEmail: String(customerEmail).trim().toLowerCase(),
       customerPhone,
       shippingAddress,
       items,
