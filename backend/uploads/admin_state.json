@@ -11996,7 +11996,7 @@
       "reviewer": "Ankur Yadav",
       "rating": 5,
       "review": "Awesome customer care call-backs. They guided me precisely on selecting the compatible gigabit switches.",
-      "status": "Pending",
+      "status": "Approved",
       "product": "TP-Link 8-Port Switch"
     }
   ],
@@ -12078,6 +12078,22 @@
     }
   ],
   "systemLogs": [
+    {
+      "id": "LOG-5498",
+      "user": "Admin",
+      "type": "Moderate",
+      "module": "Reviews",
+      "details": "Approved customer review from Ankur Yadav",
+      "date": "2026-12-07T08:54:36.604Z"
+    },
+    {
+      "id": "LOG-5920",
+      "user": "Admin",
+      "type": "Moderate",
+      "module": "Reviews",
+      "details": "Spam customer review from Ankur Yadav",
+      "date": "2026-12-07T08:54:33.125Z"
+    },
     {
       "id": "LOG01",
       "user": "Adarsh Jain",
@@ -12339,5 +12355,5 @@
     "lowStockLimit": 10,
     "globalCashbackPercent": 2
   },
-  "updatedAt": "2026-12-07T08:46:55.516Z"
+  "updatedAt": "2026-12-07T12:07:50.200Z"
 }
