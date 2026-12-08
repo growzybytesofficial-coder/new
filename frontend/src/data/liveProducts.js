@@ -3,9 +3,6 @@ import { apiFetch } from '../utils/api.js'
 export const PRODUCT_SYNC_STORAGE_KEY = 'itsaathi_catalog_products'
 export const PRODUCT_SYNC_EVENT_NAME = 'itsaathi-catalog-sync'
 export const PRODUCT_SYNC_SOURCE_KEY = 'itsaathi_catalog_source'
-const PRODUCT_SYNC_TIMESTAMP_KEY = 'itsaathi_catalog_synced_at'
-const SERVER_CACHE_TTL_MS = 30000
-
 export const getFallbackProducts = () => []
 
 const isLikelyProductArray = (value) => Array.isArray(value) && value.every((item) => item && typeof item === 'object')
@@ -72,16 +69,6 @@ export const readCatalogProductsSync = () => {
 
 export const readCatalogProducts = async () => {
   const syncValue = readCatalogProductsSync()
-  const source = localStorage.getItem(PRODUCT_SYNC_SOURCE_KEY)
-  if (source === 'admin' || source === 'local') {
-    if (syncValue.length) return syncValue
-  }
-  if (source === 'server' && localStorage.getItem(PRODUCT_SYNC_STORAGE_KEY) !== null) {
-    const lastSyncedAt = Number(localStorage.getItem(PRODUCT_SYNC_TIMESTAMP_KEY))
-    if (Number.isFinite(lastSyncedAt) && Date.now() - lastSyncedAt < SERVER_CACHE_TTL_MS) {
-      return syncValue
-    }
-  }
 
   try {
     const fetchPage = async (page) => {
@@ -106,11 +93,8 @@ export const readCatalogProducts = async () => {
       .filter((item) => item && typeof item === 'object')
 
     localStorage.setItem(PRODUCT_SYNC_STORAGE_KEY, JSON.stringify(safeProducts))
-    if (source !== 'admin' && source !== 'local') {
-      localStorage.setItem(PRODUCT_SYNC_SOURCE_KEY, 'server')
-      localStorage.setItem(PRODUCT_SYNC_TIMESTAMP_KEY, String(Date.now()))
-    }
-    if (source === 'admin') localStorage.setItem('admin_products', JSON.stringify(safeProducts))
+    localStorage.setItem(PRODUCT_SYNC_SOURCE_KEY, 'server')
+    localStorage.setItem('admin_products', JSON.stringify(safeProducts))
     return safeProducts
   } catch (error) {
     console.error('Unable to load the shared product catalog:', error)
