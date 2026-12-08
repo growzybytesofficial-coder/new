@@ -47,6 +47,7 @@ export default function Cart() {
   // Coupon state
   const [couponCode, setCouponCode] = useState('')
   const [appliedCoupon, setAppliedCoupon] = useState(null)
+  const [isApplyingCoupon, setIsApplyingCoupon] = useState(false)
   
   // Status states
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -55,43 +56,74 @@ export default function Cart() {
 
   // Calculate prices
   const subtotal = cartItems.reduce((sum, item) => sum + (Number(item.price) * item.qty), 0)
-  const couponDiscount = appliedCoupon ? Math.round(subtotal * appliedCoupon.rate) : 0
+  const couponEligible = !appliedCoupon || subtotal >= appliedCoupon.minPurchase
+  const couponDiscount = appliedCoupon && couponEligible
+    ? Math.min(subtotal, appliedCoupon.discountType === 'percentage'
+      ? Math.round(subtotal * appliedCoupon.discountAmount / 100)
+      : appliedCoupon.discountAmount)
+    : 0
   const discountedSubtotal = Math.max(0, subtotal - couponDiscount)
   const gstRate = 0.18 // 18% GST standard
   const gstAmount = Math.round(discountedSubtotal * gstRate)
   const grandTotal = discountedSubtotal + gstAmount
 
-  const handleApplyCoupon = (e) => {
+  const handleApplyCoupon = async (e) => {
     e.preventDefault()
     const code = couponCode.trim().toUpperCase()
-    if (code === 'ITSAATHI10' || code === 'FIRST10') {
-      setAppliedCoupon({ code, rate: 0.10, label: '10% Inaugural Discount' })
+    if (!code) {
       addToast({
-        title: 'Coupon Applied!',
-        message: '10% discount applied to your entire order.',
-        type: 'success',
-      })
-    } else if (code === 'BULK15') {
-      if (subtotal >= 2000) {
-        setAppliedCoupon({ code, rate: 0.15, label: '15% Bulk Order Discount' })
-        addToast({
-          title: 'Wholesale Coupon Applied!',
-          message: '15% wholesale discount activated.',
-          type: 'success',
-        })
-      } else {
-        addToast({
-          title: 'Minimum Order ₹2,000 Required',
-          message: 'Add more hardware items to unlock BULK15 coupon.',
-          type: 'error',
-        })
-      }
-    } else {
-      addToast({
-        title: 'Invalid Coupon',
-        message: 'Try code "ITSAATHI10" for 10% off.',
+        title: 'Enter a Coupon Code',
+        message: 'Please enter a code configured by the store.',
         type: 'error',
       })
+      return
+    }
+
+    setAppliedCoupon(null)
+    setIsApplyingCoupon(true)
+    try {
+      const response = await apiFetch('/api/coupons/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, cartTotal: subtotal }),
+      })
+      const payload = await response.json()
+      if (!response.ok || !payload.success) {
+        throw new Error(payload.message || `Coupon validation failed (${response.status})`)
+      }
+      if (!payload.valid || !payload.coupon) {
+        addToast({
+          title: 'Coupon Not Available',
+          message: payload.message || 'This coupon is invalid or does not meet its conditions.',
+          type: 'error',
+        })
+        return
+      }
+
+      const coupon = payload.coupon
+      const label = coupon.discountType === 'percentage'
+        ? `${coupon.discountAmount}% discount`
+        : `₹${Number(coupon.discountAmount).toLocaleString('en-IN')} discount`
+      setAppliedCoupon({
+        code: coupon.code,
+        discountType: coupon.discountType,
+        discountAmount: Number(coupon.discountAmount),
+        minPurchase: Number(coupon.minPurchase) || 0,
+        label,
+      })
+      addToast({
+        title: 'Coupon Applied!',
+        message: `${label} applied to your order.`,
+        type: 'success',
+      })
+    } catch (error) {
+      addToast({
+        title: 'Coupon Validation Failed',
+        message: error.message || 'Unable to validate this coupon right now.',
+        type: 'error',
+      })
+    } finally {
+      setIsApplyingCoupon(false)
     }
   }
 
@@ -115,7 +147,7 @@ export default function Cart() {
         paymentMethod,
         companyName: includeGstInvoice ? companyName : '',
         gstNumber: includeGstInvoice ? gstNumber : '',
-        couponApplied: appliedCoupon ? appliedCoupon.code : null,
+        couponApplied: appliedCoupon && couponEligible ? appliedCoupon.code : null,
         items: cartItems.map(item => ({
           productSlug: item.slug,
           name: item.name,
@@ -394,13 +426,17 @@ export default function Cart() {
                   placeholder="Enter code (e.g. ITSAATHI10 or BULK15)"
                   className="flex-1 rounded-2xl border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-bold uppercase tracking-wider text-slate-800 outline-none focus:border-red-600 focus:bg-white"
                 />
-                <button type="submit" className="btn-secondary py-2 px-5 text-xs font-bold rounded-2xl">
-                  Apply Code
+                <button type="submit" disabled={isApplyingCoupon} className="btn-secondary py-2 px-5 text-xs font-bold rounded-2xl disabled:opacity-60">
+                  {isApplyingCoupon ? 'Checking...' : 'Apply Code'}
                 </button>
               </form>
               {appliedCoupon && (
                 <div className="flex items-center justify-between p-2.5 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-bold">
-                  <span>✓ {appliedCoupon.label} ({appliedCoupon.code})</span>
+                  <span>
+                    {couponEligible
+                      ? `✓ ${appliedCoupon.label} (${appliedCoupon.code})`
+                      : `Add ₹${(appliedCoupon.minPurchase - subtotal).toLocaleString('en-IN')} to use ${appliedCoupon.code}`}
+                  </span>
                   <button onClick={() => setAppliedCoupon(null)} className="text-emerald-900 hover:underline">
                     Remove
                   </button>
@@ -420,7 +456,7 @@ export default function Cart() {
                   <span>Subtotal ({cartItems.reduce((acc, i) => acc + i.qty, 0)} items)</span>
                   <span className="font-semibold text-slate-800">₹{subtotal.toLocaleString('en-IN')}</span>
                 </div>
-                {appliedCoupon && (
+                {appliedCoupon && couponEligible && (
                   <div className="flex justify-between text-emerald-600 font-bold">
                     <span>Coupon Discount</span>
                     <span>- ₹{couponDiscount.toLocaleString('en-IN')}</span>

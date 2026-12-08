@@ -30,6 +30,17 @@ import {
   sampleCustomerTemplate
 } from '../utils/dataTransfer.js';
 
+const mergeRows = (existing, incoming, getKey) => {
+  const merged = [...existing];
+  incoming.forEach((row) => {
+    const key = String(getKey(row) ?? '').trim().toLowerCase();
+    const index = key ? merged.findIndex((item) => String(getKey(item) ?? '').trim().toLowerCase() === key) : -1;
+    if (index < 0) merged.push(row);
+    else merged[index] = { ...merged[index], ...row };
+  });
+  return merged;
+};
+
 export default function DataManagementView({
   products = [],
   setProductsList,
@@ -43,6 +54,28 @@ export default function DataManagementView({
   setCategoriesList,
   brands = [],
   setBrandsList,
+  staff = [],
+  setStaffList,
+  banners = [],
+  setBannersList,
+  blogs = [],
+  setBlogsList,
+  faqs = [],
+  setFaqsList,
+  testimonials = [],
+  setTestimonialsList,
+  suppliers = [],
+  setSuppliersList,
+  logisticsZones = [],
+  setLogisticsZones,
+  apps = [],
+  setAppsList,
+  systemLogs = [],
+  setSystemLogs,
+  enquiries = [],
+  setEnquiriesList,
+  productImages = {},
+  fetchProductImages,
   storeSettings = {},
   setStoreSettings,
   showToast
@@ -56,44 +89,65 @@ export default function DataManagementView({
   const [isRestoring, setIsRestoring] = useState(false);
 
   // Handle Full System Backup
-  const handleFullBackup = () => {
-    const backupSnapshot = {
-      version: '2.0.0',
-      timestamp: new Date().toISOString(),
-      store: 'IT SAATHI',
-      data: {
-        products,
-        customers,
-        orders,
-        coupons,
-        categories,
-        brands,
-        storeSettings
+  const handleFullBackup = async () => {
+    try {
+      const response = await apiFetch('/api/invoices');
+      const payload = await response.json();
+      if (!response.ok || !payload.success || !Array.isArray(payload.invoices)) {
+        throw new Error(payload.message || `Invoice backup request failed (${response.status})`);
       }
-    };
 
-    const jsonString = JSON.stringify(backupSnapshot, null, 2);
-    const dateStr = new Date().toISOString().slice(0, 10);
-    downloadFile(jsonString, `IT_SAATHI_FULL_BACKUP_${dateStr}.json`, 'application/json;charset=utf-8;');
-    showToast && showToast('Full store backup archive successfully generated and downloaded!');
+      const backupSnapshot = {
+        version: '2.1.0',
+        timestamp: new Date().toISOString(),
+        store: 'IT SAATHI',
+        data: {
+          products,
+          customers,
+          orders,
+          coupons,
+          categories,
+          brands,
+          staff,
+          banners,
+          blogs,
+          faqs,
+          testimonials,
+          suppliers,
+          logisticsZones,
+          apps,
+          systemLogs,
+          enquiries,
+          productImages,
+          invoices: payload.invoices,
+          storeSettings,
+        }
+      };
+
+      const jsonString = JSON.stringify(backupSnapshot, null, 2);
+      const dateStr = new Date().toISOString().slice(0, 10);
+      downloadFile(jsonString, `IT_SAATHI_FULL_BACKUP_${dateStr}.json`, 'application/json;charset=utf-8;');
+      showToast && showToast('Full store backup archive successfully generated and downloaded!');
+    } catch (error) {
+      showToast && showToast(`Backup failed: ${error.message}`, 'error');
+    }
   };
 
   const syncCatalogToSharedStore = async (nextProducts) => {
+    const response = await apiFetch('/api/products/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ products: nextProducts }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload.success) {
+      throw new Error(payload.message || `Product sync failed (${response.status})`);
+    }
     const value = JSON.stringify(nextProducts);
     localStorage.setItem('admin_products', value);
     localStorage.setItem('itsaathi_catalog_products', value);
     localStorage.setItem('itsaathi_catalog_source', 'admin');
     window.dispatchEvent(new CustomEvent('itsaathi-catalog-sync', { detail: nextProducts }));
-
-    try {
-      await apiFetch('/api/products/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ products: nextProducts }),
-      });
-    } catch (error) {
-      // Ignore API sync failures while local browser state is already updated.
-    }
   };
 
   // Handle Full System Restore
@@ -103,23 +157,90 @@ export default function DataManagementView({
 
     setIsRestoring(true);
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       try {
-        const parsed = JSON.parse(event.target.result);
+        const parsed = JSON.parse(String(event.target.result || ''));
         const data = parsed.data || parsed;
 
         if (data.products && Array.isArray(data.products)) {
-          setProductsList && setProductsList(data.products);
-          syncCatalogToSharedStore(data.products);
+          await syncCatalogToSharedStore(data.products);
         }
+        let restoredCustomers;
         if (data.customers && Array.isArray(data.customers)) {
-          setCustomersList && setCustomersList(data.customers);
-          localStorage.setItem('admin_customers', JSON.stringify(data.customers));
+          const response = await apiFetch('/api/auth/users/import', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ users: data.customers }),
+          });
+          const payload = await response.json();
+          if (!response.ok || !payload.success || !Array.isArray(payload.users)) {
+            throw new Error(payload.message || `Customer restore failed (${response.status})`);
+          }
+          restoredCustomers = mergeRows(customers, payload.users, (item) => item.email || item._id);
         }
+        let restoredOrders;
         if (data.orders && Array.isArray(data.orders)) {
-          setOrdersList && setOrdersList(data.orders);
-          localStorage.setItem('admin_orders', JSON.stringify(data.orders));
+          const response = await apiFetch('/api/orders/import', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ orders: data.orders }),
+          });
+          const payload = await response.json();
+          if (!response.ok || !payload.success || !Array.isArray(payload.orders)) {
+            throw new Error(payload.message || `Order restore failed (${response.status})`);
+          }
+          restoredOrders = mergeRows(orders, payload.orders, (item) => item.orderId || item._id);
         }
+        let restoredEnquiries;
+        if (data.enquiries && Array.isArray(data.enquiries)) {
+          const response = await apiFetch('/api/enquiries/import', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ enquiries: data.enquiries }),
+          });
+          const payload = await response.json();
+          if (!response.ok || !payload.success || !Array.isArray(payload.enquiries)) {
+            throw new Error(payload.message || `Enquiry restore failed (${response.status})`);
+          }
+          restoredEnquiries = mergeRows(enquiries, payload.enquiries, (item) => item.enquiryId || item._id);
+        }
+        if (data.invoices && Array.isArray(data.invoices)) {
+          const response = await apiFetch('/api/invoices/import', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ invoices: data.invoices }),
+          });
+          const payload = await response.json();
+          if (!response.ok || !payload.success || !Array.isArray(payload.invoices)) {
+            throw new Error(payload.message || `Invoice restore failed (${response.status})`);
+          }
+        }
+        if (data.productImages && typeof data.productImages === 'object' && !Array.isArray(data.productImages)) {
+          for (const [productSlug, imageUrl] of Object.entries(data.productImages)) {
+            if (!imageUrl) continue;
+            const response = await apiFetch('/api/products/image', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ productSlug, imageUrl }),
+            });
+            const payload = await response.json();
+            if (!response.ok || !payload.success) {
+              throw new Error(payload.message || `Image restore failed for ${productSlug}`);
+            }
+          }
+          await fetchProductImages?.();
+        }
+
+        if (data.products && Array.isArray(data.products)) setProductsList?.(data.products);
+        if (restoredCustomers) {
+          setCustomersList?.(restoredCustomers);
+          localStorage.setItem('admin_customers', JSON.stringify(restoredCustomers));
+        }
+        if (restoredOrders) {
+          setOrdersList?.(restoredOrders);
+          localStorage.setItem('admin_orders', JSON.stringify(restoredOrders));
+        }
+        if (restoredEnquiries) setEnquiriesList?.(restoredEnquiries);
         if (data.coupons && Array.isArray(data.coupons)) {
           setCouponsList && setCouponsList(data.coupons);
           localStorage.setItem('admin_coupons', JSON.stringify(data.coupons));
@@ -132,12 +253,22 @@ export default function DataManagementView({
           setBrandsList && setBrandsList(data.brands);
           localStorage.setItem('admin_brands', JSON.stringify(data.brands));
         }
+        if (data.staff && Array.isArray(data.staff)) setStaffList?.(data.staff);
+        if (data.banners && Array.isArray(data.banners)) setBannersList?.(data.banners);
+        if (data.blogs && Array.isArray(data.blogs)) setBlogsList?.(data.blogs);
+        if (data.faqs && Array.isArray(data.faqs)) setFaqsList?.(data.faqs);
+        if (data.testimonials && Array.isArray(data.testimonials)) setTestimonialsList?.(data.testimonials);
+        if (data.suppliers && Array.isArray(data.suppliers)) setSuppliersList?.(data.suppliers);
+        if (data.logisticsZones && Array.isArray(data.logisticsZones)) setLogisticsZones?.(data.logisticsZones);
+        if (data.apps && Array.isArray(data.apps)) setAppsList?.(data.apps);
+        if (data.systemLogs && Array.isArray(data.systemLogs)) setSystemLogs?.(data.systemLogs);
+        if (data.enquiries && Array.isArray(data.enquiries)) setEnquiriesList?.(data.enquiries);
         if (data.storeSettings) {
           setStoreSettings && setStoreSettings(data.storeSettings);
           localStorage.setItem('admin_store_settings', JSON.stringify(data.storeSettings));
         }
 
-        showToast && showToast('Store database restored successfully from snapshot!');
+        showToast && showToast('Backup data restored to the database (existing records were merged).');
       } catch (err) {
         showToast && showToast('Failed to restore backup: ' + err.message, 'error');
       } finally {
@@ -149,55 +280,51 @@ export default function DataManagementView({
   };
 
   // Import handler routing
-  const handleImportSuccess = (importedRows, mode) => {
-    if (activeImportType === 'products') {
-      if (mode === 'merge') {
-        const merged = [...products];
-        importedRows.forEach((newProd) => {
-          const idx = merged.findIndex((p) => p.sku === newProd.sku || p.id === newProd.id);
-          if (idx >= 0) {
-            merged[idx] = { ...merged[idx], ...newProd };
-          } else {
-            merged.push(newProd);
-          }
+  const handleImportSuccess = async (importedRows, mode) => {
+    try {
+      if (activeImportType === 'products') {
+        const nextProducts = mode === 'merge'
+          ? mergeRows(products, importedRows, (item) => item.sku || item.id)
+          : [...products, ...importedRows];
+        await syncCatalogToSharedStore(nextProducts);
+        setProductsList?.(nextProducts);
+      } else if (activeImportType === 'customers') {
+        const response = await apiFetch('/api/auth/users/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ users: importedRows }),
         });
-        setProductsList && setProductsList(merged);
-        syncCatalogToSharedStore(merged);
-      } else {
-        const appended = [...products, ...importedRows];
-        setProductsList && setProductsList(appended);
-        syncCatalogToSharedStore(appended);
-      }
-    } else if (activeImportType === 'customers') {
-      if (mode === 'merge') {
-        const merged = [...customers];
-        importedRows.forEach((newCust) => {
-          const idx = merged.findIndex((c) => c._id === newCust._id || c.email === newCust.email);
-          if (idx >= 0) {
-            merged[idx] = { ...merged[idx], ...newCust };
-          } else {
-            merged.push(newCust);
-          }
-        });
-        setCustomersList && setCustomersList(merged);
-        localStorage.setItem('admin_customers', JSON.stringify(merged));
-      } else {
-        const appended = [...customers, ...importedRows];
-        setCustomersList && setCustomersList(appended);
-        localStorage.setItem('admin_customers', JSON.stringify(appended));
-      }
-    } else if (activeImportType === 'orders') {
-      const merged = [...orders];
-      importedRows.forEach((newOrd) => {
-        const idx = merged.findIndex((o) => o.orderId === newOrd.orderId);
-        if (idx >= 0) {
-          merged[idx] = { ...merged[idx], ...newOrd };
-        } else {
-          merged.push(newOrd);
+        const payload = await response.json();
+        if (!response.ok || !payload.success || !Array.isArray(payload.users)) {
+          throw new Error(payload.message || `Customer import failed (${response.status})`);
         }
-      });
-      setOrdersList && setOrdersList(merged);
-      localStorage.setItem('admin_orders', JSON.stringify(merged));
+        const nextCustomers = mergeRows(customers, payload.users, (item) => item.email || item._id);
+        setCustomersList?.(nextCustomers);
+        localStorage.setItem('admin_customers', JSON.stringify(nextCustomers));
+      } else if (activeImportType === 'orders') {
+        const response = await apiFetch('/api/orders/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orders: importedRows }),
+        });
+        const payload = await response.json();
+        if (!response.ok || !payload.success || !Array.isArray(payload.orders)) {
+          throw new Error(payload.message || `Order import failed (${response.status})`);
+        }
+        const nextOrders = mergeRows(orders, payload.orders, (item) => item.orderId || item._id);
+        setOrdersList?.(nextOrders);
+        localStorage.setItem('admin_orders', JSON.stringify(nextOrders));
+      } else if (activeImportType === 'coupons') {
+        const nextCoupons = mode === 'merge'
+          ? mergeRows(coupons, importedRows, (item) => item.code)
+          : [...coupons, ...importedRows];
+        setCouponsList?.(nextCoupons);
+      } else {
+        throw new Error(`Import for ${activeImportType} is not supported.`);
+      }
+      showToast?.(`${importedRows.length} ${activeImportType} record(s) saved.`);
+    } catch (error) {
+      showToast?.(error.message || 'Import failed.', 'error');
     }
   };
 

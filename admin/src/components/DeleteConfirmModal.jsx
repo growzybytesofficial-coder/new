@@ -75,9 +75,9 @@ export default function DeleteConfirmModal({
 
             <button
               type="button"
-              onClick={() => {
-                onConfirm();
-                onClose();
+              onClick={async () => {
+                const deleted = await onConfirm();
+                if (deleted !== false) onClose();
               }}
               className="inline-flex items-center gap-2 rounded-2xl bg-red-600 hover:bg-red-700 px-6 py-2.5 text-xs font-black text-white shadow-lg shadow-red-900/20 transition hover:scale-105 active:scale-95"
             >

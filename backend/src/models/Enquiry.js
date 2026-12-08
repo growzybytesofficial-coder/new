@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto';
-import { query } from '../config/db.js';
+import { getPool, query } from '../config/db.js';
 
 const mapEnquiry = (row) => ({
   ...row,
@@ -46,6 +46,59 @@ export const create = async (data) => {
   return findById(id);
 };
 
+export const upsertMany = async (enquiries) => {
+  const connection = await getPool().getConnection();
+  try {
+    await connection.beginTransaction();
+    const savedEnquiries = [];
+    for (const enquiry of enquiries) {
+      await connection.execute(
+        `INSERT INTO enquiries
+          (id, enquiryId, name, email, phone, city, subject, inquiryType, message,
+           needCallback, bulkPricing, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           name = VALUES(name),
+           email = VALUES(email),
+           phone = VALUES(phone),
+           city = VALUES(city),
+           subject = VALUES(subject),
+           inquiryType = VALUES(inquiryType),
+           message = VALUES(message),
+           needCallback = VALUES(needCallback),
+           bulkPricing = VALUES(bulkPricing),
+           status = VALUES(status)`,
+        [
+          randomBytes(12).toString('hex'),
+          enquiry.enquiryId,
+          enquiry.name,
+          enquiry.email,
+          enquiry.phone,
+          enquiry.city,
+          enquiry.subject,
+          enquiry.inquiryType,
+          enquiry.message,
+          enquiry.needCallback ? 1 : 0,
+          enquiry.bulkPricing ? 1 : 0,
+          enquiry.status,
+        ]
+      );
+      const [rows] = await connection.execute(
+        'SELECT * FROM enquiries WHERE enquiryId = ? LIMIT 1',
+        [enquiry.enquiryId]
+      );
+      savedEnquiries.push(mapEnquiry(rows[0]));
+    }
+    await connection.commit();
+    return savedEnquiries;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+};
+
 export const updateStatus = async (id, status) => {
   await query(
     'UPDATE enquiries SET status = ? WHERE id = ? OR enquiryId = ?',
@@ -62,4 +115,4 @@ export const deleteById = async (id) => {
   return result.affectedRows > 0;
 };
 
-export default { find, findById, create, updateStatus, deleteById };
+export default { find, findById, create, upsertMany, updateStatus, deleteById };

@@ -32,6 +32,7 @@ import Logo from '../components/Logo'
 import { useCart } from '../context/CartContext'
 import { useToast } from '../context/ToastContext'
 import confetti from 'canvas-confetti'
+import { apiFetch } from '../utils/api.js'
 
 const partnerBrands = [
   'CP PLUS',
@@ -197,6 +198,7 @@ export default function Home() {
   const [openFaqIdx, setOpenFaqIdx] = useState(0)
   const [heroSearch, setHeroSearch] = useState('')
   const [products, setProducts] = useState(() => readCatalogProductsSync())
+  const [siteContent, setSiteContent] = useState(null)
 
   // Countdown timer for Flash Sale
   const [timeLeft, setTimeLeft] = useState({ hours: 5, minutes: 42, seconds: 19 })
@@ -221,6 +223,60 @@ export default function Home() {
       setProducts(Array.isArray(nextProducts) ? nextProducts : [])
     })
   }, [])
+
+  useEffect(() => {
+    let isCurrent = true
+    apiFetch('/api/store/content')
+      .then(async (response) => {
+        const payload = await response.json()
+        if (!response.ok || !payload.success || !payload.content) {
+          throw new Error(payload.message || `Store content request failed (${response.status})`)
+        }
+        if (isCurrent) setSiteContent(payload.content)
+      })
+      .catch((error) => {
+        console.error('Unable to load public store content:', error)
+      })
+    return () => { isCurrent = false }
+  }, [])
+
+  const visibleBrands = siteContent
+    ? siteContent.brands.map((brand) => brand.name).filter(Boolean)
+    : partnerBrands
+  const visibleCategoryCards = siteContent
+    ? siteContent.categories
+      .slice()
+      .sort((a, b) => Number(a.displayOrder || 0) - Number(b.displayOrder || 0))
+      .map((category) => {
+        const name = String(category.name || '').trim()
+        const template = categoryCards.find((item) =>
+          item.title.toLowerCase() === name.toLowerCase() ||
+          item.slug.toLowerCase() === name.toLowerCase()
+        )
+        return {
+          ...template,
+          title: name,
+          slug: name,
+          count: `${products.filter((product) => product.category?.toLowerCase() === name.toLowerCase()).length} Items`,
+          text: category.description || template?.text || 'Browse products in this department.',
+          icon: template?.icon || LayoutGrid,
+          bg: template?.bg || 'bg-slate-100 hover:bg-slate-200/80 text-slate-800',
+        }
+      })
+      .filter((category) => category.title)
+    : categoryCards
+  const visibleTestimonials = siteContent
+    ? siteContent.testimonials.map((item) => ({
+        name: item.reviewer || item.name || 'Customer',
+        role: item.product || item.role || '',
+        quote: item.review || item.quote || '',
+        rating: Math.max(0, Math.min(5, Number(item.rating) || 0)),
+        city: item.city || '',
+      }))
+    : testimonials
+  const visibleFaqItems = siteContent
+    ? siteContent.faqs.map((item) => ({ question: item.question || '', answer: item.answer || '' }))
+    : faqItems
 
   // Filtered products for tabs
   const tabProducts = products
@@ -392,7 +448,7 @@ export default function Home() {
         </div>
         <div className="flex overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_15%,black_85%,transparent)]">
           <div className="animate-marquee flex items-center gap-10 whitespace-nowrap">
-            {[...partnerBrands, ...partnerBrands].map((brand, i) => (
+            {[...visibleBrands, ...visibleBrands].map((brand, i) => (
               <div
                 key={i}
                 className="flex items-center gap-2 rounded-2xl bg-slate-50 border border-slate-200/90 px-6 py-2.5 text-xs font-black tracking-wider text-slate-700 hover:border-red-500 hover:text-red-700 transition cursor-default shadow-sm"
@@ -473,7 +529,7 @@ export default function Home() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-          {categoryCards.map((cat) => {
+          {visibleCategoryCards.map((cat) => {
             const Icon = cat.icon
             return (
               <Link
@@ -590,7 +646,7 @@ export default function Home() {
         </div>
 
         <div className="grid md:grid-cols-3 gap-6">
-          {testimonials.map((t, i) => (
+          {visibleTestimonials.map((t, i) => (
             <div
               key={i}
               className="rounded-3xl border border-slate-200/90 bg-white p-6 sm:p-8 shadow-sm flex flex-col justify-between transition hover:-translate-y-1 hover:shadow-md"
@@ -611,9 +667,11 @@ export default function Home() {
                   <div className="text-xs font-black text-slate-900">{t.name}</div>
                   <div className="text-[10px] font-bold text-slate-400">{t.role}</div>
                 </div>
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-red-600 bg-red-50 px-2 py-0.5 rounded-full">
-                  {t.city}
-                </span>
+                {t.city && (
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-red-600 bg-red-50 px-2 py-0.5 rounded-full">
+                    {t.city}
+                  </span>
+                )}
               </div>
             </div>
           ))}
@@ -631,7 +689,7 @@ export default function Home() {
           </div>
 
           <div className="divide-y divide-slate-100">
-            {faqItems.map((faq, idx) => {
+            {visibleFaqItems.map((faq, idx) => {
               const isOpen = openFaqIdx === idx
               return (
                 <div key={idx} className="py-4">

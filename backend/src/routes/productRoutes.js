@@ -46,7 +46,7 @@ const readFileCatalog = () => {
         return initialProducts;
       }
 
-      return products;
+      return products.map(normalizeDatabaseProduct);
     }
   } catch (error) {
     console.warn('Unable to read shared product catalog:', error.message);
@@ -87,16 +87,22 @@ const normalizeDatabaseProduct = (row) => {
     description: row.description ?? row.full_description ?? '',
     specs: parseSpecs(row.specs),
     image: row.image ?? row.image_url ?? null,
+    stock: Number.isInteger(Number(row.stock)) && Number(row.stock) >= 0 ? Number(row.stock) : 0,
+    isActive: row.isActive === undefined
+      ? true
+      : ![false, 0, '0', 'false'].includes(typeof row.isActive === 'string' ? row.isActive.toLowerCase() : row.isActive),
+    seoTitle: row.seoTitle ?? row.seo_title ?? '',
+    seoDescription: row.seoDescription ?? row.seo_description ?? '',
+    seoKeywords: row.seoKeywords ?? row.seo_keywords ?? '',
   };
 };
 
+const isProductActive = (product) => ![false, 0, '0', 'false'].includes(
+  typeof product?.isActive === 'string' ? product.isActive.toLowerCase() : product?.isActive
+);
+
 const readSharedCatalog = async () => {
-  const [rows] = await query(
-    `SELECT id, name, sku, category, price, old_price, badge, section,
-            short_description, description, specs
-     FROM products
-     ORDER BY id`
-  );
+  const [rows] = await query('SELECT * FROM products ORDER BY id');
   if (rows.length) return rows.map(normalizeDatabaseProduct);
 
   return readFileCatalog();
@@ -114,7 +120,6 @@ const writeSharedCatalog = (products) => {
 };
 
 const syncDatabaseCatalog = async (products) => {
-  const productIds = products.map((product) => String(product.id));
   const connection = await getPool().getConnection();
 
   try {
@@ -124,12 +129,18 @@ const syncDatabaseCatalog = async (products) => {
       if (!Number.isFinite(price) || price <= 0) {
         throw new Error(`Product ${product.id} has an invalid price`);
       }
+      const stockProvided = Object.prototype.hasOwnProperty.call(product, 'stock');
+      const stock = stockProvided ? Number(product.stock) : 0;
+      if (stockProvided && (!Number.isInteger(stock) || stock < 0)) {
+        throw new Error(`Product ${product.id} has an invalid stock value`);
+      }
 
       await connection.execute(
         `INSERT INTO products
           (id, name, sku, category, price, old_price, badge, section,
-           short_description, description, specs)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           short_description, description, specs, image, stock, isActive,
+           seoTitle, seoDescription, seoKeywords)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
            name = VALUES(name),
            sku = VALUES(sku),
@@ -140,7 +151,13 @@ const syncDatabaseCatalog = async (products) => {
            section = VALUES(section),
            short_description = VALUES(short_description),
            description = VALUES(description),
-           specs = VALUES(specs)`,
+           specs = VALUES(specs),
+           image = IF(?, VALUES(image), products.image),
+           stock = IF(?, VALUES(stock), products.stock),
+           isActive = IF(?, VALUES(isActive), products.isActive),
+           seoTitle = IF(?, VALUES(seoTitle), products.seoTitle),
+           seoDescription = IF(?, VALUES(seoDescription), products.seoDescription),
+           seoKeywords = IF(?, VALUES(seoKeywords), products.seoKeywords)`,
         [
           product.id,
           String(product.name || ''),
@@ -153,16 +170,32 @@ const syncDatabaseCatalog = async (products) => {
           product.short ?? product.short_description ?? '',
           product.description || '',
           JSON.stringify(parseSpecs(product.specs)),
+          product.image ?? null,
+          stock,
+          product.isActive === undefined ? 1 : (product.isActive ? 1 : 0),
+          product.seoTitle ?? product.seo_title ?? null,
+          product.seoDescription ?? product.seo_description ?? null,
+          product.seoKeywords ?? product.seo_keywords ?? null,
+          Object.prototype.hasOwnProperty.call(product, 'image') ? 1 : 0,
+          stockProvided ? 1 : 0,
+          Object.prototype.hasOwnProperty.call(product, 'isActive') ? 1 : 0,
+          Object.prototype.hasOwnProperty.call(product, 'seoTitle') || Object.prototype.hasOwnProperty.call(product, 'seo_title') ? 1 : 0,
+          Object.prototype.hasOwnProperty.call(product, 'seoDescription') || Object.prototype.hasOwnProperty.call(product, 'seo_description') ? 1 : 0,
+          Object.prototype.hasOwnProperty.call(product, 'seoKeywords') || Object.prototype.hasOwnProperty.call(product, 'seo_keywords') ? 1 : 0,
         ]
       );
     }
 
+    const productIds = products.map((product) => String(product.id));
     if (productIds.length) {
       await connection.execute(
         `DELETE FROM products WHERE id NOT IN (${productIds.map(() => '?').join(', ')})`,
         productIds
       );
+    } else {
+      await connection.execute('DELETE FROM products');
     }
+
     await connection.commit();
   } catch (error) {
     await connection.rollback();
@@ -254,7 +287,7 @@ router.get('/categories', async (req, res) => {
   try {
     const liveProducts = await readSharedCatalog();
     const categoriesSet = new Set();
-    liveProducts.forEach((p) => {
+    liveProducts.filter(isProductActive).forEach((p) => {
       if (p.category) categoriesSet.add(p.category);
     });
     const categories = ['All', ...Array.from(categoriesSet).sort()];
@@ -277,6 +310,7 @@ router.get('/featured', async (req, res) => {
     const imageMap = await getImageMap();
     const liveProducts = await readSharedCatalog();
     const featured = liveProducts
+      .filter(isProductActive)
       .filter((p) => p.section === 'featured' || p.badge === 'Popular' || p.badge === 'Best Seller')
       .slice(0, 12)
       .map((p) => ({
@@ -353,21 +387,35 @@ router.post('/image', protect, adminOrManager, upload.single('image'), async (re
 // GET /api/products - Get all products with filtering, search, and pagination
 router.post('/sync', protect, adminOrManager, async (req, res) => {
   try {
-    const { products: incomingProducts } = req.body;
+    const { products: incomingProducts } = req.body || {};
     if (!Array.isArray(incomingProducts) || incomingProducts.some((product) => {
       const price = Number(product?.price);
-      return !product || typeof product !== 'object' ||
-        product.id === undefined || !String(product.name || '').trim() ||
-        !Number.isFinite(price) || price <= 0;
+      const stockInput = product?.stock;
+      const stock = stockInput === undefined ? null : Number(stockInput);
+      const validId = (typeof product?.id === 'string' && product.id.trim() !== '') ||
+        (typeof product?.id === 'number' && Number.isFinite(product.id));
+      const stockHasValidType = stockInput === undefined ||
+        typeof stockInput === 'number' ||
+        (typeof stockInput === 'string' && stockInput.trim() !== '');
+      return !product || typeof product !== 'object' || Array.isArray(product) ||
+        !validId || !String(product.name || '').trim() ||
+        !Number.isFinite(price) || price <= 0 ||
+        !stockHasValidType ||
+        (stock !== null && (!Number.isInteger(stock) || stock < 0)) ||
+        (product.isActive !== undefined && typeof product.isActive !== 'boolean') ||
+        ['seoTitle', 'seoDescription', 'seoKeywords'].some((field) => (
+          product[field] !== undefined && typeof product[field] !== 'string'
+        ));
     })) {
       return res.status(400).json({
         success: false,
-        message: 'Products must include an ID, a name, and a positive price',
+        message: 'Products require an ID, a name, a positive price, non-negative integer stock, boolean isActive, and string SEO fields',
       });
     }
 
     await syncDatabaseCatalog(incomingProducts);
-    if (!writeSharedCatalog(incomingProducts)) {
+    const syncedProducts = await readSharedCatalog();
+    if (!writeSharedCatalog(syncedProducts)) {
       console.warn('Product catalog synced to MySQL but its JSON snapshot could not be updated');
     }
 
@@ -375,7 +423,7 @@ router.post('/sync', protect, adminOrManager, async (req, res) => {
       success: true,
       message: 'Product catalog synced successfully',
       count: incomingProducts.length,
-      products: incomingProducts,
+      products: syncedProducts,
     });
   } catch (error) {
     console.error('Unable to sync product catalog:', error.message);
@@ -389,7 +437,7 @@ router.get('/', async (req, res) => {
     const imageMap = await getImageMap();
     const liveProducts = await readSharedCatalog();
 
-    let filtered = liveProducts;
+    let filtered = liveProducts.filter(isProductActive);
 
     if (category && category.toLowerCase() !== 'all') {
       const targetCat = category.toLowerCase();
@@ -441,6 +489,24 @@ router.get('/', async (req, res) => {
   }
 });
 
+// Admin catalog access includes inactive products for management and hydration.
+router.get('/admin', protect, adminOrManager, async (req, res) => {
+  try {
+    const imageMap = await getImageMap();
+    const products = (await readSharedCatalog()).map((product) => ({
+      ...product,
+      image: imageMap[product.slug] || product.image || null,
+    }));
+    return res.status(200).json({ success: true, count: products.length, products });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to retrieve admin products',
+      error: error.message,
+    });
+  }
+});
+
 // GET /api/products/:idOrSlug - Get single product by ID or Slug
 router.get('/:idOrSlug', async (req, res) => {
   try {
@@ -459,6 +525,12 @@ router.get('/:idOrSlug', async (req, res) => {
       return res.status(404).json({
         success: false,
         message: 'Product not found',
+      });
+    }
+    if (!isProductActive(product)) {
+      return res.status(404).json({
+        success: false,
+        message: 'Product is unavailable',
       });
     }
 

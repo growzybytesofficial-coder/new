@@ -30,6 +30,7 @@ import EditCustomerModal from './EditCustomerModal.jsx';
 import DeleteConfirmModal from './DeleteConfirmModal.jsx';
 import BulkActionBar from './BulkActionBar.jsx';
 import { customerExportColumns, sampleCustomerTemplate } from '../utils/dataTransfer.js';
+import { apiFetch } from '../utils/api.js';
 
 export default function CustomersView({
   customers = [],
@@ -71,77 +72,97 @@ export default function CustomersView({
   // Actions
   const persistCustomers = (nextCustomers) => {
     localStorage.setItem('admin_customers', JSON.stringify(nextCustomers));
+    setLocalCustomers(nextCustomers);
     setCustomers?.(nextCustomers);
   };
 
-  const approveWholesaler = (id) => {
-    setLocalCustomers(prev => {
-      const next = prev.map(c => c._id === id ? { ...c, role: 'wholesaler', status: 'Active' } : c);
-      persistCustomers(next);
-      return next;
+  const updateCustomerRecord = async (id, changes) => {
+    const response = await apiFetch(`/api/auth/users/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(changes),
     });
-    showToast('Customer B2B trade account approved! Wholesaler status is active.');
+    const payload = await response.json();
+    if (!response.ok || !payload.success || !payload.user) {
+      throw new Error(payload.message || `Customer update failed (${response.status})`);
+    }
+    return payload.user;
   };
 
-  const suspendCustomer = (id) => {
-    setLocalCustomers(prev => {
-      const next = prev.map(c => c._id === id ? { ...c, status: 'Suspended' } : c);
-      persistCustomers(next);
-      return next;
-    });
-    showToast('Customer login session suspended.', 'error');
+  const approveWholesaler = async (id) => {
+    try {
+      const updated = await updateCustomerRecord(id, { role: 'wholesaler', status: 'Active', isBlocked: false });
+      persistCustomers(localCustomers.map(customer => customer._id === id ? updated : customer));
+      showToast('Customer B2B trade account approved! Wholesaler status is active.');
+    } catch (error) {
+      showToast(error.message || 'Customer approval failed.', 'error');
+    }
   };
 
-  const activateCustomer = (id) => {
-    setLocalCustomers(prev => {
-      const next = prev.map(c => c._id === id ? { ...c, status: 'Active' } : c);
-      persistCustomers(next);
-      return next;
-    });
-    showToast('Customer login restored to active state.');
+  const suspendCustomer = async (id) => {
+    try {
+      const updated = await updateCustomerRecord(id, { status: 'Suspended', isBlocked: true });
+      persistCustomers(localCustomers.map(customer => customer._id === id ? updated : customer));
+      showToast('Customer login session suspended.', 'error');
+    } catch (error) {
+      showToast(error.message || 'Customer suspension failed.', 'error');
+    }
   };
 
-  const adjustCashback = (id, amount) => {
-    setLocalCustomers(prev => {
-      const next = prev.map(c => {
-        if (c._id === id) {
-          const current = c.cashbackBalance || 0;
-          const next = Math.max(0, current + amount);
-          showToast(`Adjusted cashback balance for ${c.name}: ₹${next}`);
-          const updated = { ...c, cashbackBalance: next };
-          return updated;
-        }
-        return c;
+  const activateCustomer = async (id) => {
+    try {
+      const updated = await updateCustomerRecord(id, { status: 'Active', isBlocked: false });
+      persistCustomers(localCustomers.map(customer => customer._id === id ? updated : customer));
+      showToast('Customer login restored to active state.');
+    } catch (error) {
+      showToast(error.message || 'Customer activation failed.', 'error');
+    }
+  };
+
+  const adjustCashback = async (id, amount) => {
+    const customer = localCustomers.find((item) => item._id === id);
+    if (!customer) return;
+    try {
+      const updated = await updateCustomerRecord(id, {
+        cashbackBalance: Math.max(0, (Number(customer.cashbackBalance) || 0) + amount),
       });
-      persistCustomers(next);
-      return next;
-    });
+      persistCustomers(localCustomers.map(item => item._id === id ? updated : item));
+      showToast(`Adjusted cashback balance for ${updated.name}: ₹${updated.cashbackBalance}`);
+    } catch (error) {
+      showToast(error.message || 'Cashback adjustment failed.', 'error');
+    }
   };
 
-  // Customer Edit Save Handler
-  const handleSaveCustomer = (updatedCustomer) => {
-    setLocalCustomers(prev => {
-      const next = prev.map(c => c._id === updatedCustomer._id ? updatedCustomer : c);
-      localStorage.setItem('admin_customers', JSON.stringify(next));
-      if (setCustomers) setCustomers(next);
-      return next;
-    });
-    showToast(`Customer profile "${updatedCustomer.name}" updated successfully!`);
+  const handleSaveCustomer = async (customerChanges) => {
+    try {
+      const updated = await updateCustomerRecord(customerChanges._id, customerChanges);
+      persistCustomers(localCustomers.map(customer => customer._id === updated._id ? updated : customer));
+      showToast(`Customer profile "${updated.name}" updated successfully!`);
+      return true;
+    } catch (error) {
+      showToast(error.message || 'Customer update failed.', 'error');
+      return false;
+    }
   };
 
-  // Customer Delete Handler
-  const handleDeleteCustomer = () => {
-    if (!deletingCustomer) return;
+  const handleDeleteCustomer = async () => {
+    if (!deletingCustomer) return false;
     const custId = deletingCustomer._id;
     const custName = deletingCustomer.name;
-    setLocalCustomers(prev => {
-      const next = prev.filter(c => c._id !== custId);
-      localStorage.setItem('admin_customers', JSON.stringify(next));
-      if (setCustomers) setCustomers(next);
-      return next;
-    });
-    showToast(`Customer account "${custName}" deleted!`, 'info');
-    setDeletingCustomer(null);
+    try {
+      const response = await apiFetch(`/api/auth/users/${encodeURIComponent(custId)}`, { method: 'DELETE' });
+      const payload = await response.json();
+      if (!response.ok || !payload.success) {
+        throw new Error(payload.message || `Customer deletion failed (${response.status})`);
+      }
+      persistCustomers(localCustomers.filter(customer => customer._id !== custId));
+      showToast(`Customer account "${custName}" deleted!`, 'info');
+      setDeletingCustomer(null);
+      return true;
+    } catch (error) {
+      showToast(error.message || 'Customer deletion failed.', 'error');
+      return false;
+    }
   };
 
   const toggleCustomerSelection = (id) => {
@@ -156,19 +177,28 @@ export default function CustomersView({
       : [...new Set([...prev, ...visibleIds])]);
   };
 
-  const handleBulkDeleteCustomers = () => {
+  const handleBulkDeleteCustomers = async () => {
     if (!selectedCustomerIds.length || !window.confirm(`Delete ${selectedCustomerIds.length} selected customer(s)? This cannot be undone.`)) return;
-    const ids = new Set(selectedCustomerIds);
-    setLocalCustomers(prev => {
-      const next = prev.filter(customer => !ids.has(customer._id));
-      persistCustomers(next);
-      return next;
-    });
-    setSelectedCustomerIds([]);
-    showToast(`${ids.size} customer account(s) deleted.`, 'info');
+    try {
+      const response = await apiFetch('/api/auth/users', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: selectedCustomerIds }),
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success) {
+        throw new Error(payload.message || `Bulk customer deletion failed (${response.status})`);
+      }
+      const ids = new Set(selectedCustomerIds);
+      persistCustomers(localCustomers.filter(customer => !ids.has(customer._id)));
+      setSelectedCustomerIds([]);
+      showToast(`${ids.size} customer account(s) deleted.`, 'info');
+    } catch (error) {
+      showToast(error.message || 'Bulk customer deletion failed.', 'error');
+    }
   };
 
-  const handleBulkUpdateCustomers = () => {
+  const handleBulkUpdateCustomers = async () => {
     if (!selectedCustomerIds.length) return;
     const field = window.prompt('Bulk update field: status or role');
     if (!field) return;
@@ -181,13 +211,33 @@ export default function CustomersView({
     if (normalizedField === 'role' && !['customer', 'retailer', 'wholesaler'].includes(normalizedValue.toLowerCase())) return;
     const updatedValue = normalizedField === 'status' ? normalizedValue[0].toUpperCase() + normalizedValue.slice(1).toLowerCase() : normalizedValue.toLowerCase();
     const ids = new Set(selectedCustomerIds);
-    setLocalCustomers(prev => {
-      const next = prev.map(customer => ids.has(customer._id) ? { ...customer, [normalizedField]: updatedValue } : customer);
+    const updates = localCustomers
+      .filter(customer => ids.has(customer._id))
+      .map(customer => ({
+        ...customer,
+        [normalizedField]: updatedValue,
+        ...(normalizedField === 'status' ? { isBlocked: updatedValue === 'Suspended' } : {}),
+      }));
+    try {
+      const response = await apiFetch('/api/auth/users/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ users: updates }),
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success || !Array.isArray(payload.users)) {
+        throw new Error(payload.message || `Bulk customer update failed (${response.status})`);
+      }
+      const next = localCustomers.map(customer => {
+        const updated = payload.users.find(user => user._id === customer._id);
+        return updated || customer;
+      });
       persistCustomers(next);
-      return next;
-    });
-    setSelectedCustomerIds([]);
-    showToast(`${ids.size} customer account(s) updated successfully.`);
+      setSelectedCustomerIds([]);
+      showToast(`${ids.size} customer account(s) updated successfully.`);
+    } catch (error) {
+      showToast(error.message || 'Bulk customer update failed.', 'error');
+    }
   };
 
   // Filter Logic based on subTab
@@ -580,29 +630,30 @@ export default function CustomersView({
           isOpen={showImportModal}
           onClose={() => setShowImportModal(false)}
           type="customers"
-          onImportSuccess={(importedRows, mode) => {
-            if (mode === 'merge') {
-              setLocalCustomers(prev => {
-                const merged = [...prev];
-                importedRows.forEach((newC) => {
-                  const idx = merged.findIndex(c => c._id === newC._id || c.email === newC.email);
-                  if (idx >= 0) {
-                    merged[idx] = { ...merged[idx], ...newC };
-                  } else {
-                    merged.push(newC);
-                  }
-                });
-                localStorage.setItem('admin_customers', JSON.stringify(merged));
-                setCustomers?.(merged);
-                return merged;
+          onImportSuccess={async (importedRows) => {
+            try {
+              const response = await apiFetch('/api/auth/users/import', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ users: importedRows }),
               });
-            } else {
-              setLocalCustomers(prev => {
-                const appended = [...prev, ...importedRows];
-                localStorage.setItem('admin_customers', JSON.stringify(appended));
-                setCustomers?.(appended);
-                return appended;
+              const payload = await response.json();
+              if (!response.ok || !payload.success || !Array.isArray(payload.users)) {
+                throw new Error(payload.message || `Customer import failed (${response.status})`);
+              }
+              const next = [...localCustomers];
+              payload.users.forEach((user) => {
+                const index = next.findIndex(customer =>
+                  customer._id === user._id ||
+                  (customer.email && user.email && customer.email.toLowerCase() === user.email.toLowerCase())
+                );
+                if (index < 0) next.push(user);
+                else next[index] = { ...next[index], ...user };
               });
+              persistCustomers(next);
+              showToast(`${payload.users.length} customer(s) imported to the database.`);
+            } catch (error) {
+              showToast(error.message || 'Customer import failed.', 'error');
             }
           }}
           sampleTemplate={sampleCustomerTemplate}

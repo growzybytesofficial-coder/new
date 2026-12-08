@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto';
-import { query } from '../config/db.js';
+import { getPool, query } from '../config/db.js';
 
 const parseItems = (items) => {
   if (Array.isArray(items)) return items;
@@ -12,18 +12,22 @@ const parseItems = (items) => {
   }
 };
 
-const mapOrder = (row) => ({
-  ...row,
-  _id: row.id,
-  items: parseItems(row.items),
-  totalAmount: Number(row.totalAmount),
-});
+const mapOrder = (row, includePrivateNote = true) => {
+  const order = {
+    ...row,
+    _id: row.id,
+    items: parseItems(row.items),
+    totalAmount: Number(row.totalAmount),
+  };
+  if (!includePrivateNote) delete order.privateNote;
+  return order;
+};
 
 export const find = async ({ customerEmail } = {}) => {
   const [rows] = customerEmail
     ? await query('SELECT * FROM orders WHERE LOWER(customerEmail) = ? ORDER BY createdAt DESC', [String(customerEmail).trim().toLowerCase()])
     : await query('SELECT * FROM orders ORDER BY createdAt DESC');
-  return rows.map(mapOrder);
+  return rows.map((row) => mapOrder(row, !customerEmail));
 };
 
 export const findById = async (id) => {
@@ -39,8 +43,8 @@ export const create = async (data) => {
   await query(
     `INSERT INTO orders
       (id, orderId, customerName, customerEmail, customerPhone, shippingAddress,
-       items, totalAmount, status, paymentMethod)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       items, totalAmount, status, paymentMethod, couponApplied, trackingNumber, privateNote)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       data.orderId,
@@ -52,9 +56,76 @@ export const create = async (data) => {
       Number(data.totalAmount),
       data.status || 'Pending',
       data.paymentMethod || 'COD',
+      data.couponApplied || null,
+      data.trackingNumber || null,
+      data.privateNote || null,
     ]
   );
   return findById(id);
+};
+
+export const updateDetails = async (id, details) => {
+  await query(
+    `UPDATE orders SET trackingNumber = ?, privateNote = ?
+     WHERE id = ? OR orderId = ?`,
+    [details.trackingNumber ?? null, details.privateNote ?? null, String(id), String(id)]
+  );
+  return findById(id);
+};
+
+export const upsertMany = async (orders) => {
+  const connection = await getPool().getConnection();
+  try {
+    await connection.beginTransaction();
+    const savedOrders = [];
+    for (const order of orders) {
+      await connection.execute(
+        `INSERT INTO orders
+          (id, orderId, customerName, customerEmail, customerPhone, shippingAddress,
+           items, totalAmount, status, paymentMethod, couponApplied, trackingNumber, privateNote)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           customerName = VALUES(customerName),
+           customerEmail = VALUES(customerEmail),
+           customerPhone = VALUES(customerPhone),
+           shippingAddress = VALUES(shippingAddress),
+           items = VALUES(items),
+           totalAmount = VALUES(totalAmount),
+           status = VALUES(status),
+           paymentMethod = VALUES(paymentMethod),
+           couponApplied = VALUES(couponApplied),
+           trackingNumber = VALUES(trackingNumber),
+           privateNote = VALUES(privateNote)`,
+        [
+          randomBytes(12).toString('hex'),
+          order.orderId,
+          order.customerName,
+          order.customerEmail,
+          order.customerPhone,
+          order.shippingAddress,
+          JSON.stringify(order.items),
+          Number(order.totalAmount),
+          order.status || 'Pending',
+          order.paymentMethod || 'COD',
+          order.couponApplied || null,
+          order.trackingNumber || null,
+          order.privateNote || null,
+        ]
+      );
+      const [rows] = await connection.execute(
+        'SELECT * FROM orders WHERE orderId = ? LIMIT 1',
+        [order.orderId]
+      );
+      savedOrders.push(mapOrder(rows[0]));
+    }
+    await connection.commit();
+    return savedOrders;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 };
 
 export const updateStatus = async (id, status) => {
@@ -73,4 +144,4 @@ export const deleteById = async (id) => {
   return result.affectedRows > 0;
 };
 
-export default { find, findById, create, updateStatus, deleteById };
+export default { find, findById, create, updateStatus, updateDetails, upsertMany, deleteById };

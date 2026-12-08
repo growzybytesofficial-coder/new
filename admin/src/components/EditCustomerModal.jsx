@@ -54,7 +54,7 @@ export default function EditCustomerModal({
 
   if (!isOpen || !customer) return null;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.name.trim()) {
       setErrorMsg('Customer name is required');
@@ -79,8 +79,8 @@ export default function EditCustomerModal({
       totalSpent: Number(formData.totalSpent) || 0
     };
 
-    onSave(updatedCustomer);
-    onClose();
+    const saved = await onSave(updatedCustomer);
+    if (saved !== false) onClose();
   };
 
   return (

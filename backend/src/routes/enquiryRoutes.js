@@ -23,6 +23,56 @@ const protectAdminRoute = async (req, res, next) => {
   });
 };
 
+router.post('/import', protectAdminRoute, async (req, res) => {
+  const input = req.body?.enquiries;
+  if (!Array.isArray(input) || input.length === 0 || input.length > 1000) {
+    return res.status(400).json({
+      success: false,
+      message: 'enquiries must be a non-empty array of at most 1000 records',
+    });
+  }
+  const allowedStatuses = ['New', 'In Progress', 'Contacted', 'Resolved', 'Closed'];
+  const enquiries = [];
+  for (let index = 0; index < input.length; index += 1) {
+    const row = input[index];
+    if (!row || typeof row !== 'object' || Array.isArray(row) ||
+      !String(row.enquiryId || '').trim() || String(row.enquiryId).length > 64 ||
+      (row.status !== undefined && !allowedStatuses.includes(row.status))) {
+      return res.status(400).json({
+        success: false,
+        message: `enquiries[${index}] requires an enquiryId and a valid status`,
+      });
+    }
+    enquiries.push({
+      enquiryId: String(row.enquiryId).trim(),
+      name: String(row.name || ''),
+      email: String(row.email || ''),
+      phone: String(row.phone || ''),
+      city: String(row.city || ''),
+      subject: String(row.subject || 'General Inquiry'),
+      inquiryType: String(row.inquiryType || 'Product Inquiry'),
+      message: String(row.message || ''),
+      needCallback: row.needCallback === true,
+      bulkPricing: row.bulkPricing === true,
+      status: row.status || 'New',
+    });
+  }
+  try {
+    const savedEnquiries = await Enquiry.upsertMany(enquiries);
+    return res.status(200).json({
+      success: true,
+      count: savedEnquiries.length,
+      enquiries: savedEnquiries,
+    });
+  } catch (error) {
+    return res.status(error.code === 'ER_DUP_ENTRY' ? 409 : 500).json({
+      success: false,
+      message: 'Failed to import enquiries',
+      error: error.message,
+    });
+  }
+});
+
 // POST /api/enquiries - Public endpoint to submit an inquiry from Contact page
 router.post('/', async (req, res) => {
   try {

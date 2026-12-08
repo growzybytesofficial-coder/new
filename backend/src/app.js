@@ -22,6 +22,9 @@ const repositoryRoot = path.resolve(__dirnameResolved, '..', '..');
 import authRoutes from './routes/authRoutes.js';
 import productRoutes from './routes/productRoutes.js';
 import orderRoutes from './routes/orderRoutes.js';
+import invoiceRoutes from './routes/invoiceRoutes.js';
+import couponRoutes from './routes/couponRoutes.js';
+import storeRoutes from './routes/storeRoutes.js';
 import enquiryRoutes from './routes/enquiryRoutes.js';
 import adminStateRoutes from './routes/adminStateRoutes.js';
 import { notFound, errorHandler } from './middleware/errorMiddleware.js';
@@ -108,6 +111,9 @@ app.use('/api', (req, res, next) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/orders', orderRoutes);
+app.use('/api/invoices', invoiceRoutes);
+app.use('/api/coupons', couponRoutes);
+app.use('/api/store', storeRoutes);
 app.use('/api/enquiries', enquiryRoutes);
 app.use('/api/admin/state', adminStateRoutes);
 

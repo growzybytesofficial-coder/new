@@ -319,3 +319,203 @@ export const getUsers = asyncHandler(async (req, res) => {
   });
 });
 
+const customerFields = [
+  'name',
+  'email',
+  'phone',
+  'role',
+  'companyName',
+  'gstin',
+  'status',
+  'cashbackBalance',
+  'usedCashback',
+  'orderCount',
+  'totalSpent',
+  'referralCount',
+  'lastActive',
+  'isBlocked',
+  'forcePasswordChange',
+  'addresses',
+];
+const blockedStatuses = new Set(['suspended', 'blocked', 'pendingapproval', 'pending approval', 'inactive', 'disabled']);
+
+const validateCustomer = (body, { creating = false } = {}) => {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return 'Customer data must be an object';
+  }
+  if (creating && !String(body.name || '').trim()) return 'Customer name is required';
+  if (creating && !String(body.email || '').trim()) return 'Customer email is required';
+  if (body.name !== undefined && !String(body.name).trim()) return 'Customer name cannot be empty';
+  if (body.name !== undefined && String(body.name).length > 255) return 'Customer name cannot exceed 255 characters';
+  if (body.email !== undefined && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(body.email).trim())) {
+    return 'A valid customer email is required';
+  }
+  if (body.email !== undefined && String(body.email).trim().length > 254) return 'Customer email cannot exceed 254 characters';
+  for (const [field, maxLength] of Object.entries({
+    phone: 64,
+    companyName: 255,
+    gstin: 32,
+  })) {
+    if (body[field] !== undefined && body[field] !== null &&
+      (typeof body[field] !== 'string' || body[field].length > maxLength)) {
+      return `${field} must be a string of at most ${maxLength} characters`;
+    }
+  }
+  if (body.role !== undefined && !['customer', 'retailer', 'wholesaler', 'manager', 'admin'].includes(String(body.role))) {
+    return 'Role must be customer, retailer, wholesaler, manager, or admin';
+  }
+  if (body.status !== undefined && (!String(body.status).trim() || String(body.status).length > 32)) {
+    return 'Status must contain 1 to 32 characters';
+  }
+  for (const field of ['cashbackBalance', 'usedCashback', 'totalSpent', 'orderCount', 'referralCount']) {
+    if (body[field] === undefined) continue;
+    const number = Number(body[field]);
+    if (!Number.isFinite(number) || number < 0 ||
+      (['orderCount', 'referralCount'].includes(field) && !Number.isInteger(number))) {
+      return `${field} must be a non-negative ${['orderCount', 'referralCount'].includes(field) ? 'integer' : 'number'}`;
+    }
+  }
+  for (const field of ['isBlocked', 'forcePasswordChange']) {
+    if (body[field] !== undefined && typeof body[field] !== 'boolean') {
+      return `${field} must be a boolean`;
+    }
+  }
+  if (body.lastActive !== undefined && body.lastActive !== null && Number.isNaN(new Date(body.lastActive).getTime())) {
+    return 'lastActive must be a valid date or null';
+  }
+  if (body.addresses !== undefined && !Array.isArray(body.addresses)) {
+    return 'addresses must be an array';
+  }
+  return null;
+};
+
+const customerFieldsFrom = (body, { importing = false } = {}) => {
+  const fields = {};
+  for (const field of customerFields) {
+    if (Object.prototype.hasOwnProperty.call(body, field)) fields[field] = body[field];
+  }
+  if (fields.email !== undefined) fields.email = String(fields.email).trim().toLowerCase();
+  if (fields.name !== undefined) fields.name = String(fields.name).trim();
+  if (fields.status !== undefined) {
+    const status = String(fields.status).trim().toLowerCase();
+    if (blockedStatuses.has(status)) fields.isBlocked = true;
+    else if (['active', 'approved', 'enabled'].includes(status)) fields.isBlocked = false;
+  }
+  if (importing) delete fields.password;
+  return fields;
+};
+
+const respondDatabaseConflict = (res, error) => {
+  if (error.code === 'ER_DUP_ENTRY') {
+    return res.status(409).json({ success: false, message: 'A customer with this email already exists' });
+  }
+  return res.status(500).json({ success: false, message: 'Failed to save customer', error: error.message });
+};
+
+export const createCustomer = asyncHandler(async (req, res) => {
+  const validationError = validateCustomer(req.body, { creating: true });
+  if (validationError) return res.status(400).json({ success: false, message: validationError });
+
+  const fields = customerFieldsFrom(req.body);
+  const suppliedPassword = typeof req.body.password === 'string' ? req.body.password : '';
+  const passwordLooksHashed = /^\$2[aby]\$/.test(suppliedPassword);
+  if (suppliedPassword && !passwordLooksHashed && (suppliedPassword.length < 8 || suppliedPassword.length > 72)) {
+    return res.status(400).json({ success: false, message: 'Password must be between 8 and 72 characters' });
+  }
+  const password = suppliedPassword && !passwordLooksHashed
+    ? suppliedPassword
+    : crypto.randomBytes(32).toString('hex');
+  if (!suppliedPassword || passwordLooksHashed) fields.forcePasswordChange = true;
+
+  try {
+    const user = await User.create({ ...fields, password });
+    return res.status(201).json({ success: true, user });
+  } catch (error) {
+    return respondDatabaseConflict(res, error);
+  }
+});
+
+export const updateCustomer = asyncHandler(async (req, res) => {
+  const validationError = validateCustomer(req.body);
+  if (validationError) return res.status(400).json({ success: false, message: validationError });
+  const fields = customerFieldsFrom(req.body);
+  if (!Object.keys(fields).length) {
+    return res.status(400).json({ success: false, message: 'At least one supported customer field is required' });
+  }
+  try {
+    const user = await User.updateById(req.params.id, fields);
+    if (!user) return res.status(404).json({ success: false, message: 'Customer not found' });
+    return res.status(200).json({ success: true, user });
+  } catch (error) {
+    return respondDatabaseConflict(res, error);
+  }
+});
+
+export const deleteCustomer = asyncHandler(async (req, res) => {
+  try {
+    if (String(req.params.id) === String(req.user._id)) {
+      return res.status(400).json({ success: false, message: 'You cannot delete your own admin account' });
+    }
+    const user = await User.findById(req.params.id);
+    if (!user) return res.status(404).json({ success: false, message: 'Customer not found' });
+    await User.deleteMany([String(req.params.id)]);
+    return res.status(200).json({ success: true, user });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Failed to delete customer', error: error.message });
+  }
+});
+
+export const deleteCustomers = asyncHandler(async (req, res) => {
+  const { ids } = req.body || {};
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > 500 ||
+    ids.some((id) => typeof id !== 'string' || !id.trim() || id.length > 64)) {
+    return res.status(400).json({
+      success: false,
+      message: 'ids must be a non-empty array of at most 500 valid customer IDs',
+    });
+  }
+  const normalizedIds = [...new Set(ids.map((id) => id.trim()))];
+  if (normalizedIds.includes(String(req.user._id))) {
+    return res.status(400).json({ success: false, message: 'You cannot delete your own admin account' });
+  }
+  try {
+    const deletedCount = await User.deleteMany(normalizedIds);
+    return res.status(200).json({ success: true, deletedCount, ids: normalizedIds });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Failed to delete customers', error: error.message });
+  }
+});
+
+export const importCustomers = asyncHandler(async (req, res) => {
+  const input = req.body?.users;
+  if (!Array.isArray(input) || input.length === 0 || input.length > 500) {
+    return res.status(400).json({ success: false, message: 'users must be a non-empty array of at most 500 records' });
+  }
+  for (let index = 0; index < input.length; index += 1) {
+    const validationError = validateCustomer(input[index], { creating: true });
+    if (validationError) {
+      return res.status(400).json({ success: false, message: `users[${index}]: ${validationError}` });
+    }
+  }
+
+  try {
+    const users = [];
+    for (const entry of input) {
+      const fields = customerFieldsFrom(entry, { importing: true });
+      const existing = await User.findByEmail(fields.email);
+      if (existing) {
+        users.push(await User.updateById(existing._id, fields));
+      } else {
+        fields.forcePasswordChange = true;
+        users.push(await User.create({
+          ...fields,
+          password: crypto.randomBytes(32).toString('hex'),
+        }));
+      }
+    }
+    return res.status(200).json({ success: true, users });
+  } catch (error) {
+    return respondDatabaseConflict(res, error);
+  }
+});
+

@@ -37,72 +37,105 @@ export default function DashboardView({
   const shippedOrders = orders.filter(o => o.status === 'Shipped');
   const cancelledOrders = orders.filter(o => o.status === 'Cancelled');
   const deliveredOrders = orders.filter(o => o.status === 'Delivered');
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const startOfTomorrow = new Date(startOfToday);
+  startOfTomorrow.setDate(startOfTomorrow.getDate() + 1);
+  const todayOrderCount = orders.filter((order) => {
+    const createdAt = new Date(order.createdAt);
+    return !Number.isNaN(createdAt.getTime()) && createdAt >= startOfToday && createdAt < startOfTomorrow;
+  }).length;
+  const todayDeliveredRevenue = orders
+    .filter((order) => {
+      const createdAt = new Date(order.createdAt);
+      return order.status === 'Delivered' && !Number.isNaN(createdAt.getTime()) &&
+        createdAt >= startOfToday && createdAt < startOfTomorrow;
+    })
+    .reduce((sum, order) => sum + (Number(order.totalAmount) || 0), 0);
 
   const dispatchOrdersCount = processingOrders.length + shippedOrders.length;
-  const returnedOrdersCount = 0; // Simulated returns
-  const pendingPreorderCount = 0; // Simulated preorders
+  const returnedOrdersCount = orders.filter(o => o.status === 'Returned').length;
+  const pendingPreorderCount = orders.filter(o => o.status === 'Pre Order' || o.status === 'Preorder').length;
 
   // Wholesalers and Retailers count
-  const wholesalersCount = customers.filter(c => c.role === 'wholesaler' || c.role === 'manager').length || 1;
-  const retailersCount = customers.filter(c => c.role === 'retailer' || !c.role || c.role === 'customer').length || Math.max(1, customers.length - 1);
-  const referralsCount = 4; // Simulated active referrers
+  const wholesalersCount = customers.filter(c => c.role === 'wholesaler' || c.role === 'manager').length;
+  const retailersCount = customers.filter(c => c.role === 'retailer' || !c.role || c.role === 'customer').length;
+  const referralsCount = customers.reduce((sum, customer) => sum + (Number(customer.referralCount) || 0), 0);
 
   // Revenue collection
   const totalRevenue = orders
-    .filter(o => o.status !== 'Cancelled')
-    .reduce((sum, o) => sum + o.totalAmount, 0);
+    .filter(o => o.status === 'Delivered')
+    .reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
 
-  const pendingCashback = 1250;
-  const usedCashback = 450;
+  const pendingCashback = customers.reduce((sum, customer) => sum + (Number(customer.cashbackBalance) || 0), 0);
+  const usedCashback = customers.reduce((sum, customer) => sum + (Number(customer.usedCashback) || 0), 0);
 
   // Products
   const totalProductsCount = products.length;
-  const activeProductsCount = products.filter(p => !p.badge || p.badge !== 'Discontinued').length;
+  const activeProductsCount = products.filter(p => p.isActive !== false).length;
   const inactiveProductsCount = totalProductsCount - activeProductsCount;
-  const outOfStockCount = products.filter((_, idx) => idx % 15 === 3).length; // Simulated out-of-stock
+  const outOfStockCount = products.filter(product => (Number(product.stock) || 0) <= 0).length;
 
-  const activeBrands = brands.filter(b => b.status === 'Active').length || 5;
+  const activeBrands = brands.filter(b => b.status === 'Active').length;
   const inactiveBrands = brands.length - activeBrands;
   const pendingReviews = testimonials.filter(t => t.status === 'Pending').length;
 
-  // Chart data
-  const chartData = timeRange === '7d' 
-    ? [
-        { label: 'Mon', value: 12400, orders: 4 },
-        { label: 'Tue', value: 18500, orders: 7 },
-        { label: 'Wed', value: 9200, orders: 3 },
-        { label: 'Thu', value: 24600, orders: 9 },
-        { label: 'Fri', value: 15300, orders: 5 },
-        { label: 'Sat', value: 31000, orders: 12 },
-        { label: 'Sun', value: 22000, orders: 8 }
-      ]
-    : [
-        { label: 'Week 1', value: 110000, orders: 35 },
-        { label: 'Week 2', value: 145000, orders: 48 },
-        { label: 'Week 3', value: 95000, orders: 29 },
-        { label: 'Week 4', value: 182000, orders: 55 }
-      ];
+  // Chart totals are derived from delivered orders placed in the selected period.
+  const periodDays = timeRange === '7d' ? 7 : 30;
+  const periodStart = new Date();
+  periodStart.setHours(0, 0, 0, 0);
+  periodStart.setDate(periodStart.getDate() - periodDays + 1);
+  const groupCount = timeRange === '7d' ? 7 : 5;
+  const chartData = Array.from({ length: groupCount }, (_, index) => {
+    const bucket = { label: '', value: 0, orders: 0 };
+    if (timeRange === '7d') {
+      const date = new Date(periodStart);
+      date.setDate(periodStart.getDate() + index);
+      bucket.label = date.toLocaleDateString('en-IN', { weekday: 'short' });
+      bucket.start = date;
+      bucket.end = new Date(date);
+      bucket.end.setDate(bucket.end.getDate() + 1);
+    } else {
+      const startOffset = index * 7;
+      const endOffset = Math.min(startOffset + 7, periodDays);
+      bucket.label = `Week ${index + 1}`;
+      bucket.start = new Date(periodStart);
+      bucket.start.setDate(periodStart.getDate() + startOffset);
+      bucket.end = new Date(periodStart);
+      bucket.end.setDate(periodStart.getDate() + endOffset);
+    }
 
-  const maxChartValue = Math.max(...chartData.map(d => d.value)) * 1.15;
+    orders.forEach((order) => {
+      if (order.status !== 'Delivered') return;
+      const createdAt = new Date(order.createdAt);
+      if (Number.isNaN(createdAt.getTime()) || createdAt < bucket.start || createdAt >= bucket.end) return;
+      bucket.value += Number(order.totalAmount) || 0;
+      bucket.orders += 1;
+    });
+
+    return bucket;
+  });
+
+  const maxChartValue = Math.max(1, ...chartData.map(d => d.value)) * 1.15;
 
   const cards = [
-    { title: 'Pending Orders', count: pendingOrders.length, desc: 'Awaiting dispatch approval', icon: Clock, color: 'text-amber-600 bg-amber-50 border-amber-200', badge: 'Today 0', tab: 'orders' },
-    { title: 'Dispatch Order', count: dispatchOrdersCount, desc: 'In processing / shipped', icon: TrendingUp, color: 'text-sky-600 bg-sky-50 border-sky-200', badge: 'Active 2', tab: 'orders' },
-    { title: 'Pending Preorder', count: pendingPreorderCount, desc: 'Awaiting stock releases', icon: Database, color: 'text-indigo-600 bg-indigo-50 border-indigo-200', badge: 'Today 0', tab: 'orders' },
-    { title: 'Cancel Orders', count: cancelledOrders.length, desc: 'Cancelled requests', icon: Trash2, color: 'text-red-600 bg-red-50 border-red-200', badge: 'Today 0', tab: 'orders' },
-    { title: 'Return Orders', count: returnedOrdersCount, desc: 'Return tickets', icon: RefreshCw, color: 'text-orange-600 bg-orange-50 border-orange-200', badge: 'Active 0', tab: 'orders' },
-    { title: 'Wholesaler', count: wholesalersCount, desc: 'Special pricing partners', icon: Users, color: 'text-emerald-600 bg-emerald-50 border-emerald-200', badge: 'Active 2', tab: 'customers' },
-    { title: 'Retailer', count: retailersCount, desc: 'B2C shoppers registered', icon: Users, color: 'text-teal-600 bg-teal-50 border-teal-200', badge: 'Active 12', tab: 'customers' },
-    { title: 'Referral', count: referralsCount, desc: 'Promoters tracking codes', icon: Award, color: 'text-purple-600 bg-purple-50 border-purple-200', badge: 'Today 0', tab: 'cashbacks' },
-    { title: 'Collection', count: `₹${totalRevenue.toLocaleString('en-IN')}`, desc: 'Delivered billing collection', icon: ShoppingBag, color: 'text-red-700 bg-red-50 border-red-200', badge: 'Today 0', tab: 'orders' },
-    { title: 'Total Cashback', count: `₹${pendingCashback}`, desc: 'Pending cashback credit', icon: Gift, color: 'text-pink-600 bg-pink-50 border-pink-200', badge: 'Pending pool', tab: 'cashbacks' },
-    { title: 'Used Cashback', count: `₹${usedCashback}`, desc: 'Redeemed promo credits', icon: Gift, color: 'text-rose-600 bg-rose-50 border-rose-200', badge: 'Today 0', tab: 'cashbacks' },
-    { title: 'Supplier', count: suppliers.length || 2, desc: 'Partner manufacturing units', icon: Users, color: 'text-cyan-600 bg-cyan-50 border-cyan-200', badge: 'Active 2', tab: 'suppliers' },
+    { title: 'Pending Orders', count: pendingOrders.length, desc: 'Awaiting dispatch approval', icon: Clock, color: 'text-amber-600 bg-amber-50 border-amber-200', badge: `Today ${todayOrderCount}`, tab: 'orders' },
+    { title: 'Dispatch Order', count: dispatchOrdersCount, desc: 'In processing / shipped', icon: TrendingUp, color: 'text-sky-600 bg-sky-50 border-sky-200', badge: `Active ${dispatchOrdersCount}`, tab: 'orders' },
+    { title: 'Pending Preorder', count: pendingPreorderCount, desc: 'Awaiting stock releases', icon: Database, color: 'text-indigo-600 bg-indigo-50 border-indigo-200', badge: `Today ${pendingPreorderCount}`, tab: 'orders' },
+    { title: 'Cancel Orders', count: cancelledOrders.length, desc: 'Cancelled requests', icon: Trash2, color: 'text-red-600 bg-red-50 border-red-200', badge: `Today ${cancelledOrders.filter(order => new Date(order.createdAt) >= startOfToday).length}`, tab: 'orders' },
+    { title: 'Return Orders', count: returnedOrdersCount, desc: 'Return tickets', icon: RefreshCw, color: 'text-orange-600 bg-orange-50 border-orange-200', badge: `Active ${returnedOrdersCount}`, tab: 'orders' },
+    { title: 'Wholesaler', count: wholesalersCount, desc: 'Special pricing partners', icon: Users, color: 'text-emerald-600 bg-emerald-50 border-emerald-200', badge: `Active ${customers.filter(c => (c.role === 'wholesaler' || c.role === 'manager') && c.status === 'Active').length}`, tab: 'customers' },
+    { title: 'Retailer', count: retailersCount, desc: 'B2C shoppers registered', icon: Users, color: 'text-teal-600 bg-teal-50 border-teal-200', badge: `Active ${customers.filter(c => (c.role === 'retailer' || !c.role || c.role === 'customer') && c.status !== 'Suspended').length}`, tab: 'customers' },
+    { title: 'Referral', count: referralsCount, desc: 'Promoters tracking codes', icon: Award, color: 'text-purple-600 bg-purple-50 border-purple-200', badge: 'Total referrals', tab: 'cashbacks' },
+    { title: 'Collection', count: `₹${totalRevenue.toLocaleString('en-IN')}`, desc: 'Delivered billing collection', icon: ShoppingBag, color: 'text-red-700 bg-red-50 border-red-200', badge: `Today ₹${todayDeliveredRevenue.toLocaleString('en-IN')}`, tab: 'orders' },
+    { title: 'Total Cashback', count: `₹${pendingCashback.toLocaleString('en-IN')}`, desc: 'Pending cashback credit', icon: Gift, color: 'text-pink-600 bg-pink-50 border-pink-200', badge: 'Pending pool', tab: 'cashbacks' },
+    { title: 'Used Cashback', count: `₹${usedCashback.toLocaleString('en-IN')}`, desc: 'Redeemed promo credits', icon: Gift, color: 'text-rose-600 bg-rose-50 border-rose-200', badge: 'Redeemed total', tab: 'cashbacks' },
+    { title: 'Supplier', count: suppliers.length, desc: 'Partner manufacturing units', icon: Users, color: 'text-cyan-600 bg-cyan-50 border-cyan-200', badge: `Active ${suppliers.filter(supplier => supplier.status === 'Active').length}`, tab: 'suppliers' },
     { title: 'Total Product', count: totalProductsCount, desc: 'Total items in master file', icon: Database, color: 'text-slate-700 bg-slate-50 border-slate-200', badge: 'Active catalog', tab: 'products' },
     { title: 'Active Product', count: activeProductsCount, desc: 'Visible on customer shop', icon: CheckCircle, color: 'text-green-600 bg-green-50 border-green-200', badge: 'Live', tab: 'products' },
     { title: 'Inactive Product', count: inactiveProductsCount, desc: 'Drafted / hidden products', icon: ShieldAlert, color: 'text-gray-500 bg-gray-50 border-gray-200', badge: 'Drafts', tab: 'products' },
     { title: 'Out of Stock SKUs', count: outOfStockCount, desc: 'Reorder alerts triggered', icon: AlertTriangle, color: 'text-amber-700 bg-amber-50 border-amber-200', badge: 'Low Stock', tab: 'products' },
-    { title: 'Total Brands', count: brands.length || 5, desc: 'Manufacturer brands listed', icon: Tag, color: 'text-blue-600 bg-blue-50 border-blue-200', badge: 'Partners', tab: 'brands' },
+    { title: 'Total Brands', count: brands.length, desc: 'Manufacturer brands listed', icon: Tag, color: 'text-blue-600 bg-blue-50 border-blue-200', badge: 'Partners', tab: 'brands' },
     { title: 'Active Brands', count: activeBrands, desc: 'Active brands filters', icon: CheckCircle, color: 'text-emerald-600 bg-emerald-50 border-emerald-200', badge: 'Active', tab: 'brands' },
     { title: 'Inactive Brand', count: inactiveBrands, desc: 'Suspended brands filters', icon: X => <span>X</span>, color: 'text-slate-400 bg-slate-50 border-slate-200', badge: 'Inactive', tab: 'brands' },
     { title: 'Pending Reviews', count: pendingReviews, desc: 'Unapproved feedback logs', icon: MessageSquare, color: 'text-purple-600 bg-purple-50 border-purple-200', badge: 'Awaiting action', tab: 'testimonials' }
@@ -172,7 +205,7 @@ export default function DashboardView({
               <p className="text-xs text-slate-500">Interactive checkout collections performance visualizer</p>
             </div>
             <div className="text-right">
-              <span className="text-xs text-slate-400 font-bold">Estimated Collections</span>
+              <span className="text-xs text-slate-400 font-bold">Delivered revenue</span>
               <div className="text-lg font-black text-red-700">₹{(chartData.reduce((sum, d) => sum + d.value, 0)).toLocaleString('en-IN')}</div>
             </div>
           </div>

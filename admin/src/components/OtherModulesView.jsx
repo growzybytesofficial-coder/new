@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { apiFetch } from '../utils/api.js';
 import {
   Users,
@@ -27,6 +27,7 @@ import {
 export default function OtherModulesView({
   activeTab,
   staffList, setStaffList,
+  customers = [], setCustomers,
   categoriesList, setCategoriesList,
   brandsList, setBrandsList,
   couponsList, setCouponsList,
@@ -71,6 +72,10 @@ export default function OtherModulesView({
   const [newSupplierName, setNewSupplierName] = useState('');
   const [newSupplierPhone, setNewSupplierPhone] = useState('');
   const [newSupplierBal, setNewSupplierBal] = useState(0);
+
+  useEffect(() => {
+    setCashbackPercent(Number(storeSettings?.globalCashbackPercent ?? 2));
+  }, [storeSettings?.globalCashbackPercent]);
 
   // Helper log action
   const logAction = (user, type, module, details) => {
@@ -173,13 +178,28 @@ export default function OtherModulesView({
     setNewCouponCode('');
   };
 
-  const handleTestCoupon = () => {
+  const handleTestCoupon = async () => {
     const codeUpper = testCouponInput.trim().toUpperCase();
-    const found = couponsList.find(c => c.code === codeUpper && c.status === 'Active');
-    if (found) {
-      setTestResult(`✅ VALID! Yields a ${found.discountAmount}${found.discountType === 'percentage' ? '%' : ' ₹'} flat deduction on orders above ₹1,000.`);
-    } else {
-      setTestResult('❌ INVALID! Code expired, deactivated, or mismatch.');
+    const coupon = couponsList.find(item => item.code === codeUpper);
+    if (!codeUpper || !coupon) {
+      setTestResult('Invalid or unavailable coupon code.');
+      return;
+    }
+    try {
+      const response = await apiFetch('/api/coupons/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: codeUpper, cartTotal: Number(coupon.minPurchase) || 0 }),
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success) {
+        throw new Error(payload.message || `Coupon validation failed (${response.status})`);
+      }
+      setTestResult(payload.valid
+        ? `VALID! ${payload.coupon.discountAmount}${payload.coupon.discountType === 'percentage' ? '%' : ' ₹'} discount.`
+        : `INVALID! ${payload.message || 'Coupon is unavailable.'}`);
+    } catch (error) {
+      setTestResult(`Validation failed: ${error.message || 'Unable to reach the coupon service.'}`);
     }
   };
 
@@ -191,15 +211,44 @@ export default function OtherModulesView({
     logAction('Admin', 'Edit', 'Marketing', `Adjusted store loyalty cashback base reward rate to ${val}%`);
   };
 
-  const handleAdjustCashback = (e) => {
+  const handleAdjustCashback = async (e) => {
     e.preventDefault();
     if (!adjustCashbackUserId) {
       showToast('Please specify target account.', 'error');
       return;
     }
-    logAction('Admin', 'Credit', 'Marketing', `Manually adjusted cashback balance for customer ID ${adjustCashbackUserId} by ₹${adjustCashbackAmount}`);
-    showToast(`Cashback ledger updated: ₹${adjustCashbackAmount} credit associated with account #${adjustCashbackUserId}`);
-    setAdjustCashbackUserId('');
+    const target = customers.find(customer =>
+      customer._id === adjustCashbackUserId ||
+      customer.email?.toLowerCase() === adjustCashbackUserId.trim().toLowerCase()
+    );
+    if (!target) {
+      showToast('Customer not found in the database.', 'error');
+      return;
+    }
+
+    const cashbackBalance = Math.max(0, (Number(target.cashbackBalance) || 0) + Number(adjustCashbackAmount || 0));
+    try {
+      const response = await apiFetch(`/api/auth/users/${encodeURIComponent(target._id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cashbackBalance }),
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success || !payload.user) {
+        throw new Error(payload.message || `Cashback update failed (${response.status})`);
+      }
+
+      const updatedCustomers = customers.map(customer =>
+        customer._id === payload.user._id ? payload.user : customer
+      );
+      setCustomers?.(updatedCustomers);
+      localStorage.setItem('admin_customers', JSON.stringify(updatedCustomers));
+      logAction('Admin', 'Credit', 'Marketing', `Manually adjusted cashback balance for customer ${target._id} by ₹${adjustCashbackAmount}`);
+      showToast(`Cashback balance updated to ₹${payload.user.cashbackBalance} for ${payload.user.name}.`);
+      setAdjustCashbackUserId('');
+    } catch (error) {
+      showToast(error.message || 'Cashback update failed.', 'error');
+    }
   };
 
   // FAQ CRUD
@@ -825,7 +874,7 @@ export default function OtherModulesView({
               {/* Ledger list */}
               <div className="rounded-xl border overflow-hidden">
                 <div className="p-4 bg-slate-50 border-b">
-                  <h4 className="font-bold text-slate-800 text-xs uppercase">Simulated customer cashback balances</h4>
+                  <h4 className="font-bold text-slate-800 text-xs uppercase">Customer cashback balances</h4>
                 </div>
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
@@ -836,20 +885,21 @@ export default function OtherModulesView({
                     </tr>
                   </thead>
                   <tbody className="divide-y font-semibold text-slate-700">
-                    {[
-                      { id: 'CUST-1029', name: 'Shivam Gupta (Delhi Electronics)', phone: '+91 80060 33345', bal: 345 },
-                      { id: 'CUST-2934', name: 'Alok Khandelwal', phone: '+91 98765 43210', bal: 120 },
-                      { id: 'CUST-4912', name: 'Sumit Agrawal', phone: '+91 99112 23344', bal: 0 }
-                    ].map(u => (
-                      <tr key={u.id}>
+                    {customers.map(customer => (
+                      <tr key={customer._id}>
                         <td className="p-3">
-                          <div className="font-bold text-slate-900">{u.name}</div>
-                          <div className="text-[10px] text-slate-400 font-mono mt-0.5">ID: {u.id}</div>
+                          <div className="font-bold text-slate-900">{customer.name}</div>
+                          <div className="text-[10px] text-slate-400 font-mono mt-0.5">{customer.email}</div>
                         </td>
-                        <td className="p-3 text-slate-500 font-mono">{u.phone}</td>
-                        <td className="p-3 text-right font-black text-emerald-600 text-xs">₹{u.bal} Available</td>
+                        <td className="p-3 text-slate-500 font-mono">{customer.phone || '—'}</td>
+                        <td className="p-3 text-right font-black text-emerald-600 text-xs">₹{Number(customer.cashbackBalance || 0).toLocaleString('en-IN')} Available</td>
                       </tr>
                     ))}
+                    {!customers.length && (
+                      <tr>
+                        <td colSpan="3" className="p-4 text-center text-slate-400">No customer records are available.</td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -865,7 +915,7 @@ export default function OtherModulesView({
                 <input
                   type="text"
                   required
-                  placeholder="e.g. CUST-1029"
+                  placeholder="Customer ID or email"
                   className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-white focus:outline-none"
                   value={adjustCashbackUserId}
                   onChange={(e) => setAdjustCashbackUserId(e.target.value)}

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import ReactDOM from 'react-dom/client';
 import { apiFetch } from './utils/api.js';
 import {
@@ -69,45 +69,17 @@ const readStoredJson = (key, fallback) => {
 };
 
 const fetchDatabaseProducts = async () => {
-  const fetchPage = async (page) => {
-    const response = await apiFetch(`/api/products?limit=200&page=${page}`);
-    const payload = await response.json();
-    if (!response.ok || !payload.success || !Array.isArray(payload.products)) {
-      throw new Error(payload.message || `Database products request failed (${response.status})`);
-    }
-    return payload;
-  };
-
-  const firstPage = await fetchPage(1);
-  const pageCount = Math.max(1, Number(firstPage.pages) || 1);
-  const remainingPages = await Promise.all(
-    Array.from({ length: pageCount - 1 }, (_, index) => fetchPage(index + 2))
-  );
-  return [firstPage, ...remainingPages].flatMap((page) => page.products);
-};
-
-const mergeDatabaseProducts = (databaseProducts, adminProducts) => {
-  const merged = databaseProducts.map((product) => ({ ...product }));
-  const getIdentity = (product) => [
-    product.id !== undefined && product.id !== null ? `id:${String(product.id).trim().toLowerCase()}` : null,
-    product.sku ? `sku:${String(product.sku).trim().toLowerCase()}` : null,
-    product.slug ? `slug:${String(product.slug).trim().toLowerCase()}` : null,
-  ].filter(Boolean);
-
-  (Array.isArray(adminProducts) ? adminProducts : []).forEach((adminProduct) => {
-    const identity = getIdentity(adminProduct);
-    if (!identity.length) return;
-
-    const index = merged.findIndex((databaseProduct) =>
-      getIdentity(databaseProduct).some((key) => identity.includes(key))
-    );
-    if (index !== -1) merged[index] = { ...merged[index], ...adminProduct };
-  });
-
-  return merged;
+  const response = await apiFetch('/api/products/admin');
+  const payload = await response.json();
+  if (!response.ok || !payload.success || !Array.isArray(payload.products)) {
+    throw new Error(payload.message || `Database products request failed (${response.status})`);
+  }
+  return payload.products;
 };
 
 function AdminApp() {
+  const productSyncQueue = useRef(Promise.resolve());
+
   // Authentication states
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [adminUser, setAdminUser] = useState(null);
@@ -230,9 +202,7 @@ function AdminApp() {
       const serverState = payload.state;
       const serverProducts = Array.isArray(serverState.products) ? serverState.products : [];
       const databaseProducts = await fetchDatabaseProducts();
-      const persistedProducts = databaseProducts.length
-        ? mergeDatabaseProducts(databaseProducts, serverProducts)
-        : serverProducts;
+      const persistedProducts = databaseProducts.length ? databaseProducts : serverProducts;
       const localState = {
         products: readStoredJson('admin_products', []),
         customers: readStoredJson('admin_customers', []),
@@ -253,9 +223,7 @@ function AdminApp() {
       const stateWithProducts = { ...serverState, products: persistedProducts };
       const persistedState = serverState.updatedAt ? stateWithProducts : {
         ...stateWithProducts,
-        products: databaseProducts.length
-          ? persistedProducts
-          : mergeStateArrays(persistedProducts, localState.products),
+        products: databaseProducts.length ? persistedProducts : mergeStateArrays(persistedProducts, localState.products),
         customers: mergeStateArrays(serverState.customers, localState.customers),
         staff: mergeStateArrays(serverState.staff, localState.staff),
         categories: mergeStateArrays(serverState.categories, localState.categories),
@@ -349,20 +317,33 @@ function AdminApp() {
     localStorage.setItem('itsaathi_catalog_source', 'admin');
     window.dispatchEvent(new CustomEvent('itsaathi-catalog-sync', { detail: productsList }));
 
-    apiFetch('/api/products/sync', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ products: productsList }),
-    }).then(async (response) => {
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok || !payload.success) {
-        throw new Error(payload.message || `Product sync failed (${response.status})`);
-      }
-    }).catch((error) => {
-      console.error('Product catalog sync failed:', error.message);
-      setToastMessage('Product changes could not be saved to the database. Check the connection and try again.');
-      setToastType('error');
-    });
+    let isCurrent = true;
+    const syncTimer = window.setTimeout(() => {
+      const syncRequest = productSyncQueue.current.catch(() => {}).then(async () => {
+        if (!isCurrent) return;
+        const response = await apiFetch('/api/products/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ products: productsList }),
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || !payload.success) {
+          throw new Error(payload.message || `Product sync failed (${response.status})`);
+        }
+      });
+      productSyncQueue.current = syncRequest.catch((error) => {
+        if (isCurrent) {
+          console.error('Product catalog sync failed:', error.message);
+          setToastMessage('Product changes could not be saved to the database. Check the connection and try again.');
+          setToastType('error');
+        }
+      });
+    }, 250);
+
+    return () => {
+      isCurrent = false;
+      window.clearTimeout(syncTimer);
+    };
   }, [hasHydratedAdminState, productsList]);
   useEffect(() => {
     localStorage.setItem('admin_staff', JSON.stringify(staffList));
@@ -500,26 +481,11 @@ function AdminApp() {
     try {
       const response = await apiFetch('/api/auth/users', { headers: getHeaders() });
       const data = await response.json();
-      if (data.success) {
-        const storedCustomers = readStoredJson('admin_customers', []);
-        const mergedCustomers = [...(data.users || [])];
-
-        storedCustomers.forEach((storedCustomer) => {
-          const index = mergedCustomers.findIndex((customer) =>
-            (storedCustomer._id && customer._id === storedCustomer._id) ||
-            (storedCustomer.email && customer.email === storedCustomer.email)
-          );
-
-          if (index === -1) {
-            mergedCustomers.push(storedCustomer);
-          } else {
-            mergedCustomers[index] = { ...mergedCustomers[index], ...storedCustomer };
-          }
-        });
-
-        setCustomers(mergedCustomers);
-        localStorage.setItem('admin_customers', JSON.stringify(mergedCustomers));
+      if (!response.ok || !data.success || !Array.isArray(data.users)) {
+        throw new Error(data.message || `Customers request failed (${response.status})`);
       }
+      setCustomers(data.users);
+      localStorage.setItem('admin_customers', JSON.stringify(data.users));
     } catch (err) {
       console.error('Error fetching customers:', err);
     } finally {
@@ -1322,6 +1288,28 @@ function AdminApp() {
               setCategoriesList={setCategoriesList}
               brands={brandsList}
               setBrandsList={setBrandsList}
+              staff={staffList}
+              setStaffList={setStaffList}
+              banners={bannersList}
+              setBannersList={setBannersList}
+              blogs={blogsList}
+              setBlogsList={setBlogsList}
+              faqs={faqsList}
+              setFaqsList={setFaqsList}
+              testimonials={testimonialsList}
+              setTestimonialsList={setTestimonialsList}
+              suppliers={suppliersList}
+              setSuppliersList={setSuppliersList}
+              logisticsZones={logisticsZones}
+              setLogisticsZones={setLogisticsZones}
+              apps={appsList}
+              setAppsList={setAppsList}
+              systemLogs={systemLogs}
+              setSystemLogs={setSystemLogs}
+              enquiries={enquiries}
+              setEnquiriesList={setEnquiries}
+              productImages={imageMap}
+              fetchProductImages={fetchProductImages}
               storeSettings={storeSettings}
               setStoreSettings={setStoreSettings}
               showToast={showToast}
@@ -1333,6 +1321,7 @@ function AdminApp() {
             <OtherModulesView
               activeTab={activeTab}
               staffList={staffList} setStaffList={setStaffList}
+              customers={customers} setCustomers={setCustomers}
               categoriesList={categoriesList} setCategoriesList={setCategoriesList}
               brandsList={brandsList} setBrandsList={setBrandsList}
               couponsList={couponsList} setCouponsList={setCouponsList}

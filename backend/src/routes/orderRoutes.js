@@ -50,12 +50,23 @@ router.get('/my-orders', protect, async (req, res) => {
 // POST /api/orders - Create a new order
 router.post('/', async (req, res) => {
   try {
-    const { customerName, customerEmail, customerPhone, shippingAddress, items, totalAmount, paymentMethod } = req.body;
+    const {
+      customerName,
+      customerEmail,
+      customerPhone,
+      shippingAddress,
+      items,
+      totalAmount,
+      paymentMethod,
+      couponApplied,
+    } = req.body;
 
-    if (!customerName || !customerEmail || !customerPhone || !shippingAddress || !items || !items.length || !totalAmount) {
+    if (!customerName || !customerEmail || !customerPhone || !shippingAddress || !items || !items.length ||
+      !totalAmount || (couponApplied !== undefined && couponApplied !== null &&
+        (typeof couponApplied !== 'string' || couponApplied.length > 128))) {
       return res.status(400).json({
         success: false,
-        message: 'Please provide all required checkout fields.',
+        message: 'Please provide valid checkout fields.',
       });
     }
 
@@ -71,6 +82,7 @@ router.post('/', async (req, res) => {
       items,
       totalAmount,
       paymentMethod: paymentMethod || 'COD',
+      couponApplied: couponApplied ? couponApplied.trim().toUpperCase() : null,
       status: 'Pending',
     });
 
@@ -108,11 +120,97 @@ router.get('/', protectAdminRoute, async (req, res) => {
   }
 });
 
+router.post('/import', protectAdminRoute, async (req, res) => {
+  const input = req.body?.orders;
+  if (!Array.isArray(input) || input.length === 0 || input.length > 1000) {
+    return res.status(400).json({
+      success: false,
+      message: 'orders must be a non-empty array of at most 1000 records',
+    });
+  }
+
+  const allowedStatuses = ['Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled', 'Returned'];
+  const orders = [];
+  for (let index = 0; index < input.length; index += 1) {
+    const row = input[index];
+    const orderId = row?.orderId ?? row?.order_id;
+    const totalAmount = Number(row?.totalAmount ?? row?.total_amount);
+    if (!row || typeof row !== 'object' || Array.isArray(row) ||
+      !String(orderId || '').trim() || String(orderId).length > 64 ||
+      !Array.isArray(row.items) || !Number.isFinite(totalAmount) || totalAmount < 0 ||
+      (row.status !== undefined && !allowedStatuses.includes(row.status)) ||
+      (row.couponApplied !== undefined && row.couponApplied !== null &&
+        (typeof row.couponApplied !== 'string' || row.couponApplied.length > 128)) ||
+      (row.trackingNumber !== undefined && typeof row.trackingNumber !== 'string') ||
+      (row.privateNote !== undefined && typeof row.privateNote !== 'string')) {
+      return res.status(400).json({
+        success: false,
+        message: `orders[${index}] has invalid required fields`,
+      });
+    }
+
+    orders.push({
+      orderId: String(orderId).trim(),
+      customerName: String(row.customerName ?? row.customer_name ?? ''),
+      customerEmail: String(row.customerEmail ?? row.customer_email ?? '').trim().toLowerCase(),
+      customerPhone: String(row.customerPhone ?? row.customer_phone ?? ''),
+      shippingAddress: String(row.shippingAddress ?? row.shipping_address ?? ''),
+      items: row.items,
+      totalAmount,
+      status: row.status || 'Pending',
+      paymentMethod: String(row.paymentMethod ?? row.payment_method ?? 'COD'),
+      couponApplied: row.couponApplied ?? row.coupon_applied ?? null,
+      trackingNumber: row.trackingNumber || null,
+      privateNote: row.privateNote || null,
+    });
+  }
+
+  try {
+    const savedOrders = await Order.upsertMany(orders);
+    return res.status(200).json({ success: true, count: savedOrders.length, orders: savedOrders });
+  } catch (error) {
+    const conflict = error.code === 'ER_DUP_ENTRY';
+    return res.status(conflict ? 409 : 500).json({
+      success: false,
+      message: conflict ? 'One or more order IDs conflict with existing records' : 'Failed to import orders',
+      error: error.message,
+    });
+  }
+});
+
+router.put('/:id/details', protectAdminRoute, async (req, res) => {
+  const { trackingNumber, privateNote } = req.body || {};
+  if ((trackingNumber !== undefined && trackingNumber !== null &&
+      (typeof trackingNumber !== 'string' || trackingNumber.length > 128)) ||
+    (privateNote !== undefined && privateNote !== null && typeof privateNote !== 'string') ||
+    (trackingNumber === undefined && privateNote === undefined)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Provide trackingNumber (up to 128 characters) and/or privateNote',
+    });
+  }
+  try {
+    const existing = await Order.findById(req.params.id);
+    if (!existing) return res.status(404).json({ success: false, message: 'Order not found.' });
+    const order = await Order.updateDetails(req.params.id, {
+      trackingNumber: trackingNumber === undefined ? existing.trackingNumber : trackingNumber,
+      privateNote: privateNote === undefined ? existing.privateNote : privateNote,
+    });
+    return res.status(200).json({ success: true, message: 'Order details updated successfully.', order });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to update order details.',
+      error: error.message,
+    });
+  }
+});
+
 // PUT /api/orders/:id/status - Update order status (Admin only)
 router.put('/:id/status', protectAdminRoute, async (req, res) => {
   try {
     const { status } = req.body;
-    const allowedStatuses = ['Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled'];
+    const allowedStatuses = ['Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled', 'Returned'];
 
     if (!status || !allowedStatuses.includes(status)) {
       return res.status(400).json({

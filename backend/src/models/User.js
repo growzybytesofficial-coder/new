@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { randomBytes } from 'crypto';
-import { query } from '../config/db.js';
+import { getPool, query } from '../config/db.js';
 
 const userFields = [
   'name',
@@ -11,6 +11,7 @@ const userFields = [
   'gstin',
   'status',
   'cashbackBalance',
+  'usedCashback',
   'orderCount',
   'totalSpent',
   'referralCount',
@@ -53,7 +54,12 @@ class UserRecord {
 
   toObject() {
     return Object.fromEntries(
-      Object.entries(this).filter(([key]) => key !== '_originalPassword')
+      Object.entries(this).filter(([key]) => (
+        key !== '_originalPassword' &&
+        key !== 'password' &&
+        key !== 'resetPasswordToken' &&
+        key !== 'resetPasswordExpire'
+      ))
     );
   }
 
@@ -80,6 +86,7 @@ class UserRecord {
       this.gstin || '',
       this.status || 'Active',
       Number(this.cashbackBalance) || 0,
+      Number(this.usedCashback) || 0,
       Number(this.orderCount) || 0,
       Number(this.totalSpent) || 0,
       Number(this.referralCount) || 0,
@@ -97,7 +104,7 @@ class UserRecord {
     await query(
       `UPDATE users SET
         name = ?, email = ?, phone = ?, role = ?, companyName = ?, gstin = ?,
-        status = ?, cashbackBalance = ?, orderCount = ?, totalSpent = ?,
+        status = ?, cashbackBalance = ?, usedCashback = ?, orderCount = ?, totalSpent = ?,
         referralCount = ?, lastActive = ?, isBlocked = ?, forcePasswordChange = ?,
         addresses = ?, resetPasswordToken = ?, resetPasswordExpire = ?${passwordUpdate}
        WHERE id = ?`,
@@ -139,13 +146,18 @@ export const findAll = async () => {
 
 export const create = async (data) => {
   const password = await bcrypt.hash(data.password, await bcrypt.genSalt(10));
-  const id = randomBytes(12).toString('hex');
+  const id = data._id || data.id || randomBytes(12).toString('hex');
+  const status = data.status || 'Active';
+  const isBlocked = data.isBlocked === undefined
+    ? ['suspended', 'blocked', 'pendingapproval', 'pending approval', 'inactive', 'disabled']
+      .includes(String(status).toLowerCase())
+    : Boolean(data.isBlocked);
   await query(
     `INSERT INTO users
       (id, name, email, password, phone, role, companyName, gstin, status,
-       cashbackBalance, orderCount, totalSpent, referralCount, lastActive,
+       cashbackBalance, usedCashback, orderCount, totalSpent, referralCount, lastActive,
        isBlocked, forcePasswordChange, addresses)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       String(data.name).trim(),
@@ -155,13 +167,14 @@ export const create = async (data) => {
       data.role || 'customer',
       data.companyName || '',
       data.gstin || '',
-      data.status || 'Active',
+      status,
       Number(data.cashbackBalance) || 0,
+      Number(data.usedCashback) || 0,
       Number(data.orderCount) || 0,
       Number(data.totalSpent) || 0,
       Number(data.referralCount) || 0,
       data.lastActive || new Date(),
-      data.isBlocked ? 1 : 0,
+      isBlocked ? 1 : 0,
       data.forcePasswordChange ? 1 : 0,
       JSON.stringify(data.addresses || []),
     ]
@@ -169,4 +182,34 @@ export const create = async (data) => {
   return findById(id);
 };
 
-export default { findById, findByEmail, findByResetToken, findAll, create };
+export const updateById = async (id, fields) => {
+  const user = await findById(id);
+  if (!user) return null;
+  for (const [field, value] of Object.entries(fields)) {
+    if (field !== 'password' && field !== 'resetPasswordToken' && field !== 'resetPasswordExpire') {
+      user[field] = value;
+    }
+  }
+  await user.save();
+  return findById(id);
+};
+
+export const deleteMany = async (ids) => {
+  const connection = await getPool().getConnection();
+  try {
+    await connection.beginTransaction();
+    const [result] = await connection.execute(
+      `DELETE FROM users WHERE id IN (${ids.map(() => '?').join(', ')})`,
+      ids.map(String)
+    );
+    await connection.commit();
+    return result.affectedRows;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+};
+
+export default { findById, findByEmail, findByResetToken, findAll, create, updateById, deleteMany };

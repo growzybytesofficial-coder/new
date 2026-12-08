@@ -65,15 +65,6 @@ export default function ProductsView({
   // Local state to keep track of stock, visibility, and SEO
   const [localStock, setLocalStock] = useState({});
   const [localStatus, setLocalStatus] = useState({});
-  const [seoData, setSeoData] = useState(() => {
-    try {
-      const value = localStorage.getItem('admin_product_seo_data');
-      return value ? JSON.parse(value) : {};
-    } catch {
-      localStorage.removeItem('admin_product_seo_data');
-      return {};
-    }
-  });
 
   // Add Product form state
   const [newProdName, setNewProdName] = useState('');
@@ -90,59 +81,34 @@ export default function ProductsView({
   const [seoDescription, setSeoDescription] = useState('');
   const [seoKeywords, setSeoKeywords] = useState('');
 
-  // Loaded stock and status locally for quick edits
+  // Keep the quick-edit controls aligned with the persisted product fields.
   useEffect(() => {
-    const stockMap = { ...localStock };
-    const statusMap = { ...localStatus };
-    let changed = false;
-
-    products.forEach((p, idx) => {
-      if (stockMap[p.id] === undefined) {
-        stockMap[p.id] = [20, 15, 34, 0, 50, 5, 12, 45, 90, 8][idx % 10] ?? 25;
-        changed = true;
-      }
-      if (statusMap[p.id] === undefined) {
-        statusMap[p.id] = p.badge !== 'Discontinued';
-        changed = true;
-      }
-    });
-
-    if (changed) {
-      setLocalStock(stockMap);
-      setLocalStatus(statusMap);
-    }
+    setLocalStock(Object.fromEntries(products.map((product) => [product.id, Number(product.stock) || 0])));
+    setLocalStatus(Object.fromEntries(products.map((product) => [product.id, product.isActive !== false])));
   }, [products]);
-
-  // Persist SEO edits
-  useEffect(() => {
-    localStorage.setItem('admin_product_seo_data', JSON.stringify(seoData));
-  }, [seoData]);
 
   // Unique categories
   const categories = ['All', ...new Set(products.map((p) => p.category))];
 
   // Handle inline stock adjust
   const adjustStock = (productId, delta) => {
-    setLocalStock((prev) => {
-      const current = prev[productId] || 0;
-      const nextStock = Math.max(0, current + delta);
-      showToast(`Stock levels updated for product: ${nextStock} units`);
-      return {
-        ...prev,
-        [productId]: nextStock
-      };
-    });
+    const current = Number(products.find((product) => product.id === productId)?.stock) || 0;
+    const nextStock = Math.max(0, current + delta);
+    setLocalStock((prev) => ({ ...prev, [productId]: nextStock }));
+    setProducts?.((currentProducts) => currentProducts.map((product) => (
+      product.id === productId ? { ...product, stock: nextStock } : product
+    )));
+    showToast(`Stock levels updated for product: ${nextStock} units`);
   };
 
   const toggleStatus = (productId) => {
-    setLocalStatus((prev) => {
-      const current = prev[productId];
-      showToast(`Product listing status toggled to ${!current ? 'Active' : 'Inactive'}`);
-      return {
-        ...prev,
-        [productId]: !current
-      };
-    });
+    const current = products.find((product) => product.id === productId)?.isActive !== false;
+    const isActive = !current;
+    setLocalStatus((prev) => ({ ...prev, [productId]: isActive }));
+    setProducts?.((currentProducts) => currentProducts.map((product) => (
+      product.id === productId ? { ...product, isActive } : product
+    )));
+    showToast(`Product listing status toggled to ${isActive ? 'Active' : 'Inactive'}`);
   };
 
   // Filter products based on search, filters, and sidebar specific mode
@@ -161,7 +127,7 @@ export default function ProductsView({
 
     // Sidebar filter mode checks
     if (productFilterMode === 'out_of_stock') {
-      const stock = localStock[product.id] ?? 10;
+      const stock = localStock[product.id] ?? Number(product.stock || 0);
       if (stock > 5) return false;
     }
 
@@ -215,6 +181,8 @@ export default function ProductsView({
       category: newProdCategory,
       price: priceNum,
       oldPrice: newProdOldPrice ? parseFloat(newProdOldPrice) : null,
+      stock: stockNum,
+      isActive: stockNum > 0,
       slug: slug,
       specs: newProdSpec ? newProdSpec.split('\n').filter(s => s.trim()) : [],
       badge: stockNum === 0 ? 'Out of Stock' : 'New'
@@ -321,6 +289,7 @@ export default function ProductsView({
       const active = value.trim().toLowerCase() === 'active';
       const ids = new Set(selectedProductIds);
       setLocalStatus(prev => Object.fromEntries(Object.entries(prev).map(([id, current]) => [id, ids.has(id) ? active : current])));
+      setProducts?.(prev => prev.map(product => ids.has(product.id) ? { ...product, isActive: active } : product));
       showToast(`${ids.size} product(s) listing status updated.`);
     } else if (normalizedField === 'category') {
       const value = window.prompt('Enter the new category');
@@ -336,6 +305,7 @@ export default function ProductsView({
       if (!Number.isInteger(value) || value < 0) return;
       const ids = new Set(selectedProductIds);
       setLocalStock(prev => Object.fromEntries(Object.entries(prev).map(([id, current]) => [id, ids.has(id) ? value : current])));
+      setProducts?.(prev => prev.map(product => ids.has(product.id) ? { ...product, stock: value } : product));
       showToast(`${ids.size} product(s) stock updated to ${value}.`);
     }
     setSelectedProductIds([]);
@@ -343,24 +313,23 @@ export default function ProductsView({
 
   // SEO Save handler
   const handleSaveSeo = (id) => {
-    setSeoData(prev => ({
-      ...prev,
-      [id]: {
-        title: seoTitle,
-        description: seoDescription,
-        keywords: seoKeywords
-      }
-    }));
+    setProducts?.(prev => prev.map(product => product.id === id
+      ? {
+          ...product,
+          seoTitle: seoTitle.trim(),
+          seoDescription: seoDescription.trim(),
+          seoKeywords: seoKeywords.trim(),
+        }
+      : product));
     setEditingSeoId(null);
-    showToast('Product SEO parameters synchronized successfully.');
+    showToast('Product SEO parameters saved.');
   };
 
   const startEditingSeo = (product) => {
     setEditingSeoId(product.id);
-    const existing = seoData[product.id] || {};
-    setSeoTitle(existing.title || `${product.name} | IT SAATHI`);
-    setSeoDescription(existing.description || `Buy ${product.name} at wholesale price. Genuine tech accessories and installation tools in India.`);
-    setSeoKeywords(existing.keywords || `${product.name}, ${product.category}, IT SAATHI, India`);
+    setSeoTitle(product.seoTitle || `${product.name} | IT SAATHI`);
+    setSeoDescription(product.seoDescription || `Buy ${product.name} at wholesale price. Genuine tech accessories and installation tools in India.`);
+    setSeoKeywords(product.seoKeywords || `${product.name}, ${product.category}, IT SAATHI, India`);
   };
 
   return (
@@ -555,7 +524,6 @@ export default function ProductsView({
               <tbody className="divide-y divide-slate-100 font-medium text-slate-800">
                 {currentProducts.map((p) => {
                   const isEditing = editingSeoId === p.id;
-                  const seo = seoData[p.id] || {};
                   
                   return (
                     <tr key={p.id} className="hover:bg-slate-50/50 transition">
@@ -602,17 +570,17 @@ export default function ProductsView({
                           <div className="space-y-1 max-w-xl">
                             {/* Simulated Google snippet */}
                             <div className="text-[#1a0dab] font-bold text-sm hover:underline cursor-pointer block truncate">
-                              {seo.title || `${p.name} | IT SAATHI`}
+                              {p.seoTitle || `${p.name} | IT SAATHI`}
                             </div>
                             <div className="text-[#006621] text-[11px] block truncate">
                               https://itsaathi.in/shop/devices/{p.slug}
                             </div>
                             <p className="text-[#545454] leading-relaxed text-[11px] line-clamp-2">
-                              {seo.description || `Procure ${p.name} at wholesale prices. IT SAATHI is India's premium wholesale hardware distributor of CCTV cameras, cords, adapters.`}
+                              {p.seoDescription || `Procure ${p.name} at wholesale prices. IT SAATHI is India's premium wholesale hardware distributor of CCTV cameras, cords, adapters.`}
                             </p>
-                            {seo.keywords && (
+                            {p.seoKeywords && (
                               <div className="flex flex-wrap gap-1 pt-1.5">
-                                {seo.keywords.split(',').map((kw, i) => (
+                                {p.seoKeywords.split(',').map((kw, i) => (
                                   <span key={i} className="text-[9px] bg-slate-100 font-bold px-1.5 py-0.5 rounded text-slate-500">
                                     {kw.trim()}
                                   </span>
@@ -675,8 +643,8 @@ export default function ProductsView({
                 {currentProducts.map((product) => {
                   const hasImage = !!imageMap[product.slug];
                   const imageUrl = imageMap[product.slug];
-                  const stock = localStock[product.id] ?? 10;
-                  const active = localStatus[product.id] ?? true;
+                  const stock = localStock[product.id] ?? Number(product.stock || 0);
+                  const active = localStatus[product.id] ?? product.isActive !== false;
 
                   return (
                     <tr key={product.id} className="hover:bg-slate-50/50 transition">

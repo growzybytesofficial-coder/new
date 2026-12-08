@@ -49,6 +49,38 @@ export default function ProductDetails() {
   const imageUrl = product ? productImages[slug] : null
   const isWished = product ? isInWishlist(product.slug) : false
 
+  useEffect(() => {
+    if (!product) return undefined
+
+    const previousTitle = document.title
+    const metaDefinitions = [
+      ['description', product.seoDescription || product.short || product.name],
+      ['keywords', product.seoKeywords || ''],
+    ];
+    const previousMeta = metaDefinitions.map(([name, content]) => {
+      let element = document.querySelector(`meta[name="${name}"]`);
+      const created = !element;
+      if (!element) {
+        element = document.createElement('meta');
+        element.setAttribute('name', name);
+        document.head.appendChild(element);
+      }
+      const previousContent = element.getAttribute('content');
+      element.setAttribute('content', content);
+      return { element, created, previousContent };
+    });
+
+    document.title = product.seoTitle || `${product.name} | IT SAATHI`;
+    return () => {
+      document.title = previousTitle;
+      previousMeta.forEach(({ element, created, previousContent }) => {
+        if (created) element.remove();
+        else if (previousContent === null) element.removeAttribute('content');
+        else element.setAttribute('content', previousContent);
+      });
+    };
+  }, [product]);
+
   if (!product) {
     return (
       <section className="section-gap">

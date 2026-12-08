@@ -137,17 +137,31 @@ export default function TaxInvoiceView({
   const [isEditing, setIsEditing] = useState(false);
   const [selectedOrderId, setSelectedOrderId] = useState('');
   const [activeTab, setActiveTab] = useState('preview'); // 'preview', 'editor', 'saved'
-  const [savedInvoices, setSavedInvoices] = useState(() => {
-    try {
-      const saved = localStorage.getItem('admin_saved_invoices');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      localStorage.removeItem('admin_saved_invoices');
-      return [];
-    }
-  });
+  const [savedInvoices, setSavedInvoices] = useState([]);
+  const [isLoadingInvoices, setIsLoadingInvoices] = useState(false);
   const [searchFilter, setSearchFilter] = useState('');
   const [isSendingMail, setIsSendingMail] = useState(false);
+
+  useEffect(() => {
+    let isCurrent = true;
+    const loadInvoices = async () => {
+      setIsLoadingInvoices(true);
+      try {
+        const response = await apiFetch('/api/invoices');
+        const payload = await response.json();
+        if (!response.ok || !payload.success || !Array.isArray(payload.invoices)) {
+          throw new Error(payload.message || `Invoice list request failed (${response.status})`);
+        }
+        if (isCurrent) setSavedInvoices(payload.invoices);
+      } catch (error) {
+        if (isCurrent) showToast(error.message || 'Saved invoices could not be loaded.', 'error');
+      } finally {
+        if (isCurrent) setIsLoadingInvoices(false);
+      }
+    };
+    loadInvoices();
+    return () => { isCurrent = false; };
+  }, [showToast]);
 
   // If passed an order directly (from OrdersView button)
   useEffect(() => {
@@ -160,11 +174,6 @@ export default function TaxInvoiceView({
   useEffect(() => {
     localStorage.setItem('admin_active_invoice', JSON.stringify(invoiceData));
   }, [invoiceData]);
-
-  // Persist saved invoices
-  useEffect(() => {
-    localStorage.setItem('admin_saved_invoices', JSON.stringify(savedInvoices));
-  }, [savedInvoices]);
 
   // Load an order into the invoice generator
   const loadOrderIntoInvoice = (order) => {
@@ -271,25 +280,48 @@ export default function TaxInvoiceView({
   };
 
   // Save Invoice to Registry
-  const handleSaveInvoice = () => {
+  const handleSaveInvoice = async () => {
     const newEntry = {
       ...invoiceData,
+      status: 'saved',
       savedAt: new Date().toISOString(),
       finalAmount: totals.finalAmount,
       itemCount: invoiceData.items.length
     };
 
-    const existingIndex = savedInvoices.findIndex(inv => inv.invoiceNumber === invoiceData.invoiceNumber);
-    let updated;
-    if (existingIndex >= 0) {
-      updated = [...savedInvoices];
-      updated[existingIndex] = newEntry;
-    } else {
-      updated = [newEntry, ...savedInvoices];
+    try {
+      const response = await apiFetch('/api/invoices', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newEntry),
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success || !payload.invoice) {
+        throw new Error(payload.message || `Invoice could not be saved (${response.status})`);
+      }
+      setSavedInvoices(prev => [
+        payload.invoice,
+        ...prev.filter(invoice => invoice.invoiceNumber !== payload.invoice.invoiceNumber),
+      ]);
+      showToast(`Tax Invoice #${invoiceData.invoiceNumber} saved to the database!`, 'success');
+    } catch (error) {
+      showToast(error.message || 'Invoice could not be saved.', 'error');
     }
+  };
 
-    setSavedInvoices(updated);
-    showToast(`Tax Invoice #${invoiceData.invoiceNumber} saved to Admin Registry!`, 'success');
+  const handleDeleteSavedInvoice = async (invoice) => {
+    const invoiceId = invoice._id || invoice.id || invoice.invoiceNumber;
+    try {
+      const response = await apiFetch(`/api/invoices/${encodeURIComponent(invoiceId)}`, { method: 'DELETE' });
+      const payload = await response.json();
+      if (!response.ok || !payload.success) {
+        throw new Error(payload.message || `Invoice delete failed (${response.status})`);
+      }
+      setSavedInvoices(prev => prev.filter(item => item.invoiceNumber !== invoice.invoiceNumber));
+      showToast('Deleted saved invoice record from the database.', 'info');
+    } catch (error) {
+      showToast(error.message || 'Invoice could not be deleted.', 'error');
+    }
   };
 
   // Add Item Row
@@ -357,7 +389,7 @@ export default function TaxInvoiceView({
       });
 
       const data = await response.json().catch(() => ({}));
-      if (response.ok || data.success) {
+      if (response.ok && data.success) {
         showToast(`Tax invoice successfully emailed to ${invoiceData.billingEmail}!`, 'success');
       } else {
         showToast(data.message || 'Invoice email could not be sent.', 'error');
@@ -534,7 +566,11 @@ export default function TaxInvoiceView({
             </div>
           </div>
 
-          {savedInvoices.length === 0 ? (
+          {isLoadingInvoices ? (
+            <div className="rounded-2xl border border-slate-200 p-10 text-center text-sm font-semibold text-slate-500">
+              Loading invoices from database...
+            </div>
+          ) : savedInvoices.length === 0 ? (
             <div className="rounded-2xl border-2 border-dashed border-slate-200 p-12 text-center">
               <FileText size={36} className="mx-auto text-slate-300 mb-3" />
               <p className="text-sm font-bold text-slate-700">No Invoices Saved in Registry Yet</p>
@@ -567,8 +603,8 @@ export default function TaxInvoiceView({
                         inv.billingGstin?.toLowerCase().includes(q)
                       );
                     })
-                    .map((inv, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50/80 transition">
+                    .map((inv) => (
+                      <tr key={inv._id || inv.id || inv.invoiceNumber} className="hover:bg-slate-50/80 transition">
                         <td className="p-3.5 font-mono font-bold text-slate-900">{inv.invoiceNumber}</td>
                         <td className="p-3.5 text-slate-500">{inv.invoiceDate}</td>
                         <td className="p-3.5">
@@ -592,10 +628,7 @@ export default function TaxInvoiceView({
                               <FileText size={14} />
                             </button>
                             <button
-                              onClick={() => {
-                                setSavedInvoices(savedInvoices.filter((_, i) => i !== idx));
-                                showToast('Deleted saved invoice record', 'info');
-                              }}
+                              onClick={() => handleDeleteSavedInvoice(inv)}
                               className="rounded-lg bg-red-50 hover:bg-red-100 p-1.5 text-red-600 transition cursor-pointer"
                               title="Delete"
                             >

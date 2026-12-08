@@ -21,6 +21,7 @@ import ExportModal from './ExportModal.jsx';
 import ImportModal from './ImportModal.jsx';
 import BulkActionBar from './BulkActionBar.jsx';
 import { orderExportColumns } from '../utils/dataTransfer.js';
+import { apiFetch } from '../utils/api.js';
 
 export default function OrdersView({
   orders,
@@ -113,22 +114,27 @@ export default function OrdersView({
     setPrivateNote(order.privateNote || '');
   };
 
-  const handleSaveInvoiceDetails = () => {
+  const handleSaveInvoiceDetails = async () => {
     if (!selectedOrderForInvoice) return;
-    
-    setOrders(prev => prev.map(order => (
-      order._id === selectedOrderForInvoice._id
-        ? { ...order, trackingNumber, privateNote }
-        : order
-    )));
-    localStorage.setItem('admin_orders', JSON.stringify(orders.map(order => (
-      order._id === selectedOrderForInvoice._id
-        ? { ...order, trackingNumber, privateNote }
-        : order
-    ))));
+    try {
+      const response = await apiFetch(`/api/orders/${encodeURIComponent(selectedOrderForInvoice._id)}/details`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trackingNumber, privateNote }),
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success || !payload.order) {
+        throw new Error(payload.message || `Order details could not be saved (${response.status})`);
+      }
 
-    showToast(`Invoice tracking updated for order ${selectedOrderForInvoice.orderId}`);
-    setSelectedOrderForInvoice(null);
+      setOrders(prev => prev.map(order => (
+        order._id === selectedOrderForInvoice._id ? payload.order : order
+      )));
+      showToast(`Invoice tracking updated for order ${selectedOrderForInvoice.orderId}`);
+      setSelectedOrderForInvoice(null);
+    } catch (error) {
+      showToast(error.message || 'Order details could not be saved.', 'error');
+    }
   };
 
   const triggerPrint = () => {
@@ -611,6 +617,9 @@ export default function OrdersView({
                       <td className="px-5 py-4">
                         <div className="font-black text-slate-900 text-sm">₹{o.totalAmount.toLocaleString('en-IN')}</div>
                         <div className="text-[10px] uppercase font-bold text-slate-400 mt-1">{o.paymentMethod || 'COD'}</div>
+                        {o.couponApplied && (
+                          <div className="text-[10px] font-bold text-emerald-700 mt-1">Coupon: {o.couponApplied}</div>
+                        )}
                       </td>
 
                       {/* Tracking Status */}
@@ -876,29 +885,31 @@ export default function OrdersView({
           isOpen={showImportModal}
           onClose={() => setShowImportModal(false)}
           type="orders"
-          onImportSuccess={(importedRows, mode) => {
-            if (setOrders) {
-              if (mode === 'merge') {
-                setOrders(prev => {
-                  const merged = [...prev];
-                  importedRows.forEach((newO) => {
-                    const idx = merged.findIndex(o => o.orderId === newO.orderId);
-                    if (idx >= 0) {
-                      merged[idx] = { ...merged[idx], ...newO };
-                    } else {
-                      merged.push(newO);
-                    }
-                  });
-                  localStorage.setItem('admin_orders', JSON.stringify(merged));
-                  return merged;
-                });
-              } else {
-                setOrders(prev => {
-                  const appended = [...prev, ...importedRows];
-                  localStorage.setItem('admin_orders', JSON.stringify(appended));
-                  return appended;
-                });
+          onImportSuccess={async (importedRows) => {
+            try {
+              const response = await apiFetch('/api/orders/import', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ orders: importedRows }),
+              });
+              const payload = await response.json();
+              if (!response.ok || !payload.success || !Array.isArray(payload.orders)) {
+                throw new Error(payload.message || `Order import failed (${response.status})`);
               }
+
+              const importedById = new Map(payload.orders.map(order => [order.orderId, order]));
+              setOrders(prev => {
+                const next = [...prev];
+                importedById.forEach((order, orderId) => {
+                  const index = next.findIndex(existing => existing.orderId === orderId);
+                  if (index >= 0) next[index] = { ...next[index], ...order };
+                  else next.push(order);
+                });
+                return next;
+              });
+              showToast(`${payload.orders.length} order(s) imported to the database.`);
+            } catch (error) {
+              showToast(error.message || 'Order import failed.', 'error');
             }
           }}
           sampleTemplate={[]}

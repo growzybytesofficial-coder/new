@@ -9,9 +9,14 @@ import {
   forgotPassword,
   resetPassword,
   getUsers,
+  createCustomer,
+  updateCustomer,
+  deleteCustomer,
+  deleteCustomers,
+  importCustomers,
 } from '../controllers/authController.js';
 import { protect } from '../middleware/authMiddleware.js';
-import { adminOrManager } from '../middleware/adminMiddleware.js';
+import { adminOnly, adminOrManager } from '../middleware/adminMiddleware.js';
 import {
   registerValidator,
   loginValidator,
@@ -35,5 +40,10 @@ router.post('/reset-password/:token', authLimiter, resetPasswordValidator, reset
 router.get('/me', protect, getMe);
 router.put('/profile', protect, updateProfileValidator, updateProfile);
 router.get('/users', protect, adminOrManager, getUsers);
+router.post('/users/import', protect, adminOnly, importCustomers);
+router.post('/users', protect, adminOnly, createCustomer);
+router.delete('/users', protect, adminOnly, deleteCustomers);
+router.put('/users/:id', protect, adminOnly, updateCustomer);
+router.delete('/users/:id', protect, adminOnly, deleteCustomer);
 
 export default router;
