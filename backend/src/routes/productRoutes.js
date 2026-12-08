@@ -4,7 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import { v2 as cloudinary } from 'cloudinary';
 import ProductImage from '../models/ProductImage.js';
-import { query } from '../config/db.js';
+import { getPool, query } from '../config/db.js';
 import { protect } from '../middleware/authMiddleware.js';
 import { adminOrManager } from '../middleware/adminMiddleware.js';
 
@@ -110,6 +110,65 @@ const writeSharedCatalog = (products) => {
   } catch (error) {
     console.warn('Unable to write shared product catalog:', error.message);
     return false;
+  }
+};
+
+const syncDatabaseCatalog = async (products) => {
+  const productIds = products.map((product) => String(product.id));
+  const connection = await getPool().getConnection();
+
+  try {
+    await connection.beginTransaction();
+    for (const product of products) {
+      const price = Number(product.price);
+      if (!Number.isFinite(price) || price <= 0) {
+        throw new Error(`Product ${product.id} has an invalid price`);
+      }
+
+      await connection.execute(
+        `INSERT INTO products
+          (id, name, sku, category, price, old_price, badge, section,
+           short_description, description, specs)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           name = VALUES(name),
+           sku = VALUES(sku),
+           category = VALUES(category),
+           price = VALUES(price),
+           old_price = VALUES(old_price),
+           badge = VALUES(badge),
+           section = VALUES(section),
+           short_description = VALUES(short_description),
+           description = VALUES(description),
+           specs = VALUES(specs)`,
+        [
+          product.id,
+          String(product.name || ''),
+          String(product.sku || ''),
+          String(product.category || ''),
+          price,
+          product.oldPrice ?? product.old_price ?? null,
+          product.badge || null,
+          product.section || null,
+          product.short ?? product.short_description ?? '',
+          product.description || '',
+          JSON.stringify(parseSpecs(product.specs)),
+        ]
+      );
+    }
+
+    if (productIds.length) {
+      await connection.execute(
+        `DELETE FROM products WHERE id NOT IN (${productIds.map(() => '?').join(', ')})`,
+        productIds
+      );
+    }
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
   }
 };
 
@@ -292,25 +351,34 @@ router.post('/image', protect, adminOrManager, upload.single('image'), async (re
 });
 
 // GET /api/products - Get all products with filtering, search, and pagination
-router.post('/sync', async (req, res) => {
+router.post('/sync', protect, adminOrManager, async (req, res) => {
   try {
     const { products: incomingProducts } = req.body;
-    if (!Array.isArray(incomingProducts)) {
-      return res.status(400).json({ success: false, message: 'A products array is required' });
+    if (!Array.isArray(incomingProducts) || incomingProducts.some((product) => {
+      const price = Number(product?.price);
+      return !product || typeof product !== 'object' ||
+        product.id === undefined || !String(product.name || '').trim() ||
+        !Number.isFinite(price) || price <= 0;
+    })) {
+      return res.status(400).json({
+        success: false,
+        message: 'Products must include an ID, a name, and a positive price',
+      });
     }
 
-    const saved = writeSharedCatalog(incomingProducts);
-    if (!saved) {
-      return res.status(500).json({ success: false, message: 'Failed to save shared catalog' });
+    await syncDatabaseCatalog(incomingProducts);
+    if (!writeSharedCatalog(incomingProducts)) {
+      console.warn('Product catalog synced to MySQL but its JSON snapshot could not be updated');
     }
 
     res.status(200).json({
       success: true,
-      message: 'Shared catalog synced successfully',
+      message: 'Product catalog synced successfully',
       count: incomingProducts.length,
       products: incomingProducts,
     });
   } catch (error) {
+    console.error('Unable to sync product catalog:', error.message);
     res.status(500).json({ success: false, message: 'Failed to sync products', error: error.message });
   }
 });

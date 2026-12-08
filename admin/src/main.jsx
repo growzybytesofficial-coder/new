@@ -353,7 +353,16 @@ function AdminApp() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ products: productsList }),
-    }).catch(() => {});
+    }).then(async (response) => {
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.success) {
+        throw new Error(payload.message || `Product sync failed (${response.status})`);
+      }
+    }).catch((error) => {
+      console.error('Product catalog sync failed:', error.message);
+      setToastMessage('Product changes could not be saved to the database. Check the connection and try again.');
+      setToastType('error');
+    });
   }, [hasHydratedAdminState, productsList]);
   useEffect(() => {
     localStorage.setItem('admin_staff', JSON.stringify(staffList));

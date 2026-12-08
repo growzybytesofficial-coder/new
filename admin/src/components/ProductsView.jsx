@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { apiFetch } from '../utils/api.js';
 import {
   Search,
   SlidersHorizontal,
@@ -189,24 +188,6 @@ export default function ProductsView({
   const imageCoveragePercent = Math.round((withImageCount / products.length) * 100) || 0;
 
   // Form submit handler
-  const syncCatalogToSharedStore = async (nextProducts) => {
-    const value = JSON.stringify(nextProducts);
-    localStorage.setItem('admin_products', value);
-    localStorage.setItem('itsaathi_catalog_products', value);
-    localStorage.setItem('itsaathi_catalog_source', 'admin');
-    window.dispatchEvent(new CustomEvent('itsaathi-catalog-sync', { detail: nextProducts }));
-
-    try {
-      await apiFetch('/api/products/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ products: nextProducts }),
-      });
-    } catch (error) {
-      // Ignore backend sync errors; local storage event still updates the storefront in-browser.
-    }
-  };
-
   const handleAddProductSubmit = (e) => {
     e.preventDefault();
     if (!newProdName.trim() || !newProdSku.trim() || !newProdPrice.trim()) {
@@ -242,7 +223,6 @@ export default function ProductsView({
     if (setProducts) {
       setProducts(prev => {
         const next = [newProduct, ...prev];
-        syncCatalogToSharedStore(next);
         return next;
       });
     }
@@ -268,7 +248,6 @@ export default function ProductsView({
     if (setProducts) {
       setProducts(prev => {
         const next = prev.map(p => p.id === updatedProduct.id ? updatedProduct : p);
-        syncCatalogToSharedStore(next);
         return next;
       });
     }
@@ -289,7 +268,6 @@ export default function ProductsView({
     if (setProducts) {
       setProducts(prev => {
         const next = prev.filter(p => p.id !== prodId);
-        syncCatalogToSharedStore(next);
         return next;
       });
     }
@@ -324,7 +302,6 @@ export default function ProductsView({
     const ids = new Set(selectedProductIds);
     setProducts?.(prev => {
       const next = prev.filter(product => !ids.has(product.id));
-      syncCatalogToSharedStore(next);
       return next;
     });
     setLocalStock(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => !ids.has(id))));
@@ -351,7 +328,6 @@ export default function ProductsView({
       const ids = new Set(selectedProductIds);
       setProducts?.(prev => {
         const next = prev.map(product => ids.has(product.id) ? { ...product, category: value.trim() } : product);
-        syncCatalogToSharedStore(next);
         return next;
       });
       showToast(`${ids.size} product(s) category updated.`);
