@@ -3498,7 +3498,7 @@
       "specs": [
         "BAG ACER { HEAVY }"
       ],
-      "image": null,
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSRv1qJtH6v1v2Dgnm0kef-sDjTKoyGvrfmU664gNs4zw&s=10",
       "stock": 0,
       "isActive": true,
       "seoTitle": "",
@@ -3550,7 +3550,7 @@
       "specs": [
         "HDMI LAN EXTENDER 60 MTR {DIER HEAVY}"
       ],
-      "image": null,
+      "image": "https://res.cloudinary.com/gdopxusq/image/upload/v1796813379/itsaathi/products/hdmi-lan-extender-60-mtr-dier-heavy-prod-221.jpg",
       "stock": 0,
       "isActive": true,
       "seoTitle": "",
@@ -16486,6 +16486,33 @@
   ],
   "orders": [
     {
+      "id": "a3f5458e1d480605b0dfe433",
+      "orderId": "JIT-83957",
+      "customerName": "JAGAT",
+      "customerEmail": "bhupendra8171121943@gmail.com",
+      "customerPhone": "8433060209",
+      "shippingAddress": "HJDFSGAHGBGVBS",
+      "items": [
+        {
+          "productSlug": "adaptor-12-volt-1-5amp-heavy-prod-1",
+          "name": "ADAPTOR 12 VOLT 1.5AMP ( HEAVY )",
+          "sku": "ITS-PWR-001",
+          "qty": 166,
+          "price": 7.3
+        }
+      ],
+      "totalAmount": 1429.8,
+      "status": "Pending",
+      "paymentMethod": "COD",
+      "createdAt": "2026-12-09T03:23:56.000Z",
+      "updatedAt": "2026-12-09T03:23:56.000Z",
+      "couponApplied": null,
+      "trackingNumber": null,
+      "privateNote": null,
+      "shippingPincode": "282006",
+      "_id": "a3f5458e1d480605b0dfe433"
+    },
+    {
       "id": "c18e2468bd25f31dd177b09c",
       "orderId": "JIT-23801",
       "customerName": "Tripti gautam",
@@ -16736,5 +16763,5 @@
     "lowStockLimit": 10,
     "globalCashbackPercent": 2
   },
-  "updatedAt": "2026-12-09T08:51:01.211Z"
+  "updatedAt": "2026-12-09T10:50:56.528Z"
 }

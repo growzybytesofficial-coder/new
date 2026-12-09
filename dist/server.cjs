@@ -118,6 +118,18 @@ var timestamp = (value) => {
   return Number.isNaN(date.getTime()) ? /* @__PURE__ */ new Date() : date.toISOString().slice(0, 19).replace("T", " ");
 };
 var jsonValue = (value, fallback) => JSON.stringify(value === void 0 ? fallback : value);
+var ensureColumns = async (tableName, columns) => {
+  const [rows] = await pool.execute(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`,
+    [tableName]
+  );
+  const existing = new Set(rows.map((row) => row.COLUMN_NAME));
+  for (const [name, definition] of Object.entries(columns)) {
+    if (existing.has(name)) continue;
+    await pool.query(`ALTER TABLE \`${tableName}\` ADD COLUMN \`${name}\` ${definition}`);
+  }
+};
 var legacyRows = (filePath, key) => {
   if (!import_fs.default.existsSync(filePath)) return [];
   const data = JSON.parse(import_fs.default.readFileSync(filePath, "utf8"));
@@ -144,10 +156,10 @@ var migrateLegacyData = async () => {
         await connection.execute(
           `INSERT IGNORE INTO users
             (id, name, email, password, phone, role, companyName, gstin, status,
-             cashbackBalance, orderCount, totalSpent, referralCount, lastActive,
+             cashbackBalance, usedCashback, orderCount, totalSpent, referralCount, lastActive,
              isBlocked, forcePasswordChange, addresses, resetPasswordToken,
              resetPasswordExpire, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             user._id || (0, import_crypto.randomBytes)(12).toString("hex"),
             user.name || "Customer",
@@ -159,11 +171,19 @@ var migrateLegacyData = async () => {
             user.gstin || "",
             user.status || "Active",
             Number(user.cashbackBalance) || 0,
+            Number(user.usedCashback) || 0,
             Number(user.orderCount) || 0,
             Number(user.totalSpent) || 0,
             Number(user.referralCount) || 0,
             timestamp(user.lastActive),
-            Boolean(user.isBlocked),
+            Boolean(user.isBlocked) || [
+              "suspended",
+              "blocked",
+              "pendingapproval",
+              "pending approval",
+              "inactive",
+              "disabled"
+            ].includes(String(user.status || "").toLowerCase()),
             Boolean(user.forcePasswordChange),
             jsonValue(user.addresses, []),
             user.resetPasswordToken || null,
@@ -191,9 +211,9 @@ var migrateLegacyData = async () => {
         if (!order.orderId) continue;
         await connection.execute(
           `INSERT IGNORE INTO orders
-            (id, orderId, customerName, customerEmail, customerPhone, shippingAddress,
+            (id, orderId, customerName, customerEmail, customerPhone, shippingAddress, shippingPincode,
              items, totalAmount, status, paymentMethod, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             order._id || (0, import_crypto.randomBytes)(12).toString("hex"),
             order.orderId,
@@ -201,6 +221,7 @@ var migrateLegacyData = async () => {
             order.customerEmail || "",
             order.customerPhone || "",
             order.shippingAddress || "",
+            order.shippingPincode || "",
             jsonValue(order.items, []),
             Number(order.totalAmount) || 0,
             order.status || "Pending",
@@ -282,9 +303,12 @@ var initializeSchema = async () => {
       phone VARCHAR(64) NULL,
       role VARCHAR(32) NOT NULL DEFAULT 'customer',
       companyName VARCHAR(255) NOT NULL DEFAULT '',
+      panNumber VARCHAR(10) NOT NULL DEFAULT '',
       gstin VARCHAR(32) NOT NULL DEFAULT '',
+      referralCode VARCHAR(64) NOT NULL DEFAULT '',
       status VARCHAR(32) NOT NULL DEFAULT 'Active',
       cashbackBalance DECIMAL(12, 2) NOT NULL DEFAULT 0,
+      usedCashback DECIMAL(12, 2) NOT NULL DEFAULT 0,
       orderCount INT NOT NULL DEFAULT 0,
       totalSpent DECIMAL(12, 2) NOT NULL DEFAULT 0,
       referralCount INT NOT NULL DEFAULT 0,
@@ -304,6 +328,28 @@ var initializeSchema = async () => {
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS products (
+      id VARCHAR(191) PRIMARY KEY,
+      name VARCHAR(255) NOT NULL DEFAULT '',
+      sku VARCHAR(191) NOT NULL DEFAULT '',
+      category VARCHAR(255) NOT NULL DEFAULT '',
+      price DECIMAL(12, 2) NOT NULL DEFAULT 0,
+      old_price DECIMAL(12, 2) NULL,
+      badge VARCHAR(100) NULL,
+      section VARCHAR(100) NULL,
+      short_description TEXT NULL,
+      description LONGTEXT NULL,
+      specs JSON NULL,
+      image TEXT NULL,
+      stock INT UNSIGNED NOT NULL DEFAULT 0,
+      isActive BOOLEAN NOT NULL DEFAULT TRUE,
+      seoTitle VARCHAR(255) NULL,
+      seoDescription TEXT NULL,
+      seoKeywords TEXT NULL,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      INDEX products_sku (sku)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
     `CREATE TABLE IF NOT EXISTS orders (
       id VARCHAR(64) PRIMARY KEY,
       orderId VARCHAR(64) NOT NULL UNIQUE,
@@ -311,10 +357,14 @@ var initializeSchema = async () => {
       customerEmail VARCHAR(254) NOT NULL,
       customerPhone VARCHAR(64) NOT NULL,
       shippingAddress TEXT NOT NULL,
+      shippingPincode VARCHAR(6) NOT NULL DEFAULT '',
       items JSON NOT NULL,
       totalAmount DECIMAL(12, 2) NOT NULL,
       status VARCHAR(32) NOT NULL DEFAULT 'Pending',
       paymentMethod VARCHAR(32) NOT NULL DEFAULT 'COD',
+      couponApplied VARCHAR(128) NULL,
+      trackingNumber VARCHAR(128) NULL,
+      privateNote TEXT NULL,
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       INDEX orders_customer_email_created_at (customerEmail, createdAt)
@@ -340,6 +390,14 @@ var initializeSchema = async () => {
       state JSON NOT NULL,
       updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS saved_invoices (
+      id VARCHAR(64) PRIMARY KEY,
+      invoiceNumber VARCHAR(128) NOT NULL UNIQUE,
+      status VARCHAR(16) NOT NULL DEFAULT 'saved',
+      data JSON NOT NULL,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
     `CREATE TABLE IF NOT EXISTS app_migrations (
       name VARCHAR(100) PRIMARY KEY,
       completedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -347,6 +405,89 @@ var initializeSchema = async () => {
   ];
   for (const statement of statements) {
     await pool.query(statement);
+  }
+  await ensureColumns("orders", {
+    shippingPincode: "VARCHAR(6) NOT NULL DEFAULT ''",
+    couponApplied: "VARCHAR(128) NULL",
+    trackingNumber: "VARCHAR(128) NULL",
+    privateNote: "TEXT NULL"
+  });
+  await ensureColumns("users", {
+    usedCashback: "DECIMAL(12, 2) NOT NULL DEFAULT 0",
+    panNumber: "VARCHAR(10) NOT NULL DEFAULT ''",
+    referralCode: "VARCHAR(64) NOT NULL DEFAULT ''"
+  });
+  await ensureColumns("saved_invoices", {
+    status: "VARCHAR(16) NOT NULL DEFAULT 'saved'"
+  });
+  await ensureColumns("products", {
+    name: "VARCHAR(255) NOT NULL DEFAULT ''",
+    sku: "VARCHAR(191) NOT NULL DEFAULT ''",
+    category: "VARCHAR(255) NOT NULL DEFAULT ''",
+    price: "DECIMAL(12, 2) NOT NULL DEFAULT 0",
+    old_price: "DECIMAL(12, 2) NULL",
+    badge: "VARCHAR(100) NULL",
+    section: "VARCHAR(100) NULL",
+    short_description: "TEXT NULL",
+    description: "LONGTEXT NULL",
+    specs: "JSON NULL",
+    image: "TEXT NULL",
+    stock: "INT UNSIGNED NOT NULL DEFAULT 0",
+    isActive: "BOOLEAN NOT NULL DEFAULT TRUE",
+    seoTitle: "VARCHAR(255) NULL",
+    seoDescription: "TEXT NULL",
+    seoKeywords: "TEXT NULL",
+    createdAt: "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP",
+    updatedAt: "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"
+  });
+  const [productColumns] = await pool.execute(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products'`
+  );
+  const productColumnNames = new Set(productColumns.map((row) => row.COLUMN_NAME));
+  if (!productColumnNames.has("id")) {
+    await pool.query("ALTER TABLE products ADD COLUMN id VARCHAR(191) NULL");
+    const sourceId = ["product_id", "productId"].find((name) => productColumnNames.has(name));
+    if (sourceId) {
+      await pool.query(`UPDATE products SET id = CAST(\`${sourceId}\` AS CHAR) WHERE id IS NULL`);
+    }
+    await pool.query(`UPDATE products SET id = UUID() WHERE id IS NULL OR id = ''`);
+    await pool.query("ALTER TABLE products MODIFY id VARCHAR(191) NOT NULL");
+  }
+  await pool.query(`UPDATE products SET id = UUID() WHERE id IS NULL OR id = ''`);
+  const [duplicateProductIds] = await pool.query(
+    `SELECT id FROM products GROUP BY id HAVING COUNT(*) > 1`
+  );
+  for (const duplicate of duplicateProductIds) {
+    await pool.query(
+      `UPDATE products SET id = UUID() WHERE id <=> ?`,
+      [duplicate.id]
+    );
+  }
+  const [productIndexes] = await pool.execute(
+    `SELECT INDEX_NAME, NON_UNIQUE, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS columnsInIndex
+     FROM INFORMATION_SCHEMA.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products'
+     GROUP BY INDEX_NAME, NON_UNIQUE`
+  );
+  const idIsUnique = productIndexes.some((index) => Number(index.NON_UNIQUE) === 0 && index.columnsInIndex === "id");
+  if (!idIsUnique) {
+    await pool.query("ALTER TABLE products ADD UNIQUE INDEX products_id_unique (id)");
+  }
+  const legacyColumnMappings = [
+    ["name", "product_name"],
+    ["sku", "sku_code"],
+    ["old_price", "oldPrice"],
+    ["short_description", "shortDescription"],
+    ["image", "image_url"]
+  ];
+  for (const [target, source] of legacyColumnMappings) {
+    if (productColumnNames.has(target) && productColumnNames.has(source)) {
+      await pool.query(
+        `UPDATE products SET \`${target}\` = \`${source}\`
+         WHERE (\`${target}\` IS NULL OR \`${target}\` = '') AND \`${source}\` IS NOT NULL`
+      );
+    }
   }
 };
 var connectDB = async () => {
@@ -380,7 +521,7 @@ var connectDB = async () => {
 var db_default = connectDB;
 
 // backend/src/app.js
-var import_express6 = __toESM(require("express"), 1);
+var import_express9 = __toESM(require("express"), 1);
 var import_cors = __toESM(require("cors"), 1);
 var import_helmet = __toESM(require("helmet"), 1);
 var import_morgan = __toESM(require("morgan"), 1);
@@ -404,9 +545,12 @@ var userFields = [
   "phone",
   "role",
   "companyName",
+  "panNumber",
   "gstin",
+  "referralCode",
   "status",
   "cashbackBalance",
+  "usedCashback",
   "orderCount",
   "totalSpent",
   "referralCount",
@@ -446,7 +590,7 @@ var UserRecord = class {
   }
   toObject() {
     return Object.fromEntries(
-      Object.entries(this).filter(([key]) => key !== "_originalPassword")
+      Object.entries(this).filter(([key]) => key !== "_originalPassword" && key !== "password" && key !== "resetPasswordToken" && key !== "resetPasswordExpire")
     );
   }
   async matchPassword(enteredPassword) {
@@ -467,9 +611,12 @@ var UserRecord = class {
       this.phone || null,
       this.role || "customer",
       this.companyName || "",
+      this.panNumber || "",
       this.gstin || "",
+      this.referralCode || "",
       this.status || "Active",
       Number(this.cashbackBalance) || 0,
+      Number(this.usedCashback) || 0,
       Number(this.orderCount) || 0,
       Number(this.totalSpent) || 0,
       Number(this.referralCount) || 0,
@@ -485,8 +632,8 @@ var UserRecord = class {
     if (passwordChanged) values.splice(values.length - 1, 0, this.password);
     await query(
       `UPDATE users SET
-        name = ?, email = ?, phone = ?, role = ?, companyName = ?, gstin = ?,
-        status = ?, cashbackBalance = ?, orderCount = ?, totalSpent = ?,
+        name = ?, email = ?, phone = ?, role = ?, companyName = ?, panNumber = ?, gstin = ?, referralCode = ?,
+        status = ?, cashbackBalance = ?, usedCashback = ?, orderCount = ?, totalSpent = ?,
         referralCount = ?, lastActive = ?, isBlocked = ?, forcePasswordChange = ?,
         addresses = ?, resetPasswordToken = ?, resetPasswordExpire = ?${passwordUpdate}
        WHERE id = ?`,
@@ -520,13 +667,15 @@ var findAll = async () => {
 };
 var create = async (data) => {
   const password = await import_bcryptjs.default.hash(data.password, await import_bcryptjs.default.genSalt(10));
-  const id = (0, import_crypto2.randomBytes)(12).toString("hex");
+  const id = data._id || data.id || (0, import_crypto2.randomBytes)(12).toString("hex");
+  const status = data.status || "Active";
+  const isBlocked = data.isBlocked === void 0 ? ["suspended", "blocked", "pendingapproval", "pending approval", "inactive", "disabled"].includes(String(status).toLowerCase()) : Boolean(data.isBlocked);
   await query(
     `INSERT INTO users
-      (id, name, email, password, phone, role, companyName, gstin, status,
-       cashbackBalance, orderCount, totalSpent, referralCount, lastActive,
+      (id, name, email, password, phone, role, companyName, panNumber, gstin, referralCode, status,
+       cashbackBalance, usedCashback, orderCount, totalSpent, referralCount, lastActive,
        isBlocked, forcePasswordChange, addresses)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       String(data.name).trim(),
@@ -535,21 +684,52 @@ var create = async (data) => {
       data.phone || null,
       data.role || "customer",
       data.companyName || "",
+      data.panNumber || "",
       data.gstin || "",
-      data.status || "Active",
+      data.referralCode || "",
+      status,
       Number(data.cashbackBalance) || 0,
+      Number(data.usedCashback) || 0,
       Number(data.orderCount) || 0,
       Number(data.totalSpent) || 0,
       Number(data.referralCount) || 0,
       data.lastActive || /* @__PURE__ */ new Date(),
-      data.isBlocked ? 1 : 0,
+      isBlocked ? 1 : 0,
       data.forcePasswordChange ? 1 : 0,
       JSON.stringify(data.addresses || [])
     ]
   );
   return findById(id);
 };
-var User_default = { findById, findByEmail, findByResetToken, findAll, create };
+var updateById = async (id, fields) => {
+  const user = await findById(id);
+  if (!user) return null;
+  for (const [field, value] of Object.entries(fields)) {
+    if (field !== "password" && field !== "resetPasswordToken" && field !== "resetPasswordExpire") {
+      user[field] = value;
+    }
+  }
+  await user.save();
+  return findById(id);
+};
+var deleteMany = async (ids) => {
+  const connection = await getPool().getConnection();
+  try {
+    await connection.beginTransaction();
+    const [result] = await connection.execute(
+      `DELETE FROM users WHERE id IN (${ids.map(() => "?").join(", ")})`,
+      ids.map(String)
+    );
+    await connection.commit();
+    return result.affectedRows;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+};
+var User_default = { findById, findByEmail, findByResetToken, findAll, create, updateById, deleteMany };
 
 // backend/src/utils/asyncHandler.js
 var asyncHandler = (fn) => (req, res, next) => {
@@ -598,7 +778,22 @@ var sendTokenResponse = (user, statusCode, res) => {
 init_emailService();
 var import_jsonwebtoken2 = __toESM(require("jsonwebtoken"), 1);
 var registerUser = asyncHandler_default(async (req, res) => {
-  const { name, email, password, phone, companyName, gstin, role } = req.body;
+  const {
+    name,
+    email,
+    password,
+    phone,
+    companyName,
+    panNumber,
+    gstin,
+    referralCode,
+    address,
+    city,
+    state,
+    area,
+    pincode,
+    role
+  } = req.body;
   const emailExists = await User_default.findByEmail(email);
   if (emailExists) {
     return res.status(400).json({
@@ -614,7 +809,18 @@ var registerUser = asyncHandler_default(async (req, res) => {
     phone,
     role: role || "customer",
     companyName: companyName || "",
+    panNumber: panNumber || "",
     gstin: gstin || "",
+    referralCode: referralCode || "",
+    addresses: [{
+      street: address,
+      phone,
+      city,
+      state,
+      area,
+      zipCode: pincode,
+      isDefault: true
+    }],
     status: startingStatus
   });
   if (user) {
@@ -713,6 +919,22 @@ var updateProfile = asyncHandler_default(async (req, res) => {
   }
   user.name = req.body.name || user.name;
   user.phone = req.body.phone || user.phone;
+  if (req.body.addresses !== void 0) {
+    if (!Array.isArray(req.body.addresses)) {
+      res.status(400);
+      throw new Error("Addresses must be an array");
+    }
+    const existingAddresses = user.addresses || [];
+    const addedAddresses = req.body.addresses.filter((address) => !existingAddresses.some((existing) => JSON.stringify(existing) === JSON.stringify(address)));
+    for (const address of addedAddresses) {
+      const phoneDigits = String(address?.phone || "").replace(/\D/g, "");
+      if (!String(address?.street || "").trim() || !String(address?.city || "").trim() || !String(address?.state || "").trim() || !/^\d{6}$/.test(String(address?.zipCode || "").trim()) || phoneDigits.length < 10 || phoneDigits.length > 15) {
+        res.status(400);
+        throw new Error("New addresses require a street address, city, state, valid 6-digit pincode, and valid mobile number");
+      }
+    }
+    user.addresses = req.body.addresses;
+  }
   if (req.body.newPassword) {
     if (!req.body.currentPassword) {
       res.status(400);
@@ -817,6 +1039,201 @@ var getUsers = asyncHandler_default(async (req, res) => {
     users
   });
 });
+var customerFields = [
+  "name",
+  "email",
+  "phone",
+  "role",
+  "companyName",
+  "panNumber",
+  "gstin",
+  "referralCode",
+  "status",
+  "cashbackBalance",
+  "usedCashback",
+  "orderCount",
+  "totalSpent",
+  "referralCount",
+  "lastActive",
+  "isBlocked",
+  "forcePasswordChange",
+  "addresses"
+];
+var blockedStatuses = /* @__PURE__ */ new Set(["suspended", "blocked", "pendingapproval", "pending approval", "inactive", "disabled"]);
+var validateCustomer = (body2, { creating = false, importing = false } = {}) => {
+  if (!body2 || typeof body2 !== "object" || Array.isArray(body2)) {
+    return "Customer data must be an object";
+  }
+  if (creating && !String(body2.name || "").trim()) return "Customer name is required";
+  if (creating && !String(body2.email || "").trim()) return "Customer email is required";
+  if (body2.name !== void 0 && !String(body2.name).trim()) return "Customer name cannot be empty";
+  if (body2.name !== void 0 && String(body2.name).length > 255) return "Customer name cannot exceed 255 characters";
+  if (body2.email !== void 0 && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(body2.email).trim())) {
+    return "A valid customer email is required";
+  }
+  if (body2.email !== void 0 && String(body2.email).trim().length > 254) return "Customer email cannot exceed 254 characters";
+  for (const [field, maxLength] of Object.entries({
+    phone: 64,
+    companyName: 255,
+    panNumber: 10,
+    gstin: 32,
+    referralCode: 64
+  })) {
+    if (body2[field] !== void 0 && body2[field] !== null && (typeof body2[field] !== "string" || body2[field].length > maxLength)) {
+      return `${field} must be a string of at most ${maxLength} characters`;
+    }
+  }
+  if (body2.role !== void 0 && !["customer", "retailer", "wholesaler", "manager", "admin"].includes(String(body2.role))) {
+    return "Role must be customer, retailer, wholesaler, manager, or admin";
+  }
+  if (body2.status !== void 0 && (!String(body2.status).trim() || String(body2.status).length > 32)) {
+    return "Status must contain 1 to 32 characters";
+  }
+  for (const field of ["cashbackBalance", "usedCashback", "totalSpent", "orderCount", "referralCount"]) {
+    if (body2[field] === void 0) continue;
+    const number = Number(body2[field]);
+    if (!Number.isFinite(number) || number < 0 || ["orderCount", "referralCount"].includes(field) && !Number.isInteger(number)) {
+      return `${field} must be a non-negative ${["orderCount", "referralCount"].includes(field) ? "integer" : "number"}`;
+    }
+  }
+  for (const field of ["isBlocked", "forcePasswordChange"]) {
+    if (body2[field] !== void 0 && typeof body2[field] !== "boolean") {
+      return `${field} must be a boolean`;
+    }
+  }
+  if (body2.lastActive !== void 0 && body2.lastActive !== null && Number.isNaN(new Date(body2.lastActive).getTime())) {
+    return "lastActive must be a valid date or null";
+  }
+  if (body2.addresses !== void 0 && !Array.isArray(body2.addresses)) {
+    return "addresses must be an array";
+  }
+  if (!importing && Array.isArray(body2.addresses)) {
+    for (const address of body2.addresses) {
+      const phoneDigits = String(address?.phone || "").replace(/\D/g, "");
+      if (!String(address?.street || "").trim() || !String(address?.city || "").trim() || !String(address?.state || "").trim() || !/^\d{6}$/.test(String(address?.zipCode || "").trim()) || phoneDigits.length < 10 || phoneDigits.length > 15) {
+        return "Each delivery address requires a street address, city, state, valid 6-digit pincode, and valid mobile number";
+      }
+    }
+  }
+  return null;
+};
+var customerFieldsFrom = (body2, { importing = false } = {}) => {
+  const fields = {};
+  for (const field of customerFields) {
+    if (Object.prototype.hasOwnProperty.call(body2, field)) fields[field] = body2[field];
+  }
+  if (fields.email !== void 0) fields.email = String(fields.email).trim().toLowerCase();
+  if (fields.name !== void 0) fields.name = String(fields.name).trim();
+  if (fields.status !== void 0) {
+    const status = String(fields.status).trim().toLowerCase();
+    if (blockedStatuses.has(status)) fields.isBlocked = true;
+    else if (["active", "approved", "enabled"].includes(status)) fields.isBlocked = false;
+  }
+  if (importing) delete fields.password;
+  return fields;
+};
+var respondDatabaseConflict = (res, error) => {
+  if (error.code === "ER_DUP_ENTRY") {
+    return res.status(409).json({ success: false, message: "A customer with this email already exists" });
+  }
+  return res.status(500).json({ success: false, message: "Failed to save customer", error: error.message });
+};
+var createCustomer = asyncHandler_default(async (req, res) => {
+  const validationError = validateCustomer(req.body, { creating: true });
+  if (validationError) return res.status(400).json({ success: false, message: validationError });
+  const fields = customerFieldsFrom(req.body);
+  const suppliedPassword = typeof req.body.password === "string" ? req.body.password : "";
+  const passwordLooksHashed = /^\$2[aby]\$/.test(suppliedPassword);
+  if (suppliedPassword && !passwordLooksHashed && (suppliedPassword.length < 8 || suppliedPassword.length > 72)) {
+    return res.status(400).json({ success: false, message: "Password must be between 8 and 72 characters" });
+  }
+  const password = suppliedPassword && !passwordLooksHashed ? suppliedPassword : import_crypto3.default.randomBytes(32).toString("hex");
+  if (!suppliedPassword || passwordLooksHashed) fields.forcePasswordChange = true;
+  try {
+    const user = await User_default.create({ ...fields, password });
+    return res.status(201).json({ success: true, user });
+  } catch (error) {
+    return respondDatabaseConflict(res, error);
+  }
+});
+var updateCustomer = asyncHandler_default(async (req, res) => {
+  const validationError = validateCustomer(req.body);
+  if (validationError) return res.status(400).json({ success: false, message: validationError });
+  const fields = customerFieldsFrom(req.body);
+  if (!Object.keys(fields).length) {
+    return res.status(400).json({ success: false, message: "At least one supported customer field is required" });
+  }
+  try {
+    const user = await User_default.updateById(req.params.id, fields);
+    if (!user) return res.status(404).json({ success: false, message: "Customer not found" });
+    return res.status(200).json({ success: true, user });
+  } catch (error) {
+    return respondDatabaseConflict(res, error);
+  }
+});
+var deleteCustomer = asyncHandler_default(async (req, res) => {
+  try {
+    if (String(req.params.id) === String(req.user._id)) {
+      return res.status(400).json({ success: false, message: "You cannot delete your own admin account" });
+    }
+    const user = await User_default.findById(req.params.id);
+    if (!user) return res.status(404).json({ success: false, message: "Customer not found" });
+    await User_default.deleteMany([String(req.params.id)]);
+    return res.status(200).json({ success: true, user });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: "Failed to delete customer", error: error.message });
+  }
+});
+var deleteCustomers = asyncHandler_default(async (req, res) => {
+  const { ids } = req.body || {};
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > 500 || ids.some((id) => typeof id !== "string" || !id.trim() || id.length > 64)) {
+    return res.status(400).json({
+      success: false,
+      message: "ids must be a non-empty array of at most 500 valid customer IDs"
+    });
+  }
+  const normalizedIds = [...new Set(ids.map((id) => id.trim()))];
+  if (normalizedIds.includes(String(req.user._id))) {
+    return res.status(400).json({ success: false, message: "You cannot delete your own admin account" });
+  }
+  try {
+    const deletedCount = await User_default.deleteMany(normalizedIds);
+    return res.status(200).json({ success: true, deletedCount, ids: normalizedIds });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: "Failed to delete customers", error: error.message });
+  }
+});
+var importCustomers = asyncHandler_default(async (req, res) => {
+  const input = req.body?.users;
+  if (!Array.isArray(input) || input.length === 0 || input.length > 500) {
+    return res.status(400).json({ success: false, message: "users must be a non-empty array of at most 500 records" });
+  }
+  for (let index = 0; index < input.length; index += 1) {
+    const validationError = validateCustomer(input[index], { creating: true, importing: true });
+    if (validationError) {
+      return res.status(400).json({ success: false, message: `users[${index}]: ${validationError}` });
+    }
+  }
+  try {
+    const users = [];
+    for (const entry of input) {
+      const fields = customerFieldsFrom(entry, { importing: true });
+      const existing = await User_default.findByEmail(fields.email);
+      if (existing) {
+        users.push(await User_default.updateById(existing._id, fields));
+      } else {
+        fields.forcePasswordChange = true;
+        users.push(await User_default.create({
+          ...fields,
+          password: import_crypto3.default.randomBytes(32).toString("hex")
+        }));
+      }
+    }
+    return res.status(200).json({ success: true, users });
+  } catch (error) {
+    return respondDatabaseConflict(res, error);
+  }
+});
 
 // backend/src/middleware/authMiddleware.js
 var import_jsonwebtoken3 = __toESM(require("jsonwebtoken"), 1);
@@ -905,7 +1322,19 @@ var registerValidator = [
   (0, import_express_validator2.body)("name").trim().notEmpty().withMessage("Name is required").isLength({ min: 2, max: 50 }).withMessage("Name must be between 2 and 50 characters").escape(),
   (0, import_express_validator2.body)("email").trim().notEmpty().withMessage("Email is required").isEmail().withMessage("Please provide a valid email address").normalizeEmail(),
   (0, import_express_validator2.body)("password").notEmpty().withMessage("Password is required").isLength({ min: 6 }).withMessage("Password must be at least 6 characters long"),
-  (0, import_express_validator2.body)("phone").optional({ checkFalsy: true }).trim().isMobilePhone().withMessage("Please provide a valid phone number"),
+  (0, import_express_validator2.body)("phone").trim().notEmpty().withMessage("Mobile number is required").matches(/^\+?[0-9\s()-]{10,18}$/).withMessage("Please provide a valid mobile number").bail().custom((value) => {
+    const digits = String(value).replace(/\D/g, "").length;
+    return digits >= 10 && digits <= 15;
+  }).withMessage("Please provide a valid mobile number"),
+  (0, import_express_validator2.body)("companyName").if((0, import_express_validator2.body)("role").equals("wholesaler")).trim().notEmpty().withMessage("Company name is required for business accounts").isLength({ max: 255 }).withMessage("Company name cannot exceed 255 characters"),
+  (0, import_express_validator2.body)("panNumber").optional({ checkFalsy: true }).trim().matches(/^[A-Z]{5}[0-9]{4}[A-Z]$/i).withMessage("Please provide a valid PAN number"),
+  (0, import_express_validator2.body)("gstin").optional({ checkFalsy: true }).trim().matches(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/i).withMessage("Please provide a valid GSTIN"),
+  (0, import_express_validator2.body)("referralCode").trim().notEmpty().withMessage("Referral code is required").bail().isLength({ max: 64 }).withMessage("Referral code cannot exceed 64 characters"),
+  (0, import_express_validator2.body)("address").trim().notEmpty().withMessage("Address is required").isLength({ max: 500 }).withMessage("Address cannot exceed 500 characters"),
+  (0, import_express_validator2.body)("state").trim().notEmpty().withMessage("State is required").isLength({ max: 100 }).withMessage("State cannot exceed 100 characters"),
+  (0, import_express_validator2.body)("city").trim().notEmpty().withMessage("City is required").isLength({ max: 100 }).withMessage("City cannot exceed 100 characters"),
+  (0, import_express_validator2.body)("area").trim().notEmpty().withMessage("Area is required").isLength({ max: 150 }).withMessage("Area cannot exceed 150 characters"),
+  (0, import_express_validator2.body)("pincode").trim().notEmpty().withMessage("Pincode is required").matches(/^[0-9]{6}$/).withMessage("Please provide a valid 6-digit pincode"),
   validateRequest
 ];
 var loginValidator = [
@@ -990,6 +1419,11 @@ router.post("/reset-password/:token", authLimiter, resetPasswordValidator, reset
 router.get("/me", protect, getMe);
 router.put("/profile", protect, updateProfileValidator, updateProfile);
 router.get("/users", protect, adminOrManager, getUsers);
+router.post("/users/import", protect, adminOnly, importCustomers);
+router.post("/users", protect, adminOnly, createCustomer);
+router.delete("/users", protect, adminOnly, deleteCustomers);
+router.put("/users/:id", protect, adminOnly, updateCustomer);
+router.delete("/users/:id", protect, adminOnly, deleteCustomer);
 var authRoutes_default = router;
 
 // backend/src/routes/productRoutes.js
@@ -1053,7 +1487,7 @@ var readFileCatalog = () => {
         import_fs2.default.writeFileSync(catalogFilePath, JSON.stringify([], null, 2), "utf8");
         return initialProducts;
       }
-      return products;
+      return products.map(normalizeDatabaseProduct);
     }
   } catch (error) {
     console.warn("Unable to read shared product catalog:", error.message);
@@ -1088,16 +1522,19 @@ var normalizeDatabaseProduct = (row) => {
     short: row.short ?? row.short_description ?? row.shortDescription ?? "",
     description: row.description ?? row.full_description ?? "",
     specs: parseSpecs(row.specs),
-    image: row.image ?? row.image_url ?? null
+    image: row.image ?? row.image_url ?? null,
+    stock: Number.isInteger(Number(row.stock)) && Number(row.stock) >= 0 ? Number(row.stock) : 0,
+    isActive: row.isActive === void 0 ? true : ![false, 0, "0", "false"].includes(typeof row.isActive === "string" ? row.isActive.toLowerCase() : row.isActive),
+    seoTitle: row.seoTitle ?? row.seo_title ?? "",
+    seoDescription: row.seoDescription ?? row.seo_description ?? "",
+    seoKeywords: row.seoKeywords ?? row.seo_keywords ?? ""
   };
 };
+var isProductActive = (product) => ![false, 0, "0", "false"].includes(
+  typeof product?.isActive === "string" ? product.isActive.toLowerCase() : product?.isActive
+);
 var readSharedCatalog = async () => {
-  const [rows] = await query(
-    `SELECT id, name, sku, category, price, old_price, badge, section,
-            short_description, description, specs
-     FROM products
-     ORDER BY id`
-  );
+  const [rows] = await query("SELECT * FROM products ORDER BY id");
   if (rows.length) return rows.map(normalizeDatabaseProduct);
   return readFileCatalog();
 };
@@ -1109,6 +1546,87 @@ var writeSharedCatalog = (products) => {
   } catch (error) {
     console.warn("Unable to write shared product catalog:", error.message);
     return false;
+  }
+};
+var syncDatabaseCatalog = async (products) => {
+  const connection = await getPool().getConnection();
+  try {
+    await connection.beginTransaction();
+    for (const product of products) {
+      const price = Number(product.price);
+      if (!Number.isFinite(price) || price <= 0) {
+        throw new Error(`Product ${product.id} has an invalid price`);
+      }
+      const stockProvided = Object.prototype.hasOwnProperty.call(product, "stock");
+      const stock = stockProvided ? Number(product.stock) : 0;
+      if (stockProvided && (!Number.isInteger(stock) || stock < 0)) {
+        throw new Error(`Product ${product.id} has an invalid stock value`);
+      }
+      await connection.execute(
+        `INSERT INTO products
+          (id, name, sku, category, price, old_price, badge, section,
+           short_description, description, specs, image, stock, isActive,
+           seoTitle, seoDescription, seoKeywords)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           name = VALUES(name),
+           sku = VALUES(sku),
+           category = VALUES(category),
+           price = VALUES(price),
+           old_price = VALUES(old_price),
+           badge = VALUES(badge),
+           section = VALUES(section),
+           short_description = VALUES(short_description),
+           description = VALUES(description),
+           specs = VALUES(specs),
+           image = IF(?, VALUES(image), products.image),
+           stock = IF(?, VALUES(stock), products.stock),
+           isActive = IF(?, VALUES(isActive), products.isActive),
+           seoTitle = IF(?, VALUES(seoTitle), products.seoTitle),
+           seoDescription = IF(?, VALUES(seoDescription), products.seoDescription),
+           seoKeywords = IF(?, VALUES(seoKeywords), products.seoKeywords)`,
+        [
+          product.id,
+          String(product.name || ""),
+          String(product.sku || ""),
+          String(product.category || ""),
+          price,
+          product.oldPrice ?? product.old_price ?? null,
+          product.badge || null,
+          product.section || null,
+          product.short ?? product.short_description ?? "",
+          product.description || "",
+          JSON.stringify(parseSpecs(product.specs)),
+          product.image ?? null,
+          stock,
+          product.isActive === void 0 ? 1 : product.isActive ? 1 : 0,
+          product.seoTitle ?? product.seo_title ?? null,
+          product.seoDescription ?? product.seo_description ?? null,
+          product.seoKeywords ?? product.seo_keywords ?? null,
+          Object.prototype.hasOwnProperty.call(product, "image") ? 1 : 0,
+          stockProvided ? 1 : 0,
+          Object.prototype.hasOwnProperty.call(product, "isActive") ? 1 : 0,
+          Object.prototype.hasOwnProperty.call(product, "seoTitle") || Object.prototype.hasOwnProperty.call(product, "seo_title") ? 1 : 0,
+          Object.prototype.hasOwnProperty.call(product, "seoDescription") || Object.prototype.hasOwnProperty.call(product, "seo_description") ? 1 : 0,
+          Object.prototype.hasOwnProperty.call(product, "seoKeywords") || Object.prototype.hasOwnProperty.call(product, "seo_keywords") ? 1 : 0
+        ]
+      );
+    }
+    const productIds = products.map((product) => String(product.id));
+    if (productIds.length) {
+      await connection.execute(
+        `DELETE FROM products WHERE id NOT IN (${productIds.map(() => "?").join(", ")})`,
+        productIds
+      );
+    } else {
+      await connection.execute("DELETE FROM products");
+    }
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
   }
 };
 var router2 = import_express2.default.Router();
@@ -1182,7 +1700,7 @@ router2.get("/categories", async (req, res) => {
   try {
     const liveProducts = await readSharedCatalog();
     const categoriesSet = /* @__PURE__ */ new Set();
-    liveProducts.forEach((p) => {
+    liveProducts.filter(isProductActive).forEach((p) => {
       if (p.category) categoriesSet.add(p.category);
     });
     const categories = ["All", ...Array.from(categoriesSet).sort()];
@@ -1202,7 +1720,7 @@ router2.get("/featured", async (req, res) => {
   try {
     const imageMap = await getImageMap();
     const liveProducts = await readSharedCatalog();
-    const featured = liveProducts.filter((p) => p.section === "featured" || p.badge === "Popular" || p.badge === "Best Seller").slice(0, 12).map((p) => ({
+    const featured = liveProducts.filter(isProductActive).filter((p) => p.section === "featured" || p.badge === "Popular" || p.badge === "Best Seller").slice(0, 12).map((p) => ({
       ...p,
       image: imageMap[p.slug] || p.image || null
     }));
@@ -1258,23 +1776,35 @@ router2.post("/image", protect, adminOrManager, upload.single("image"), async (r
     });
   }
 });
-router2.post("/sync", async (req, res) => {
+router2.post("/sync", protect, adminOrManager, async (req, res) => {
   try {
-    const { products: incomingProducts } = req.body;
-    if (!Array.isArray(incomingProducts)) {
-      return res.status(400).json({ success: false, message: "A products array is required" });
+    const { products: incomingProducts } = req.body || {};
+    if (!Array.isArray(incomingProducts) || incomingProducts.some((product) => {
+      const price = Number(product?.price);
+      const stockInput = product?.stock;
+      const stock = stockInput === void 0 ? null : Number(stockInput);
+      const validId = typeof product?.id === "string" && product.id.trim() !== "" || typeof product?.id === "number" && Number.isFinite(product.id);
+      const stockHasValidType = stockInput === void 0 || typeof stockInput === "number" || typeof stockInput === "string" && stockInput.trim() !== "";
+      return !product || typeof product !== "object" || Array.isArray(product) || !validId || !String(product.name || "").trim() || !Number.isFinite(price) || price <= 0 || !stockHasValidType || stock !== null && (!Number.isInteger(stock) || stock < 0) || product.isActive !== void 0 && typeof product.isActive !== "boolean" || ["seoTitle", "seoDescription", "seoKeywords"].some((field) => product[field] !== void 0 && typeof product[field] !== "string");
+    })) {
+      return res.status(400).json({
+        success: false,
+        message: "Products require an ID, a name, a positive price, non-negative integer stock, boolean isActive, and string SEO fields"
+      });
     }
-    const saved = writeSharedCatalog(incomingProducts);
-    if (!saved) {
-      return res.status(500).json({ success: false, message: "Failed to save shared catalog" });
+    await syncDatabaseCatalog(incomingProducts);
+    const syncedProducts = await readSharedCatalog();
+    if (!writeSharedCatalog(syncedProducts)) {
+      console.warn("Product catalog synced to MySQL but its JSON snapshot could not be updated");
     }
     res.status(200).json({
       success: true,
-      message: "Shared catalog synced successfully",
+      message: "Product catalog synced successfully",
       count: incomingProducts.length,
-      products: incomingProducts
+      products: syncedProducts
     });
   } catch (error) {
+    console.error("Unable to sync product catalog:", error.message);
     res.status(500).json({ success: false, message: "Failed to sync products", error: error.message });
   }
 });
@@ -1283,7 +1813,7 @@ router2.get("/", async (req, res) => {
     const { search, category, section, badge, limit = 50, page = 1 } = req.query;
     const imageMap = await getImageMap();
     const liveProducts = await readSharedCatalog();
-    let filtered = liveProducts;
+    let filtered = liveProducts.filter(isProductActive);
     if (category && category.toLowerCase() !== "all") {
       const targetCat = category.toLowerCase();
       filtered = filtered.filter((p) => p.category && p.category.toLowerCase() === targetCat);
@@ -1324,6 +1854,22 @@ router2.get("/", async (req, res) => {
     });
   }
 });
+router2.get("/admin", protect, adminOrManager, async (req, res) => {
+  try {
+    const imageMap = await getImageMap();
+    const products = (await readSharedCatalog()).map((product) => ({
+      ...product,
+      image: imageMap[product.slug] || product.image || null
+    }));
+    return res.status(200).json({ success: true, count: products.length, products });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Failed to retrieve admin products",
+      error: error.message
+    });
+  }
+});
 router2.get("/:idOrSlug", async (req, res) => {
   try {
     const { idOrSlug } = req.params;
@@ -1336,6 +1882,12 @@ router2.get("/:idOrSlug", async (req, res) => {
       return res.status(404).json({
         success: false,
         message: "Product not found"
+      });
+    }
+    if (!isProductActive(product)) {
+      return res.status(404).json({
+        success: false,
+        message: "Product is unavailable"
       });
     }
     res.status(200).json({
@@ -1371,15 +1923,19 @@ var parseItems = (items) => {
     return [];
   }
 };
-var mapOrder = (row) => ({
-  ...row,
-  _id: row.id,
-  items: parseItems(row.items),
-  totalAmount: Number(row.totalAmount)
-});
+var mapOrder = (row, includePrivateNote = true) => {
+  const order = {
+    ...row,
+    _id: row.id,
+    items: parseItems(row.items),
+    totalAmount: Number(row.totalAmount)
+  };
+  if (!includePrivateNote) delete order.privateNote;
+  return order;
+};
 var find2 = async ({ customerEmail } = {}) => {
   const [rows] = customerEmail ? await query("SELECT * FROM orders WHERE LOWER(customerEmail) = ? ORDER BY createdAt DESC", [String(customerEmail).trim().toLowerCase()]) : await query("SELECT * FROM orders ORDER BY createdAt DESC");
-  return rows.map(mapOrder);
+  return rows.map((row) => mapOrder(row, !customerEmail));
 };
 var findById2 = async (id) => {
   const [rows] = await query(
@@ -1392,9 +1948,9 @@ var create2 = async (data) => {
   const id = (0, import_crypto5.randomBytes)(12).toString("hex");
   await query(
     `INSERT INTO orders
-      (id, orderId, customerName, customerEmail, customerPhone, shippingAddress,
-       items, totalAmount, status, paymentMethod)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, orderId, customerName, customerEmail, customerPhone, shippingAddress, shippingPincode,
+       items, totalAmount, status, paymentMethod, couponApplied, trackingNumber, privateNote)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       data.orderId,
@@ -1402,13 +1958,81 @@ var create2 = async (data) => {
       data.customerEmail,
       data.customerPhone,
       data.shippingAddress,
+      data.shippingPincode,
       JSON.stringify(data.items),
       Number(data.totalAmount),
       data.status || "Pending",
-      data.paymentMethod || "COD"
+      data.paymentMethod || "COD",
+      data.couponApplied || null,
+      data.trackingNumber || null,
+      data.privateNote || null
     ]
   );
   return findById2(id);
+};
+var updateDetails = async (id, details) => {
+  await query(
+    `UPDATE orders SET trackingNumber = ?, privateNote = ?
+     WHERE id = ? OR orderId = ?`,
+    [details.trackingNumber ?? null, details.privateNote ?? null, String(id), String(id)]
+  );
+  return findById2(id);
+};
+var upsertMany = async (orders) => {
+  const connection = await getPool().getConnection();
+  try {
+    await connection.beginTransaction();
+    const savedOrders = [];
+    for (const order of orders) {
+      await connection.execute(
+        `INSERT INTO orders
+          (id, orderId, customerName, customerEmail, customerPhone, shippingAddress, shippingPincode,
+           items, totalAmount, status, paymentMethod, couponApplied, trackingNumber, privateNote)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           customerName = VALUES(customerName),
+           customerEmail = VALUES(customerEmail),
+           customerPhone = VALUES(customerPhone),
+           shippingAddress = VALUES(shippingAddress),
+           shippingPincode = VALUES(shippingPincode),
+           items = VALUES(items),
+           totalAmount = VALUES(totalAmount),
+           status = VALUES(status),
+           paymentMethod = VALUES(paymentMethod),
+           couponApplied = VALUES(couponApplied),
+           trackingNumber = VALUES(trackingNumber),
+           privateNote = VALUES(privateNote)`,
+        [
+          (0, import_crypto5.randomBytes)(12).toString("hex"),
+          order.orderId,
+          order.customerName,
+          order.customerEmail,
+          order.customerPhone,
+          order.shippingAddress,
+          order.shippingPincode || "",
+          JSON.stringify(order.items),
+          Number(order.totalAmount),
+          order.status || "Pending",
+          order.paymentMethod || "COD",
+          order.couponApplied || null,
+          order.trackingNumber || null,
+          order.privateNote || null
+        ]
+      );
+      const [rows] = await connection.execute(
+        "SELECT * FROM orders WHERE orderId = ? LIMIT 1",
+        [order.orderId]
+      );
+      savedOrders.push(mapOrder(rows[0]));
+    }
+    await connection.commit();
+    return savedOrders;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 };
 var updateStatus = async (id, status) => {
   await query(
@@ -1424,7 +2048,7 @@ var deleteById = async (id) => {
   );
   return result.affectedRows > 0;
 };
-var Order_default = { find: find2, findById: findById2, create: create2, updateStatus, deleteById };
+var Order_default = { find: find2, findById: findById2, create: create2, updateStatus, updateDetails, upsertMany, deleteById };
 
 // backend/src/routes/orderRoutes.js
 var router3 = import_express3.default.Router();
@@ -1462,11 +2086,22 @@ router3.get("/my-orders", protect, async (req, res) => {
 });
 router3.post("/", async (req, res) => {
   try {
-    const { customerName, customerEmail, customerPhone, shippingAddress, items, totalAmount, paymentMethod } = req.body;
-    if (!customerName || !customerEmail || !customerPhone || !shippingAddress || !items || !items.length || !totalAmount) {
+    const {
+      customerName,
+      customerEmail,
+      customerPhone,
+      shippingAddress,
+      shippingPincode,
+      items,
+      totalAmount,
+      paymentMethod,
+      couponApplied
+    } = req.body;
+    const phoneDigits = String(customerPhone || "").replace(/\D/g, "");
+    if (!String(customerName || "").trim() || !String(customerEmail || "").trim() || phoneDigits.length < 10 || phoneDigits.length > 15 || !String(shippingAddress || "").trim() || !/^\d{6}$/.test(String(shippingPincode || "").trim()) || !items || !items.length || !totalAmount || couponApplied !== void 0 && couponApplied !== null && (typeof couponApplied !== "string" || couponApplied.length > 128)) {
       return res.status(400).json({
         success: false,
-        message: "Please provide all required checkout fields."
+        message: "Please provide valid checkout fields."
       });
     }
     const orderId = `JIT-${Math.floor(1e4 + Math.random() * 9e4)}`;
@@ -1475,10 +2110,12 @@ router3.post("/", async (req, res) => {
       customerName,
       customerEmail: String(customerEmail).trim().toLowerCase(),
       customerPhone,
-      shippingAddress,
+      shippingAddress: String(shippingAddress).trim(),
+      shippingPincode: String(shippingPincode).trim(),
       items,
       totalAmount,
       paymentMethod: paymentMethod || "COD",
+      couponApplied: couponApplied ? couponApplied.trim().toUpperCase() : null,
       status: "Pending"
     });
     res.status(201).json({
@@ -1510,10 +2147,82 @@ router3.get("/", protectAdminRoute, async (req, res) => {
     });
   }
 });
+router3.post("/import", protectAdminRoute, async (req, res) => {
+  const input = req.body?.orders;
+  if (!Array.isArray(input) || input.length === 0 || input.length > 1e3) {
+    return res.status(400).json({
+      success: false,
+      message: "orders must be a non-empty array of at most 1000 records"
+    });
+  }
+  const allowedStatuses = ["Pending", "Processing", "Shipped", "Delivered", "Cancelled", "Returned"];
+  const orders = [];
+  for (let index = 0; index < input.length; index += 1) {
+    const row = input[index];
+    const orderId = row?.orderId ?? row?.order_id;
+    const totalAmount = Number(row?.totalAmount ?? row?.total_amount);
+    if (!row || typeof row !== "object" || Array.isArray(row) || !String(orderId || "").trim() || String(orderId).length > 64 || !Array.isArray(row.items) || !Number.isFinite(totalAmount) || totalAmount < 0 || row.status !== void 0 && !allowedStatuses.includes(row.status) || row.couponApplied !== void 0 && row.couponApplied !== null && (typeof row.couponApplied !== "string" || row.couponApplied.length > 128) || (row.shippingPincode ?? row.shipping_pincode) && !/^\d{6}$/.test(String(row.shippingPincode ?? row.shipping_pincode)) || row.trackingNumber !== void 0 && typeof row.trackingNumber !== "string" || row.privateNote !== void 0 && typeof row.privateNote !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: `orders[${index}] has invalid required fields`
+      });
+    }
+    orders.push({
+      orderId: String(orderId).trim(),
+      customerName: String(row.customerName ?? row.customer_name ?? ""),
+      customerEmail: String(row.customerEmail ?? row.customer_email ?? "").trim().toLowerCase(),
+      customerPhone: String(row.customerPhone ?? row.customer_phone ?? ""),
+      shippingAddress: String(row.shippingAddress ?? row.shipping_address ?? ""),
+      shippingPincode: String(row.shippingPincode ?? row.shipping_pincode ?? ""),
+      items: row.items,
+      totalAmount,
+      status: row.status || "Pending",
+      paymentMethod: String(row.paymentMethod ?? row.payment_method ?? "COD"),
+      couponApplied: row.couponApplied ?? row.coupon_applied ?? null,
+      trackingNumber: row.trackingNumber || null,
+      privateNote: row.privateNote || null
+    });
+  }
+  try {
+    const savedOrders = await Order_default.upsertMany(orders);
+    return res.status(200).json({ success: true, count: savedOrders.length, orders: savedOrders });
+  } catch (error) {
+    const conflict = error.code === "ER_DUP_ENTRY";
+    return res.status(conflict ? 409 : 500).json({
+      success: false,
+      message: conflict ? "One or more order IDs conflict with existing records" : "Failed to import orders",
+      error: error.message
+    });
+  }
+});
+router3.put("/:id/details", protectAdminRoute, async (req, res) => {
+  const { trackingNumber, privateNote } = req.body || {};
+  if (trackingNumber !== void 0 && trackingNumber !== null && (typeof trackingNumber !== "string" || trackingNumber.length > 128) || privateNote !== void 0 && privateNote !== null && typeof privateNote !== "string" || trackingNumber === void 0 && privateNote === void 0) {
+    return res.status(400).json({
+      success: false,
+      message: "Provide trackingNumber (up to 128 characters) and/or privateNote"
+    });
+  }
+  try {
+    const existing = await Order_default.findById(req.params.id);
+    if (!existing) return res.status(404).json({ success: false, message: "Order not found." });
+    const order = await Order_default.updateDetails(req.params.id, {
+      trackingNumber: trackingNumber === void 0 ? existing.trackingNumber : trackingNumber,
+      privateNote: privateNote === void 0 ? existing.privateNote : privateNote
+    });
+    return res.status(200).json({ success: true, message: "Order details updated successfully.", order });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Failed to update order details.",
+      error: error.message
+    });
+  }
+});
 router3.put("/:id/status", protectAdminRoute, async (req, res) => {
   try {
     const { status } = req.body;
-    const allowedStatuses = ["Pending", "Processing", "Shipped", "Delivered", "Cancelled"];
+    const allowedStatuses = ["Pending", "Processing", "Shipped", "Delivered", "Cancelled", "Returned"];
     if (!status || !allowedStatuses.includes(status)) {
       return res.status(400).json({
         success: false,
@@ -1606,11 +2315,332 @@ Thank you for choosing IT SAATHI.`,
 });
 var orderRoutes_default = router3;
 
-// backend/src/routes/enquiryRoutes.js
+// backend/src/routes/invoiceRoutes.js
 var import_express4 = __toESM(require("express"), 1);
 
-// backend/src/models/Enquiry.js
+// backend/src/models/Invoice.js
 var import_crypto6 = require("crypto");
+var mapInvoice = (row) => {
+  let data = {};
+  try {
+    data = typeof row.data === "string" ? JSON.parse(row.data) : row.data || {};
+  } catch {
+    data = {};
+  }
+  return {
+    ...data,
+    id: row.id,
+    _id: row.id,
+    invoiceNumber: row.invoiceNumber,
+    status: row.status,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt
+  };
+};
+var findAll2 = async () => {
+  const [rows] = await query("SELECT * FROM saved_invoices ORDER BY updatedAt DESC");
+  return rows.map(mapInvoice);
+};
+var findById3 = async (id) => {
+  const [rows] = await query(
+    "SELECT * FROM saved_invoices WHERE id = ? OR invoiceNumber = ? LIMIT 1",
+    [String(id), String(id)]
+  );
+  return rows[0] ? mapInvoice(rows[0]) : null;
+};
+var upsert = async (data) => {
+  const existing = await findById3(data.invoiceNumber);
+  const id = existing?._id || (0, import_crypto6.randomBytes)(12).toString("hex");
+  await query(
+    `INSERT INTO saved_invoices (id, invoiceNumber, status, data)
+     VALUES (?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE status = VALUES(status), data = VALUES(data)`,
+    [id, data.invoiceNumber, data.status || "saved", JSON.stringify(data)]
+  );
+  return findById3(data.invoiceNumber);
+};
+var upsertMany2 = async (invoices) => {
+  const connection = await getPool().getConnection();
+  try {
+    await connection.beginTransaction();
+    const savedInvoices = [];
+    for (const invoice of invoices) {
+      await connection.execute(
+        `INSERT INTO saved_invoices (id, invoiceNumber, status, data)
+         VALUES (?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE status = VALUES(status), data = VALUES(data)`,
+        [
+          (0, import_crypto6.randomBytes)(12).toString("hex"),
+          invoice.invoiceNumber,
+          invoice.status || "saved",
+          JSON.stringify(invoice)
+        ]
+      );
+      const [rows] = await connection.execute(
+        "SELECT * FROM saved_invoices WHERE invoiceNumber = ? LIMIT 1",
+        [invoice.invoiceNumber]
+      );
+      savedInvoices.push(mapInvoice(rows[0]));
+    }
+    await connection.commit();
+    return savedInvoices;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+};
+var updateById2 = async (id, data) => {
+  const existing = await findById3(id);
+  if (!existing) return null;
+  await query(
+    "UPDATE saved_invoices SET invoiceNumber = ?, status = ?, data = ? WHERE id = ?",
+    [data.invoiceNumber, data.status || "saved", JSON.stringify(data), existing._id]
+  );
+  return findById3(existing._id);
+};
+var deleteById2 = async (id) => {
+  const [result] = await query(
+    "DELETE FROM saved_invoices WHERE id = ? OR invoiceNumber = ?",
+    [String(id), String(id)]
+  );
+  return result.affectedRows > 0;
+};
+var Invoice_default = { findAll: findAll2, findById: findById3, upsert, upsertMany: upsertMany2, updateById: updateById2, deleteById: deleteById2 };
+
+// backend/src/routes/invoiceRoutes.js
+var router4 = import_express4.default.Router();
+var admin = [protect, adminOrManager];
+var invoicePayload = (body2) => body2 && body2.invoice && typeof body2.invoice === "object" && !Array.isArray(body2.invoice) ? body2.invoice : body2;
+var validInvoiceNumber = (value) => typeof value === "string" && value.trim().length > 0 && value.trim().length <= 128;
+var validStatus = (value) => value === void 0 || ["draft", "saved"].includes(value);
+var validateInvoice = (invoice, index = null) => {
+  const prefix = index === null ? "" : `invoices[${index}]: `;
+  if (!invoice || typeof invoice !== "object" || Array.isArray(invoice) || !validInvoiceNumber(invoice.invoiceNumber)) {
+    return `${prefix}a valid invoiceNumber is required`;
+  }
+  if (!validStatus(invoice.status)) return `${prefix}status must be draft or saved`;
+  return null;
+};
+router4.get("/", ...admin, async (req, res) => {
+  try {
+    const invoices = await Invoice_default.findAll();
+    return res.status(200).json({ success: true, invoices });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Failed to retrieve saved invoices",
+      error: error.message
+    });
+  }
+});
+router4.post("/", ...admin, async (req, res) => {
+  const invoice = invoicePayload(req.body);
+  const validationError = validateInvoice(invoice);
+  if (validationError) {
+    return res.status(400).json({
+      success: false,
+      message: validationError
+    });
+  }
+  try {
+    const savedInvoice = await Invoice_default.upsert({
+      ...invoice,
+      invoiceNumber: invoice.invoiceNumber.trim(),
+      status: invoice.status || "saved"
+    });
+    return res.status(200).json({ success: true, invoice: savedInvoice });
+  } catch (error) {
+    return res.status(error.code === "ER_DUP_ENTRY" ? 409 : 500).json({
+      success: false,
+      message: "Failed to save invoice",
+      error: error.message
+    });
+  }
+});
+router4.post("/import", ...admin, async (req, res) => {
+  const input = req.body?.invoices;
+  if (!Array.isArray(input) || input.length === 0 || input.length > 500) {
+    return res.status(400).json({
+      success: false,
+      message: "invoices must be a non-empty array of at most 500 records"
+    });
+  }
+  for (let index = 0; index < input.length; index += 1) {
+    const validationError = validateInvoice(input[index], index);
+    if (validationError) return res.status(400).json({ success: false, message: validationError });
+  }
+  try {
+    const invoices = await Invoice_default.upsertMany(input.map((invoice) => ({
+      ...invoice,
+      invoiceNumber: invoice.invoiceNumber.trim(),
+      status: invoice.status || "saved"
+    })));
+    return res.status(200).json({ success: true, count: invoices.length, invoices });
+  } catch (error) {
+    return res.status(error.code === "ER_DUP_ENTRY" ? 409 : 500).json({
+      success: false,
+      message: "Failed to import invoices",
+      error: error.message
+    });
+  }
+});
+router4.put("/:id", ...admin, async (req, res) => {
+  const invoice = invoicePayload(req.body);
+  if (!invoice || typeof invoice !== "object" || Array.isArray(invoice)) {
+    return res.status(400).json({ success: false, message: "Invoice data must be an object" });
+  }
+  try {
+    const existing = await Invoice_default.findById(req.params.id);
+    if (!existing) return res.status(404).json({ success: false, message: "Saved invoice not found" });
+    const updatedData = {
+      ...existing,
+      ...invoice,
+      invoiceNumber: invoice.invoiceNumber === void 0 ? existing.invoiceNumber : invoice.invoiceNumber,
+      status: invoice.status === void 0 ? existing.status : invoice.status
+    };
+    const validationError = validateInvoice(updatedData);
+    if (validationError) return res.status(400).json({ success: false, message: validationError });
+    updatedData.invoiceNumber = updatedData.invoiceNumber.trim();
+    const updatedInvoice = await Invoice_default.updateById(req.params.id, updatedData);
+    return res.status(200).json({ success: true, invoice: updatedInvoice });
+  } catch (error) {
+    return res.status(error.code === "ER_DUP_ENTRY" ? 409 : 500).json({
+      success: false,
+      message: "Failed to update invoice",
+      error: error.message
+    });
+  }
+});
+router4.delete("/:id", ...admin, async (req, res) => {
+  try {
+    const deleted = await Invoice_default.deleteById(req.params.id);
+    if (!deleted) return res.status(404).json({ success: false, message: "Saved invoice not found" });
+    return res.status(200).json({ success: true, message: "Saved invoice deleted successfully" });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Failed to delete invoice",
+      error: error.message
+    });
+  }
+});
+var invoiceRoutes_default = router4;
+
+// backend/src/routes/couponRoutes.js
+var import_express5 = __toESM(require("express"), 1);
+var router5 = import_express5.default.Router();
+router5.post("/validate", async (req, res) => {
+  const code = typeof req.body?.code === "string" ? req.body.code.trim().toUpperCase() : "";
+  const purchaseAmount = Number(
+    req.body?.cartTotal ?? req.body?.subtotal ?? req.body?.purchaseAmount ?? req.body?.amount
+  );
+  if (!code || code.length > 128 || !Number.isFinite(purchaseAmount) || purchaseAmount < 0) {
+    return res.status(400).json({
+      success: false,
+      valid: false,
+      message: "Provide a coupon code and a non-negative cartTotal"
+    });
+  }
+  try {
+    const [rows] = await query("SELECT state FROM admin_state WHERE id = 1 LIMIT 1");
+    if (!rows.length) {
+      return res.status(200).json({ success: true, valid: false, message: "Coupon not found" });
+    }
+    const state = typeof rows[0].state === "string" ? JSON.parse(rows[0].state) : rows[0].state;
+    const coupons = Array.isArray(state?.coupons) ? state.coupons : [];
+    const coupon = coupons.find((item) => String(item?.code || "").trim().toUpperCase() === code);
+    if (!coupon) {
+      return res.status(200).json({ success: true, valid: false, message: "Coupon not found" });
+    }
+    if (String(coupon.status || "").toLowerCase() !== "active") {
+      return res.status(200).json({ success: true, valid: false, message: "Coupon is inactive" });
+    }
+    const minPurchase = Number(coupon.minPurchase || 0);
+    const maxUsage = coupon.maxUsage === void 0 || coupon.maxUsage === null || coupon.maxUsage === "" ? null : Number(coupon.maxUsage);
+    const usageCount = Number(coupon.usageCount || 0);
+    const discountAmount = Number(coupon.discountAmount);
+    const discountType = String(coupon.discountType || "").toLowerCase();
+    if (!Number.isFinite(minPurchase) || minPurchase < 0 || maxUsage !== null && (!Number.isInteger(maxUsage) || maxUsage < 0) || !Number.isInteger(usageCount) || usageCount < 0 || !Number.isFinite(discountAmount) || discountAmount <= 0 || !["percentage", "flat"].includes(discountType)) {
+      return res.status(200).json({ success: true, valid: false, message: "Coupon configuration is invalid" });
+    }
+    if (purchaseAmount < minPurchase) {
+      return res.status(200).json({
+        success: true,
+        valid: false,
+        message: `Minimum purchase of ${minPurchase} is required`,
+        minPurchase
+      });
+    }
+    if (maxUsage !== null && usageCount >= maxUsage) {
+      return res.status(200).json({ success: true, valid: false, message: "Coupon usage limit has been reached" });
+    }
+    const result = {
+      code: String(coupon.code).trim().toUpperCase(),
+      discountType,
+      discountAmount,
+      minPurchase,
+      maxUsage,
+      usageCount,
+      status: coupon.status
+    };
+    return res.status(200).json({
+      success: true,
+      valid: true,
+      coupon: result,
+      discountType,
+      discountAmount
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      valid: false,
+      message: "Failed to validate coupon",
+      error: error.message
+    });
+  }
+});
+var couponRoutes_default = router5;
+
+// backend/src/routes/storeRoutes.js
+var import_express6 = __toESM(require("express"), 1);
+var router6 = import_express6.default.Router();
+router6.get("/content", async (req, res) => {
+  try {
+    const [rows] = await query("SELECT state FROM admin_state WHERE id = 1 LIMIT 1");
+    const storedState = rows.length ? typeof rows[0].state === "string" ? JSON.parse(rows[0].state) : rows[0].state : {};
+    const state = storedState && typeof storedState === "object" ? storedState : {};
+    const activeItems = (items) => (Array.isArray(items) ? items : []).filter((item) => item && typeof item === "object" && (!item.status || String(item.status).toLowerCase() === "active"));
+    const publishedPosts = (items) => (Array.isArray(items) ? items : []).filter((item) => item && typeof item === "object" && (!item.status || ["active", "published"].includes(String(item.status).toLowerCase())));
+    return res.status(200).json({
+      success: true,
+      content: {
+        banners: activeItems(state.banners),
+        blogs: publishedPosts(state.blogs),
+        brands: activeItems(state.brands),
+        categories: activeItems(state.categories),
+        faqs: activeItems(state.faqs),
+        testimonials: (Array.isArray(state.testimonials) ? state.testimonials : []).filter(
+          (item) => item && typeof item === "object" && String(item.status || "").toLowerCase() === "approved"
+        )
+      }
+    });
+  } catch (error) {
+    console.error("Unable to load public store content:", error.message);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to load store content"
+    });
+  }
+});
+var storeRoutes_default = router6;
+
+// backend/src/routes/enquiryRoutes.js
+var import_express7 = __toESM(require("express"), 1);
+
+// backend/src/models/Enquiry.js
+var import_crypto7 = require("crypto");
 var mapEnquiry = (row) => ({
   ...row,
   _id: row.id,
@@ -1621,7 +2651,7 @@ var find3 = async () => {
   const [rows] = await query("SELECT * FROM enquiries ORDER BY createdAt DESC");
   return rows.map(mapEnquiry);
 };
-var findById3 = async (id) => {
+var findById4 = async (id) => {
   const [rows] = await query(
     "SELECT * FROM enquiries WHERE id = ? OR enquiryId = ? LIMIT 1",
     [String(id), String(id)]
@@ -1629,7 +2659,7 @@ var findById3 = async (id) => {
   return rows[0] ? mapEnquiry(rows[0]) : null;
 };
 var create3 = async (data) => {
-  const id = (0, import_crypto6.randomBytes)(12).toString("hex");
+  const id = (0, import_crypto7.randomBytes)(12).toString("hex");
   await query(
     `INSERT INTO enquiries
       (id, enquiryId, name, email, phone, city, subject, inquiryType, message,
@@ -1650,26 +2680,78 @@ var create3 = async (data) => {
       data.status || "New"
     ]
   );
-  return findById3(id);
+  return findById4(id);
+};
+var upsertMany3 = async (enquiries) => {
+  const connection = await getPool().getConnection();
+  try {
+    await connection.beginTransaction();
+    const savedEnquiries = [];
+    for (const enquiry of enquiries) {
+      await connection.execute(
+        `INSERT INTO enquiries
+          (id, enquiryId, name, email, phone, city, subject, inquiryType, message,
+           needCallback, bulkPricing, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           name = VALUES(name),
+           email = VALUES(email),
+           phone = VALUES(phone),
+           city = VALUES(city),
+           subject = VALUES(subject),
+           inquiryType = VALUES(inquiryType),
+           message = VALUES(message),
+           needCallback = VALUES(needCallback),
+           bulkPricing = VALUES(bulkPricing),
+           status = VALUES(status)`,
+        [
+          (0, import_crypto7.randomBytes)(12).toString("hex"),
+          enquiry.enquiryId,
+          enquiry.name,
+          enquiry.email,
+          enquiry.phone,
+          enquiry.city,
+          enquiry.subject,
+          enquiry.inquiryType,
+          enquiry.message,
+          enquiry.needCallback ? 1 : 0,
+          enquiry.bulkPricing ? 1 : 0,
+          enquiry.status
+        ]
+      );
+      const [rows] = await connection.execute(
+        "SELECT * FROM enquiries WHERE enquiryId = ? LIMIT 1",
+        [enquiry.enquiryId]
+      );
+      savedEnquiries.push(mapEnquiry(rows[0]));
+    }
+    await connection.commit();
+    return savedEnquiries;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 };
 var updateStatus2 = async (id, status) => {
   await query(
     "UPDATE enquiries SET status = ? WHERE id = ? OR enquiryId = ?",
     [status, String(id), String(id)]
   );
-  return findById3(id);
+  return findById4(id);
 };
-var deleteById2 = async (id) => {
+var deleteById3 = async (id) => {
   const [result] = await query(
     "DELETE FROM enquiries WHERE id = ? OR enquiryId = ?",
     [String(id), String(id)]
   );
   return result.affectedRows > 0;
 };
-var Enquiry_default = { find: find3, findById: findById3, create: create3, updateStatus: updateStatus2, deleteById: deleteById2 };
+var Enquiry_default = { find: find3, findById: findById4, create: create3, upsertMany: upsertMany3, updateStatus: updateStatus2, deleteById: deleteById3 };
 
 // backend/src/routes/enquiryRoutes.js
-var router4 = import_express4.default.Router();
+var router7 = import_express7.default.Router();
 var protectAdminRoute2 = async (req, res, next) => {
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader === "Bearer demo-token") {
@@ -1685,7 +2767,54 @@ var protectAdminRoute2 = async (req, res, next) => {
     adminOrManager(req, res, next);
   });
 };
-router4.post("/", async (req, res) => {
+router7.post("/import", protectAdminRoute2, async (req, res) => {
+  const input = req.body?.enquiries;
+  if (!Array.isArray(input) || input.length === 0 || input.length > 1e3) {
+    return res.status(400).json({
+      success: false,
+      message: "enquiries must be a non-empty array of at most 1000 records"
+    });
+  }
+  const allowedStatuses = ["New", "In Progress", "Contacted", "Resolved", "Closed"];
+  const enquiries = [];
+  for (let index = 0; index < input.length; index += 1) {
+    const row = input[index];
+    if (!row || typeof row !== "object" || Array.isArray(row) || !String(row.enquiryId || "").trim() || String(row.enquiryId).length > 64 || row.status !== void 0 && !allowedStatuses.includes(row.status)) {
+      return res.status(400).json({
+        success: false,
+        message: `enquiries[${index}] requires an enquiryId and a valid status`
+      });
+    }
+    enquiries.push({
+      enquiryId: String(row.enquiryId).trim(),
+      name: String(row.name || ""),
+      email: String(row.email || ""),
+      phone: String(row.phone || ""),
+      city: String(row.city || ""),
+      subject: String(row.subject || "General Inquiry"),
+      inquiryType: String(row.inquiryType || "Product Inquiry"),
+      message: String(row.message || ""),
+      needCallback: row.needCallback === true,
+      bulkPricing: row.bulkPricing === true,
+      status: row.status || "New"
+    });
+  }
+  try {
+    const savedEnquiries = await Enquiry_default.upsertMany(enquiries);
+    return res.status(200).json({
+      success: true,
+      count: savedEnquiries.length,
+      enquiries: savedEnquiries
+    });
+  } catch (error) {
+    return res.status(error.code === "ER_DUP_ENTRY" ? 409 : 500).json({
+      success: false,
+      message: "Failed to import enquiries",
+      error: error.message
+    });
+  }
+});
+router7.post("/", async (req, res) => {
   try {
     const { name, email, phone, city, subject, inquiryType, message, needCallback, bulkPricing } = req.body;
     if (!name || !email || !phone || !message) {
@@ -1722,7 +2851,7 @@ router4.post("/", async (req, res) => {
     });
   }
 });
-router4.get("/", protectAdminRoute2, async (req, res) => {
+router7.get("/", protectAdminRoute2, async (req, res) => {
   try {
     const enquiries = await Enquiry_default.find({});
     enquiries.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
@@ -1738,7 +2867,7 @@ router4.get("/", protectAdminRoute2, async (req, res) => {
     });
   }
 });
-router4.put("/:id/status", protectAdminRoute2, async (req, res) => {
+router7.put("/:id/status", protectAdminRoute2, async (req, res) => {
   try {
     const { status } = req.body;
     const allowedStatuses = ["New", "In Progress", "Contacted", "Resolved", "Closed"];
@@ -1768,7 +2897,7 @@ router4.put("/:id/status", protectAdminRoute2, async (req, res) => {
     });
   }
 });
-router4.delete("/:id", protectAdminRoute2, async (req, res) => {
+router7.delete("/:id", protectAdminRoute2, async (req, res) => {
   try {
     const enquiry = await Enquiry_default.findById(req.params.id);
     if (!enquiry) {
@@ -1790,13 +2919,13 @@ router4.delete("/:id", protectAdminRoute2, async (req, res) => {
     });
   }
 });
-var enquiryRoutes_default = router4;
+var enquiryRoutes_default = router7;
 
 // backend/src/routes/adminStateRoutes.js
-var import_express5 = __toESM(require("express"), 1);
+var import_express8 = __toESM(require("express"), 1);
 var import_fs3 = __toESM(require("fs"), 1);
 var import_path3 = __toESM(require("path"), 1);
-var router5 = import_express5.default.Router();
+var router8 = import_express8.default.Router();
 var findProjectRoot = () => {
   let directory = process.cwd();
   while (directory !== import_path3.default.dirname(directory)) {
@@ -1848,8 +2977,8 @@ var writeState = (nextState) => {
   import_fs3.default.writeFileSync(temporaryPath, JSON.stringify(nextState, null, 2), "utf8");
   import_fs3.default.renameSync(temporaryPath, stateFilePath);
 };
-router5.use(protect, adminOrManager);
-router5.get("/", async (req, res) => {
+router8.use(protect, adminOrManager);
+router8.get("/", async (req, res) => {
   try {
     const [rows] = await query("SELECT state FROM admin_state WHERE id = 1 LIMIT 1");
     if (rows.length) {
@@ -1869,7 +2998,7 @@ router5.get("/", async (req, res) => {
     return res.status(500).json({ success: false, message: "Unable to load admin state" });
   }
 });
-router5.put("/", async (req, res) => {
+router8.put("/", async (req, res) => {
   const incomingState = req.body?.state;
   if (!incomingState || typeof incomingState !== "object" || Array.isArray(incomingState)) {
     return res.status(400).json({ success: false, message: "A valid admin state object is required" });
@@ -1892,7 +3021,7 @@ router5.put("/", async (req, res) => {
     return res.status(500).json({ success: false, message: "Unable to save admin state" });
   }
 });
-var adminStateRoutes_default = router5;
+var adminStateRoutes_default = router8;
 
 // backend/src/middleware/errorMiddleware.js
 var notFound = (req, res, next) => {
@@ -1938,7 +3067,7 @@ var getDirname = () => {
 };
 var __dirnameResolved = getDirname();
 var repositoryRoot = import_path4.default.resolve(__dirnameResolved, "..", "..");
-var app = (0, import_express6.default)();
+var app = (0, import_express9.default)();
 app.locals.databaseReady = false;
 app.set("trust proxy", 1);
 app.use((0, import_helmet.default)({
@@ -1962,10 +3091,10 @@ app.use((0, import_cors.default)({
   },
   credentials: true
 }));
-app.use(import_express6.default.json({ limit: "10mb" }));
-app.use(import_express6.default.urlencoded({ extended: true }));
+app.use(import_express9.default.json({ limit: "10mb" }));
+app.use(import_express9.default.urlencoded({ extended: true }));
 app.use((0, import_cookie_parser.default)());
-app.use("/uploads", import_express6.default.static(import_path4.default.resolve(process.cwd(), "uploads")));
+app.use("/uploads", import_express9.default.static(import_path4.default.resolve(process.cwd(), "uploads")));
 if (process.env.NODE_ENV !== "production") {
   app.use((0, import_morgan.default)("dev"));
 } else {
@@ -1996,6 +3125,9 @@ app.use("/api", (req, res, next) => {
 app.use("/api/auth", authRoutes_default);
 app.use("/api/products", productRoutes_default);
 app.use("/api/orders", orderRoutes_default);
+app.use("/api/invoices", invoiceRoutes_default);
+app.use("/api/coupons", couponRoutes_default);
+app.use("/api/store", storeRoutes_default);
 app.use("/api/enquiries", enquiryRoutes_default);
 app.use("/api/admin/state", adminStateRoutes_default);
 app.all("/api/*", (req, res) => {
@@ -2049,7 +3181,7 @@ var setupFrontendRouting = async (targetApp = app) => {
     console.log("\u{1F680} Setting up Vite development middleware...");
     try {
       if (import_fs4.default.existsSync(import_path4.default.join(adminDist, "index.html"))) {
-        targetApp.use("/admin", import_express6.default.static(adminDist));
+        targetApp.use("/admin", import_express9.default.static(adminDist));
         targetApp.get(["/admin", "/admin/*"], (req, res) => {
           res.sendFile(import_path4.default.join(adminDist, "index.html"));
         });
@@ -2083,8 +3215,8 @@ var setupFrontendRouting = async (targetApp = app) => {
   }
   console.log(`\u{1F4E6} Serving admin build from: ${adminDist}`);
   console.log(`\u{1F4E6} Serving production build from: ${frontendDist}`);
-  targetApp.use("/admin", import_express6.default.static(adminDist));
-  targetApp.use(import_express6.default.static(frontendDist));
+  targetApp.use("/admin", import_express9.default.static(adminDist));
+  targetApp.use(import_express9.default.static(frontendDist));
   targetApp.get(["/admin", "/admin/*"], (req, res) => {
     const adminIndex = import_path4.default.join(adminDist, "index.html");
     if (import_fs4.default.existsSync(adminIndex)) {

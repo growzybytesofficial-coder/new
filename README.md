@@ -167,3 +167,35 @@ then rebuild/redeploy the frontend with its actual API URL.
 - **Strict Rate Limiting**: Limiters added on public auth and inquiries APIs to prevent abuse.
 - **CORS Allowed Origins Enforcement**: Configured dynamically based on environment configuration.
 - **Helmet Headers Integrations**: Hardens the HTTP server headers.
+
+---
+
+## Hostinger Static Frontend Deployment
+
+Build the production files from the repository root:
+
+```powershell
+npm install
+npm run build
+```
+
+In Hostinger File Manager, upload the **contents** of the root `dist/` folder to
+`public_html/` (not the repository source folders and not the `dist` folder
+itself). The admin panel is included at `public_html/admin/`. Replace the old
+deployment files so the new `index.html` points to the newly generated,
+content-hashed assets. The included `.htaccess` files prevent HTML entry pages
+from being cached while allowing hashed JavaScript and CSS assets to be cached.
+
+The storefront login and banner content also need a live backend API. If the
+API is hosted on another origin, set `VITE_API_URL` before building, for example:
+
+```powershell
+$env:VITE_API_URL = 'https://your-api-domain'
+npm run build
+```
+
+Make sure the API allows the storefront and admin origins in `CLIENT_URL` and
+`ADMIN_URL`. Admin-managed banners are stored by the production API/database;
+editing them in a local environment does not automatically copy them to
+Hostinger. Update the banners through the admin panel connected to the
+production API/database.
