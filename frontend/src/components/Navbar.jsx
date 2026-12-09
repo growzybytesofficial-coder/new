@@ -11,10 +11,7 @@ import {
   Heart,
   User,
   Sparkles,
-  Zap,
-  Tag,
   ArrowRight,
-  FileText,
 } from 'lucide-react'
 import { useCart } from '../context/CartContext'
 import { useWishlist } from '../context/WishlistContext'
@@ -169,8 +166,8 @@ export default function Navbar() {
   const navLinkClass = ({ isActive }) =>
     `relative whitespace-nowrap rounded-full px-2.5 py-2 text-xs font-bold transition-all duration-200 2xl:px-3 2xl:text-sm ${
       isActive
-        ? 'bg-red-600 text-white shadow-md shadow-red-900/20'
-        : 'text-slate-700 hover:bg-red-50 hover:text-red-600'
+        ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-md shadow-red-900/20'
+        : 'text-slate-700 hover:-translate-y-0.5 hover:bg-red-50 hover:text-red-600'
     }`
 
   const mobileNavLinkClass = ({ isActive }) =>
@@ -182,46 +179,47 @@ export default function Navbar() {
 
   return (
     <>
-      {/* Top Banner with dynamic rotating announcement */}
-      <div className="border-b border-slate-200 bg-slate-100/95 text-slate-700">
-        <div className="container-main flex items-center justify-between py-2 text-xs">
-          <div className="flex items-center gap-5">
+      {/* Dynamic store announcement and quick links */}
+      <div className="relative overflow-hidden border-b border-slate-800 bg-gradient-to-r from-slate-950 via-slate-900 to-red-950 text-white">
+        <div className="pointer-events-none absolute -right-10 -top-10 h-24 w-48 rounded-full bg-red-500/20 blur-2xl" />
+        <div className="container-main relative flex min-h-9 items-center justify-between gap-3 py-1.5 text-[10px] sm:text-xs">
+          <div className="hidden shrink-0 items-center gap-4 sm:flex">
             <a
               href="tel:8006033345"
-              className="inline-flex items-center gap-1.5 text-slate-600 transition hover:text-red-600"
+              className="inline-flex items-center gap-1.5 text-slate-300 transition hover:text-white"
             >
-              <PhoneCall size={13} className="text-red-600" />
+              <PhoneCall size={13} className="text-rose-300" />
               <span className="font-semibold">+91 80060 33345</span>
             </a>
             <a
               href="mailto:Support@itsaathi.com"
-              className="hidden sm:inline-flex items-center gap-1.5 text-slate-600 transition hover:text-red-600"
+              className="hidden items-center gap-1.5 text-slate-300 transition hover:text-white xl:inline-flex"
             >
-              <Mail size={13} className="text-red-600" />
+              <Mail size={13} className="text-rose-300" />
               <span className="font-semibold">Support@itsaathi.com</span>
             </a>
           </div>
 
-          {/* Rotating Live Announcement */}
-          <div className="hidden md:flex items-center gap-2 overflow-hidden max-w-md lg:max-w-lg">
-            <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-ping shrink-0" />
-            <div key={announcementIdx} className="text-slate-800 font-semibold truncate animate-fade-in text-xs" aria-live="polite">
+          <div className="flex min-w-0 flex-1 items-center justify-center gap-2 sm:max-w-[55%] lg:flex-1 lg:max-w-none">
+            <span className="relative inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/10 text-amber-300">
+              <Sparkles size={12} />
+              <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-emerald-400 ring-2 ring-slate-900" />
+            </span>
+            <div key={announcementIdx} className="truncate font-semibold text-white/90 animate-fade-in" aria-live="polite">
               {announcements[announcementIdx % announcements.length]}
             </div>
           </div>
 
-          {/* Top Quick Links */}
-          <div className="hidden items-center gap-4 text-slate-600 sm:flex">
-            <Link to="/shop" className="hover:text-red-600 font-medium transition flex items-center gap-1">
-              <ShoppingCart size={13} className="text-red-600" />
+          <div className="hidden shrink-0 items-center gap-3 text-slate-300 sm:flex">
+            <Link to="/shop" className="flex items-center gap-1 font-medium transition hover:text-white">
+              <ShoppingCart size={13} className="text-rose-300" />
               <span>Shop Products</span>
             </Link>
-            <span className="h-3 w-px bg-slate-300" />
-            <Link to="/account" className="hover:text-red-600 font-medium transition flex items-center gap-1">
+            <span className="h-3 w-px bg-white/20" />
+            <Link to="/account" className="flex items-center gap-1 font-medium transition hover:text-white">
               <User size={13} />
               <span>Account / Orders</span>
             </Link>
-            <span className="h-3 w-px bg-slate-300" />
           </div>
         </div>
       </div>
@@ -230,23 +228,24 @@ export default function Navbar() {
       <header
         className={`sticky top-0 z-40 border-b transition-all duration-300 ${
           isScrolled
-            ? 'border-slate-200/90 bg-white/95 shadow-[0_10px_30px_rgba(15,23,42,0.06)] backdrop-blur-xl'
-            : 'border-slate-200/80 bg-white/90 backdrop-blur-md'
+            ? 'border-slate-200/90 bg-white/95 shadow-[0_10px_30px_rgba(15,23,42,0.09)] backdrop-blur-xl'
+            : 'border-slate-200/80 bg-white/90 shadow-sm backdrop-blur-md'
         }`}
       >
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-red-300/80 to-transparent" />
         <div className="container-main flex min-h-16 items-center justify-between gap-2 sm:min-h-20 sm:gap-3">
           {/* Logo Branding */}
           <Link to="/" className="group flex min-w-0 shrink-0 items-center" title="IT SAATHI Home">
             <Logo
               variant="horizontal"
               size="sm"
-              taglineClassName="hidden min-[1400px]:block"
-              className="max-w-[120px] min-[1400px]:max-w-[330px]"
+              taglineClassName="hidden min-[1536px]:block"
+              className="max-w-[84px] min-[360px]:max-w-[108px] sm:max-w-[135px] min-[1024px]:max-w-[185px] min-[1536px]:max-w-[320px]"
             />
           </Link>
 
           {/* Desktop Navigation Links */}
-          <nav aria-label="Main navigation" className="hidden shrink-0 items-center gap-0.5 min-[1400px]:flex">
+          <nav aria-label="Main navigation" className="hidden shrink-0 items-center gap-0.5 min-[1024px]:flex">
             {navItems.map((item) => (
               item.to === '/shop' ? (
                 <div key={item.name} className="group relative">
@@ -261,14 +260,19 @@ export default function Navbar() {
                       )}
                     </span>
                   </NavLink>
-                  <div className="invisible absolute left-0 top-full z-50 mt-2 w-60 translate-y-1 rounded-2xl border border-slate-200 bg-white p-2 opacity-0 shadow-xl transition-all group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100">
+                  <div className="invisible absolute left-0 top-full z-50 mt-3 w-64 translate-y-1 rounded-2xl border border-slate-200/80 bg-white/95 p-2 opacity-0 shadow-[0_18px_50px_rgba(15,23,42,0.16)] backdrop-blur-xl transition-all group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100">
+                    <div className="mb-1 flex items-center justify-between rounded-xl bg-gradient-to-r from-red-50 to-rose-50 px-3 py-2">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-red-700">Shop by category</span>
+                      <span className="rounded-full bg-white px-2 py-0.5 text-[9px] font-bold text-slate-500">{productCategories.length} picks</span>
+                    </div>
                     {productCategories.map((category) => (
                       <Link
                         key={category}
                         to={`/shop?category=${encodeURIComponent(category)}`}
-                        className="block rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-red-50 hover:text-red-700"
+                        className="group/category flex items-center justify-between rounded-xl px-3 py-2.5 text-xs font-semibold text-slate-600 transition hover:bg-red-50 hover:text-red-700"
                       >
                         {category}
+                        <ChevronRight size={13} className="text-slate-300 transition group-hover/category:translate-x-0.5 group-hover/category:text-red-500" />
                       </Link>
                     ))}
                   </div>
@@ -285,7 +289,7 @@ export default function Navbar() {
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {/* Desktop / Tablet Live Search Input & Popover */}
             <div ref={searchRef} className="relative">
-              <div className="relative hidden w-36 min-[900px]:block min-[1400px]:w-40 2xl:w-56">
+              <div className="relative hidden w-36 min-[860px]:block min-[1024px]:w-40 2xl:w-56">
                 <form onSubmit={handleSearchSubmit}>
                   <input
                     type="text"
@@ -296,7 +300,7 @@ export default function Navbar() {
                     }}
                     onFocus={() => setSearchOpen(true)}
                     placeholder={`Search ${products.length.toLocaleString('en-IN')} items...`}
-                    className="w-full rounded-full border border-slate-300 bg-slate-50/80 py-2 pl-9 pr-4 text-xs font-semibold text-slate-800 placeholder-slate-400 outline-none transition focus:border-red-600 focus:bg-white focus:ring-2 focus:ring-red-100"
+                    className="w-full rounded-full border border-slate-200 bg-slate-50/80 py-2.5 pl-9 pr-4 text-xs font-semibold text-slate-800 placeholder-slate-400 outline-none transition focus:border-red-400 focus:bg-white focus:ring-4 focus:ring-red-100/80"
                   />
                   <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 </form>
@@ -305,7 +309,7 @@ export default function Navbar() {
               {/* Mobile Search Trigger Icon */}
               <button
                 onClick={() => setSearchOpen((prev) => !prev)}
-                className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 transition hover:text-red-600 min-[900px]:hidden"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-sm transition hover:border-red-300 hover:bg-red-50 hover:text-red-600 sm:h-10 sm:w-10 min-[860px]:hidden"
                 aria-label="Search"
               >
                 <Search size={18} />
@@ -315,7 +319,7 @@ export default function Navbar() {
               {searchOpen && (
                 <div className="absolute right-0 top-12 z-50 w-[min(24rem,calc(100vw-2rem))] rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden animate-pop-in">
                   {/* Mobile Search input inside popup */}
-                  <div className="p-3 border-b border-slate-100 md:hidden">
+                  <div className="border-b border-slate-100 bg-slate-50/80 p-3 min-[860px]:hidden">
                     <form onSubmit={handleSearchSubmit}>
                       <div className="relative">
                         <input
@@ -412,7 +416,7 @@ export default function Navbar() {
             {/* Wishlist Button */}
             <Link
               to="/shop"
-              className="relative inline-flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 transition hover:border-rose-400 hover:text-rose-600 hover:scale-105 active:scale-95 shadow-sm"
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-sm transition hover:scale-105 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 active:scale-95 sm:h-11 sm:w-11"
               title="Saved Wishlist"
               aria-label="Wishlist"
             >
@@ -427,7 +431,7 @@ export default function Navbar() {
             {/* Dynamic Cart Button with Drawer Trigger */}
             <button
               onClick={openDrawer}
-              className="relative inline-flex items-center gap-1.5 rounded-full bg-red-600 px-3 py-2.5 text-xs font-bold text-white shadow-md shadow-red-600/15 transition hover:bg-red-700 hover:shadow-lg hover:shadow-red-600/25 active:scale-95 sm:gap-2 sm:px-4 sm:text-sm"
+              className="relative inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-red-600 to-rose-600 px-2.5 py-2.5 text-xs font-bold text-white shadow-lg shadow-red-900/20 transition hover:-translate-y-0.5 hover:shadow-xl hover:shadow-red-900/25 active:translate-y-0 active:scale-95 sm:gap-2 sm:px-4 sm:text-sm"
               aria-label="Open cart"
             >
               <ShoppingCart size={17} />
@@ -440,8 +444,12 @@ export default function Navbar() {
             {/* Mobile Menu Hamburger Button */}
             <button
               onClick={() => setMenuOpen((previous) => !previous)}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 transition hover:border-red-600 hover:text-red-600 min-[1400px]:hidden"
-              aria-label="Toggle menu"
+              className={`inline-flex h-9 w-9 items-center justify-center rounded-full border transition min-[1024px]:hidden sm:h-10 sm:w-10 ${
+                menuOpen
+                  ? 'border-slate-900 bg-slate-900 text-white shadow-md'
+                  : 'border-slate-200 bg-white text-slate-700 shadow-sm hover:border-red-300 hover:bg-red-50 hover:text-red-600'
+              }`}
+              aria-label={menuOpen ? 'Close menu' : 'Open menu'}
               aria-expanded={menuOpen}
               aria-controls="mobile-navigation"
             >
@@ -453,7 +461,7 @@ export default function Navbar() {
         {/* Mobile Navigation Drawer */}
         <div
           id="mobile-navigation"
-          className={`overflow-hidden border-t border-slate-200 bg-white transition-all duration-300 min-[1400px]:hidden ${
+          className={`overflow-hidden border-t border-slate-200 bg-white/95 shadow-[0_18px_30px_rgba(15,23,42,0.08)] backdrop-blur-xl transition-all duration-300 min-[1024px]:hidden ${
             menuOpen ? 'max-h-[calc(100vh-5rem)] overflow-y-auto opacity-100' : 'max-h-0 opacity-0'
           }`}
         >

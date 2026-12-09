@@ -40,7 +40,7 @@ export default function SiteBannerCarousel() {
   const banner = banners[activeIndex]
   const destination = bannerLink(banner.link)
   const contentBlock = (
-    <div className="relative z-10 mx-auto flex min-h-[220px] max-w-7xl items-center px-6 py-10 sm:min-h-[300px] sm:px-10 lg:px-16">
+    <div className="relative z-10 mx-auto flex min-h-[280px] max-w-7xl items-center px-6 py-12 sm:min-h-[360px] sm:px-10 lg:min-h-[420px] lg:px-16">
       <div className="max-w-2xl text-white">
         <span className="inline-flex rounded-full border border-white/30 bg-white/10 px-3 py-1 text-[10px] font-black uppercase tracking-[0.18em] backdrop-blur">
           IT SAATHI • Featured
