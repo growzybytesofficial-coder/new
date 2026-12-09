@@ -126,7 +126,7 @@ const syncDatabaseCatalog = async (products) => {
     await connection.beginTransaction();
     for (const product of products) {
       const price = Number(product.price);
-      if (!Number.isFinite(price) || price <= 0) {
+      if (!Number.isFinite(price) || price < 0) {
         throw new Error(`Product ${product.id} has an invalid price`);
       }
       const stockProvided = Object.prototype.hasOwnProperty.call(product, 'stock');
@@ -388,6 +388,10 @@ router.post('/image', protect, adminOrManager, upload.single('image'), async (re
 router.post('/sync', protect, adminOrManager, async (req, res) => {
   try {
     const { products: incomingProducts } = req.body || {};
+    // Existing catalog entries may have a zero price while awaiting pricing.
+    // Keep those records syncable, but do not allow new zero-priced products.
+    const [zeroPriceRows] = await query('SELECT id FROM products WHERE price = 0');
+    const existingZeroPriceIds = new Set(zeroPriceRows.map((row) => String(row.id)));
     if (!Array.isArray(incomingProducts) || incomingProducts.some((product) => {
       const price = Number(product?.price);
       const stockInput = product?.stock;
@@ -399,7 +403,8 @@ router.post('/sync', protect, adminOrManager, async (req, res) => {
         (typeof stockInput === 'string' && stockInput.trim() !== '');
       return !product || typeof product !== 'object' || Array.isArray(product) ||
         !validId || !String(product.name || '').trim() ||
-        !Number.isFinite(price) || price <= 0 ||
+        !Number.isFinite(price) || price < 0 ||
+        (price === 0 && !existingZeroPriceIds.has(String(product.id))) ||
         !stockHasValidType ||
         (stock !== null && (!Number.isInteger(stock) || stock < 0)) ||
         (product.isActive !== undefined && typeof product.isActive !== 'boolean') ||
@@ -409,7 +414,7 @@ router.post('/sync', protect, adminOrManager, async (req, res) => {
     })) {
       return res.status(400).json({
         success: false,
-        message: 'Products require an ID, a name, a positive price, non-negative integer stock, boolean isActive, and string SEO fields',
+        message: 'Products require an ID, a name, a non-negative price (zero is allowed only for existing products), non-negative integer stock, boolean isActive, and string SEO fields',
       });
     }
 

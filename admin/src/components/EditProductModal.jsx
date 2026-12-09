@@ -34,6 +34,7 @@ export default function EditProductModal({
   });
 
   const [errorMsg, setErrorMsg] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     if (product) {
@@ -59,7 +60,7 @@ export default function EditProductModal({
 
   if (!isOpen || !product) return null;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.name.trim()) {
       setErrorMsg('Product name is required');
@@ -94,8 +95,16 @@ export default function EditProductModal({
       specs: updatedSpecs
     };
 
-    onSave(updatedProduct);
-    onClose();
+    setIsSaving(true);
+    setErrorMsg('');
+    try {
+      await onSave(updatedProduct);
+      onClose();
+    } catch (error) {
+      setErrorMsg(error.message || 'The product could not be saved. Please try again.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const defaultCategories = [
@@ -113,7 +122,7 @@ export default function EditProductModal({
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto">
       <div
-        onClick={onClose}
+        onClick={() => { if (!isSaving) onClose(); }}
         className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs transition-opacity"
       />
 
@@ -317,6 +326,7 @@ export default function EditProductModal({
               <button
                 type="button"
                 onClick={onClose}
+                disabled={isSaving}
                 className="rounded-2xl border border-slate-200 bg-white px-5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
               >
                 Cancel
@@ -324,10 +334,11 @@ export default function EditProductModal({
 
               <button
                 type="submit"
+                disabled={isSaving}
                 className="inline-flex items-center gap-2 rounded-2xl bg-red-600 hover:bg-red-700 px-6 py-2.5 text-xs font-black text-white shadow-lg shadow-red-900/20 transition"
               >
                 <Save size={14} />
-                Save Product Changes
+                {isSaving ? 'Saving to database…' : 'Save Product Changes'}
               </button>
             </div>
           </form>

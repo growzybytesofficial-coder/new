@@ -33,6 +33,7 @@ import { productExportColumns, sampleProductTemplate } from '../utils/dataTransf
 export default function ProductsView({
   products = [],
   setProducts, // Optional prop to allow adding products dynamically
+  persistProducts,
   imageMap = {},
   isFetchingImages = false,
   fetchProductImages,
@@ -212,12 +213,16 @@ export default function ProductsView({
   };
 
   // Product Edit Save handler
-  const handleSaveProduct = (updatedProduct) => {
-    if (setProducts) {
-      setProducts(prev => {
-        const next = prev.map(p => p.id === updatedProduct.id ? updatedProduct : p);
-        return next;
-      });
+  const handleSaveProduct = async (updatedProduct) => {
+    const nextProducts = products.map((product) => (
+      product.id === updatedProduct.id ? updatedProduct : product
+    ));
+    try {
+      if (persistProducts) await persistProducts(nextProducts);
+      setProducts?.(nextProducts);
+    } catch (error) {
+      showToast(`Product could not be saved: ${error.message}`, 'error');
+      throw error;
     }
     if (updatedProduct.stock !== undefined) {
       setLocalStock(prev => ({
@@ -225,7 +230,7 @@ export default function ProductsView({
         [updatedProduct.id]: updatedProduct.stock
       }));
     }
-    showToast(`Product "${updatedProduct.name}" updated successfully!`);
+    showToast(`Product "${updatedProduct.name}" saved to the database.`);
   };
 
   // Product Delete handler

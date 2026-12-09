@@ -1554,7 +1554,7 @@ var syncDatabaseCatalog = async (products) => {
     await connection.beginTransaction();
     for (const product of products) {
       const price = Number(product.price);
-      if (!Number.isFinite(price) || price <= 0) {
+      if (!Number.isFinite(price) || price < 0) {
         throw new Error(`Product ${product.id} has an invalid price`);
       }
       const stockProvided = Object.prototype.hasOwnProperty.call(product, "stock");
@@ -1779,17 +1779,19 @@ router2.post("/image", protect, adminOrManager, upload.single("image"), async (r
 router2.post("/sync", protect, adminOrManager, async (req, res) => {
   try {
     const { products: incomingProducts } = req.body || {};
+    const [zeroPriceRows] = await query("SELECT id FROM products WHERE price = 0");
+    const existingZeroPriceIds = new Set(zeroPriceRows.map((row) => String(row.id)));
     if (!Array.isArray(incomingProducts) || incomingProducts.some((product) => {
       const price = Number(product?.price);
       const stockInput = product?.stock;
       const stock = stockInput === void 0 ? null : Number(stockInput);
       const validId = typeof product?.id === "string" && product.id.trim() !== "" || typeof product?.id === "number" && Number.isFinite(product.id);
       const stockHasValidType = stockInput === void 0 || typeof stockInput === "number" || typeof stockInput === "string" && stockInput.trim() !== "";
-      return !product || typeof product !== "object" || Array.isArray(product) || !validId || !String(product.name || "").trim() || !Number.isFinite(price) || price <= 0 || !stockHasValidType || stock !== null && (!Number.isInteger(stock) || stock < 0) || product.isActive !== void 0 && typeof product.isActive !== "boolean" || ["seoTitle", "seoDescription", "seoKeywords"].some((field) => product[field] !== void 0 && typeof product[field] !== "string");
+      return !product || typeof product !== "object" || Array.isArray(product) || !validId || !String(product.name || "").trim() || !Number.isFinite(price) || price < 0 || price === 0 && !existingZeroPriceIds.has(String(product.id)) || !stockHasValidType || stock !== null && (!Number.isInteger(stock) || stock < 0) || product.isActive !== void 0 && typeof product.isActive !== "boolean" || ["seoTitle", "seoDescription", "seoKeywords"].some((field) => product[field] !== void 0 && typeof product[field] !== "string");
     })) {
       return res.status(400).json({
         success: false,
-        message: "Products require an ID, a name, a positive price, non-negative integer stock, boolean isActive, and string SEO fields"
+        message: "Products require an ID, a name, a non-negative price (zero is allowed only for existing products), non-negative integer stock, boolean isActive, and string SEO fields"
       });
     }
     await syncDatabaseCatalog(incomingProducts);

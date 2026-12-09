@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import ReactDOM from 'react-dom/client';
 import { apiFetch } from './utils/api.js';
 import {
@@ -79,6 +79,36 @@ const fetchDatabaseProducts = async () => {
 
 function AdminApp() {
   const productSyncQueue = useRef(Promise.resolve());
+  const lastSavedProductSnapshot = useRef(null);
+  const pendingProductSyncs = useRef(new Map());
+  const persistProductCatalog = useCallback((nextProducts) => {
+    const snapshot = JSON.stringify(nextProducts);
+    if (lastSavedProductSnapshot.current === snapshot) return Promise.resolve();
+    const pendingRequest = pendingProductSyncs.current.get(snapshot);
+    if (pendingRequest) return pendingRequest;
+
+    const request = productSyncQueue.current.catch(() => {}).then(async () => {
+      if (lastSavedProductSnapshot.current === snapshot) return;
+      const response = await apiFetch('/api/products/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ products: nextProducts }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.success) {
+        throw new Error(payload.message || `Product sync failed (${response.status})`);
+      }
+      lastSavedProductSnapshot.current = snapshot;
+    });
+
+    productSyncQueue.current = request;
+    pendingProductSyncs.current.set(snapshot, request);
+    request.then(
+      () => pendingProductSyncs.current.delete(snapshot),
+      () => pendingProductSyncs.current.delete(snapshot)
+    );
+    return request;
+  }, []);
 
   // Authentication states
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -318,33 +348,16 @@ function AdminApp() {
     window.dispatchEvent(new CustomEvent('itsaathi-catalog-sync', { detail: productsList }));
 
     let isCurrent = true;
-    const syncTimer = window.setTimeout(() => {
-      const syncRequest = productSyncQueue.current.catch(() => {}).then(async () => {
-        if (!isCurrent) return;
-        const response = await apiFetch('/api/products/sync', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ products: productsList }),
-        });
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok || !payload.success) {
-          throw new Error(payload.message || `Product sync failed (${response.status})`);
-        }
-      });
-      productSyncQueue.current = syncRequest.catch((error) => {
-        if (isCurrent) {
-          console.error('Product catalog sync failed:', error.message);
-          setToastMessage('Product changes could not be saved to the database. Check the connection and try again.');
-          setToastType('error');
-        }
-      });
-    }, 250);
+    persistProductCatalog(productsList).catch((error) => {
+      if (isCurrent) {
+        console.error('Product catalog sync failed:', error.message);
+        setToastMessage('Product changes could not be saved to the database. Check the connection and try again.');
+        setToastType('error');
+      }
+    });
 
-    return () => {
-      isCurrent = false;
-      window.clearTimeout(syncTimer);
-    };
-  }, [hasHydratedAdminState, productsList]);
+    return () => { isCurrent = false; };
+  }, [hasHydratedAdminState, productsList, persistProductCatalog]);
   useEffect(() => {
     localStorage.setItem('admin_staff', JSON.stringify(staffList));
   }, [staffList]);
@@ -1242,6 +1255,7 @@ function AdminApp() {
             <ProductsView
               products={productsList}
               setProducts={setProductsList}
+              persistProducts={persistProductCatalog}
               imageMap={imageMap}
               isFetchingImages={isFetchingImages}
               fetchProductImages={fetchProductImages}
