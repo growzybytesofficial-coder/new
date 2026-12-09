@@ -346,6 +346,7 @@ export default function OrdersView({
                 <div class="section-label">Delivery Destination Address</div>
                 <div style="color: #334155; font-weight: 600; font-style: italic; line-height: 1.4;">
                   ${o.shippingAddress || 'N/A'}
+                  ${o.shippingPincode ? `<br/>Pincode: ${o.shippingPincode}` : ''}
                 </div>
               </div>
             </div>
@@ -595,7 +596,9 @@ export default function OrdersView({
                         </div>
                         <div className="text-[10px] text-slate-400 flex items-start gap-1 max-w-[180px] leading-tight mt-0.5">
                           <MapPin size={10} className="shrink-0 mt-0.5" />
-                          <span className="line-clamp-2 italic">{o.shippingAddress}</span>
+                          <span className="line-clamp-2 italic">
+                            {o.shippingAddress}{o.shippingPincode ? ` - ${o.shippingPincode}` : ''}
+                          </span>
                         </div>
                       </td>
 
@@ -778,7 +781,10 @@ export default function OrdersView({
                 </div>
                 <div>
                   <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Delivery Destination Address</h4>
-                  <p className="text-slate-600 font-semibold leading-relaxed italic">{selectedOrderForInvoice.shippingAddress}</p>
+                  <p className="text-slate-600 font-semibold leading-relaxed italic">
+                    {selectedOrderForInvoice.shippingAddress}
+                    {selectedOrderForInvoice.shippingPincode ? ` - ${selectedOrderForInvoice.shippingPincode}` : ''}
+                  </p>
                 </div>
               </div>
 

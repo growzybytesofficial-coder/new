@@ -469,6 +469,7 @@ export default function CustomersView({
                                 <span>
                                   {[address.street, address.area, address.city, address.state].filter(Boolean).join(', ')}
                                   {address.zipCode ? ` - ${address.zipCode}` : ''}
+                                  {address.phone ? ` · Mobile: ${address.phone}` : ''}
                                 </span>
                               </div>
                             </div>

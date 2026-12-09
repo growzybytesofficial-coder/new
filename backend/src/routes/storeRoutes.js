@@ -14,10 +14,16 @@ router.get('/content', async (req, res) => {
       item && typeof item === 'object' &&
       (!item.status || String(item.status).toLowerCase() === 'active')
     ));
+    const publishedPosts = (items) => (Array.isArray(items) ? items : []).filter((item) => (
+      item && typeof item === 'object' &&
+      (!item.status || ['active', 'published'].includes(String(item.status).toLowerCase()))
+    ));
 
     return res.status(200).json({
       success: true,
       content: {
+        banners: activeItems(state.banners),
+        blogs: publishedPosts(state.blogs),
         brands: activeItems(state.brands),
         categories: activeItems(state.categories),
         faqs: activeItems(state.faqs),

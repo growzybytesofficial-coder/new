@@ -5,6 +5,7 @@ import Navbar from './Navbar.jsx'
 import Footer from './Footer.jsx'
 import CartDrawer from './CartDrawer.jsx'
 import MobileBottomBar from './MobileBottomBar.jsx'
+import SiteBannerCarousel from './SiteBannerCarousel.jsx'
 
 export default function Layout() {
   const [showScrollTop, setShowScrollTop] = useState(false)
@@ -31,6 +32,7 @@ export default function Layout() {
       </div>
 
       <Navbar />
+      <SiteBannerCarousel />
 
       <main className="relative z-10">
         <div className="mx-auto min-h-[70vh]">

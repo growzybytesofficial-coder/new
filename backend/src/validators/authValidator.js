@@ -51,8 +51,10 @@ export const registerValidator = [
     .matches(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/i)
     .withMessage('Please provide a valid GSTIN'),
   body('referralCode')
-    .optional({ checkFalsy: true })
     .trim()
+    .notEmpty()
+    .withMessage('Referral code is required')
+    .bail()
     .isLength({ max: 64 })
     .withMessage('Referral code cannot exceed 64 characters'),
   body('address')

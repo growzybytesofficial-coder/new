@@ -42,9 +42,9 @@ export const create = async (data) => {
   const id = randomBytes(12).toString('hex');
   await query(
     `INSERT INTO orders
-      (id, orderId, customerName, customerEmail, customerPhone, shippingAddress,
+      (id, orderId, customerName, customerEmail, customerPhone, shippingAddress, shippingPincode,
        items, totalAmount, status, paymentMethod, couponApplied, trackingNumber, privateNote)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       data.orderId,
@@ -52,6 +52,7 @@ export const create = async (data) => {
       data.customerEmail,
       data.customerPhone,
       data.shippingAddress,
+      data.shippingPincode,
       JSON.stringify(data.items),
       Number(data.totalAmount),
       data.status || 'Pending',
@@ -81,14 +82,15 @@ export const upsertMany = async (orders) => {
     for (const order of orders) {
       await connection.execute(
         `INSERT INTO orders
-          (id, orderId, customerName, customerEmail, customerPhone, shippingAddress,
+          (id, orderId, customerName, customerEmail, customerPhone, shippingAddress, shippingPincode,
            items, totalAmount, status, paymentMethod, couponApplied, trackingNumber, privateNote)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
            customerName = VALUES(customerName),
            customerEmail = VALUES(customerEmail),
            customerPhone = VALUES(customerPhone),
            shippingAddress = VALUES(shippingAddress),
+           shippingPincode = VALUES(shippingPincode),
            items = VALUES(items),
            totalAmount = VALUES(totalAmount),
            status = VALUES(status),
@@ -103,6 +105,7 @@ export const upsertMany = async (orders) => {
           order.customerEmail,
           order.customerPhone,
           order.shippingAddress,
+          order.shippingPincode || '',
           JSON.stringify(order.items),
           Number(order.totalAmount),
           order.status || 'Pending',

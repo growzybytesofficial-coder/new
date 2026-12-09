@@ -55,13 +55,18 @@ router.post('/', async (req, res) => {
       customerEmail,
       customerPhone,
       shippingAddress,
+      shippingPincode,
       items,
       totalAmount,
       paymentMethod,
       couponApplied,
     } = req.body;
 
-    if (!customerName || !customerEmail || !customerPhone || !shippingAddress || !items || !items.length ||
+    const phoneDigits = String(customerPhone || '').replace(/\D/g, '');
+    if (!String(customerName || '').trim() || !String(customerEmail || '').trim() ||
+      phoneDigits.length < 10 || phoneDigits.length > 15 ||
+      !String(shippingAddress || '').trim() || !/^\d{6}$/.test(String(shippingPincode || '').trim()) ||
+      !items || !items.length ||
       !totalAmount || (couponApplied !== undefined && couponApplied !== null &&
         (typeof couponApplied !== 'string' || couponApplied.length > 128))) {
       return res.status(400).json({
@@ -78,7 +83,8 @@ router.post('/', async (req, res) => {
       customerName,
       customerEmail: String(customerEmail).trim().toLowerCase(),
       customerPhone,
-      shippingAddress,
+      shippingAddress: String(shippingAddress).trim(),
+      shippingPincode: String(shippingPincode).trim(),
       items,
       totalAmount,
       paymentMethod: paymentMethod || 'COD',
@@ -141,6 +147,8 @@ router.post('/import', protectAdminRoute, async (req, res) => {
       (row.status !== undefined && !allowedStatuses.includes(row.status)) ||
       (row.couponApplied !== undefined && row.couponApplied !== null &&
         (typeof row.couponApplied !== 'string' || row.couponApplied.length > 128)) ||
+      ((row.shippingPincode ?? row.shipping_pincode) &&
+        !/^\d{6}$/.test(String(row.shippingPincode ?? row.shipping_pincode))) ||
       (row.trackingNumber !== undefined && typeof row.trackingNumber !== 'string') ||
       (row.privateNote !== undefined && typeof row.privateNote !== 'string')) {
       return res.status(400).json({
@@ -155,6 +163,7 @@ router.post('/import', protectAdminRoute, async (req, res) => {
       customerEmail: String(row.customerEmail ?? row.customer_email ?? '').trim().toLowerCase(),
       customerPhone: String(row.customerPhone ?? row.customer_phone ?? ''),
       shippingAddress: String(row.shippingAddress ?? row.shipping_address ?? ''),
+      shippingPincode: String(row.shippingPincode ?? row.shipping_pincode ?? ''),
       items: row.items,
       totalAmount,
       status: row.status || 'Pending',

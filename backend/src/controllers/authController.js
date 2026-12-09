@@ -51,6 +51,7 @@ export const registerUser = asyncHandler(async (req, res) => {
     referralCode: referralCode || '',
     addresses: [{
       street: address,
+      phone,
       city,
       state,
       area,
@@ -197,6 +198,21 @@ export const updateProfile = asyncHandler(async (req, res) => {
     if (!Array.isArray(req.body.addresses)) {
       res.status(400);
       throw new Error('Addresses must be an array');
+    }
+    const existingAddresses = user.addresses || [];
+    const addedAddresses = req.body.addresses.filter((address) => (
+      !existingAddresses.some((existing) => JSON.stringify(existing) === JSON.stringify(address))
+    ));
+    for (const address of addedAddresses) {
+      const phoneDigits = String(address?.phone || '').replace(/\D/g, '');
+      if (!String(address?.street || '').trim() ||
+        !String(address?.city || '').trim() ||
+        !String(address?.state || '').trim() ||
+        !/^\d{6}$/.test(String(address?.zipCode || '').trim()) ||
+        phoneDigits.length < 10 || phoneDigits.length > 15) {
+        res.status(400);
+        throw new Error('New addresses require a street address, city, state, valid 6-digit pincode, and valid mobile number');
+      }
     }
     user.addresses = req.body.addresses;
   }
@@ -373,7 +389,7 @@ const customerFields = [
 ];
 const blockedStatuses = new Set(['suspended', 'blocked', 'pendingapproval', 'pending approval', 'inactive', 'disabled']);
 
-const validateCustomer = (body, { creating = false } = {}) => {
+const validateCustomer = (body, { creating = false, importing = false } = {}) => {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return 'Customer data must be an object';
   }
@@ -421,6 +437,18 @@ const validateCustomer = (body, { creating = false } = {}) => {
   }
   if (body.addresses !== undefined && !Array.isArray(body.addresses)) {
     return 'addresses must be an array';
+  }
+  if (!importing && Array.isArray(body.addresses)) {
+    for (const address of body.addresses) {
+      const phoneDigits = String(address?.phone || '').replace(/\D/g, '');
+      if (!String(address?.street || '').trim() ||
+        !String(address?.city || '').trim() ||
+        !String(address?.state || '').trim() ||
+        !/^\d{6}$/.test(String(address?.zipCode || '').trim()) ||
+        phoneDigits.length < 10 || phoneDigits.length > 15) {
+        return 'Each delivery address requires a street address, city, state, valid 6-digit pincode, and valid mobile number';
+      }
+    }
   }
   return null;
 };
@@ -528,7 +556,7 @@ export const importCustomers = asyncHandler(async (req, res) => {
     return res.status(400).json({ success: false, message: 'users must be a non-empty array of at most 500 records' });
   }
   for (let index = 0; index < input.length; index += 1) {
-    const validationError = validateCustomer(input[index], { creating: true });
+    const validationError = validateCustomer(input[index], { creating: true, importing: true });
     if (validationError) {
       return res.status(400).json({ success: false, message: `users[${index}]: ${validationError}` });
     }

@@ -32,7 +32,7 @@ import Logo from '../components/Logo'
 import { useCart } from '../context/CartContext'
 import { useToast } from '../context/ToastContext'
 import confetti from 'canvas-confetti'
-import { apiFetch } from '../utils/api.js'
+import { useStoreContent } from '../context/StoreContentContext.jsx'
 
 const partnerBrands = [
   'CP PLUS',
@@ -193,12 +193,18 @@ const faqItems = [
   },
 ]
 
+const blogSlug = (post) => String(post.slug || post.title || post.id || '')
+  .toLowerCase()
+  .trim()
+  .replace(/[^a-z0-9]+/g, '-')
+  .replace(/^-|-$/g, '')
+
 export default function Home() {
   const [activeTab, setActiveTab] = useState('trending')
   const [openFaqIdx, setOpenFaqIdx] = useState(0)
   const [heroSearch, setHeroSearch] = useState('')
   const [products, setProducts] = useState(() => readCatalogProductsSync())
-  const [siteContent, setSiteContent] = useState(null)
+  const { content: siteContent } = useStoreContent()
 
   // Countdown timer for Flash Sale
   const [timeLeft, setTimeLeft] = useState({ hours: 5, minutes: 42, seconds: 19 })
@@ -222,22 +228,6 @@ export default function Home() {
     return subscribeToCatalogChanges((nextProducts) => {
       setProducts(Array.isArray(nextProducts) ? nextProducts : [])
     })
-  }, [])
-
-  useEffect(() => {
-    let isCurrent = true
-    apiFetch('/api/store/content')
-      .then(async (response) => {
-        const payload = await response.json()
-        if (!response.ok || !payload.success || !payload.content) {
-          throw new Error(payload.message || `Store content request failed (${response.status})`)
-        }
-        if (isCurrent) setSiteContent(payload.content)
-      })
-      .catch((error) => {
-        console.error('Unable to load public store content:', error)
-      })
-    return () => { isCurrent = false }
   }, [])
 
   const visibleBrands = siteContent
@@ -677,6 +667,35 @@ export default function Home() {
           ))}
         </div>
       </section>
+
+      {siteContent?.blogs?.length > 0 && (
+        <section className="container-main">
+          <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <span className="eyebrow">From the IT SAATHI Journal</span>
+              <h2 className="mt-2 text-3xl font-black tracking-tight text-slate-900">Latest Posts & Guides</h2>
+            </div>
+            <Link to="/blogs" className="inline-flex items-center gap-2 text-sm font-black text-red-700">
+              View all posts <ArrowRight size={16} />
+            </Link>
+          </div>
+          <div className="grid gap-5 md:grid-cols-3">
+            {siteContent.blogs.slice(0, 3).map((post) => (
+              <article key={post.id || post.title} className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+                {post.image && <img src={post.image} alt={post.title} className="h-44 w-full object-cover" />}
+                <div className="p-5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{post.date || 'IT SAATHI'}</p>
+                  <h3 className="mt-2 text-base font-black text-slate-900">{post.title}</h3>
+                  <p className="mt-2 line-clamp-3 text-xs leading-5 text-slate-600">{post.summary}</p>
+                  <Link to={`/blogs/${blogSlug(post)}`} className="mt-4 inline-flex items-center gap-1.5 text-xs font-black text-red-700">
+                    Read post <ArrowRight size={14} />
+                  </Link>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* 9. INTERACTIVE FAQ ACCORDION */}
       <section className="container-main">

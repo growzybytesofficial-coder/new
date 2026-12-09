@@ -62,6 +62,7 @@ const customerServiceLinks = [
   { name: 'Shopping Cart', to: '/cart' },
   { name: 'Wholesale & Bulk Orders', to: '/contact' },
   { name: 'About IT SAATHI', to: '/about' },
+  { name: 'Blogs & Guides', to: '/blogs' },
   { name: 'Contact & Store Helpline', to: '/contact' }
 ]
 

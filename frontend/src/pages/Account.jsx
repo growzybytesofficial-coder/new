@@ -63,6 +63,7 @@ export default function Account() {
 
   // Form Fields - Addresses
   const [addressLine, setAddressLine] = useState('')
+  const [addressPhone, setAddressPhone] = useState('')
   const [city, setCity] = useState('')
   const [stateName, setStateName] = useState('')
   const [pincode, setPincode] = useState('')
@@ -184,7 +185,7 @@ export default function Account() {
       companyName: regRole === 'wholesaler' ? regCompanyName : '',
       panNumber: regPanNumber,
       gstin: regGstin,
-      referralCode: regReferralCode,
+      referralCode: regReferralCode.trim(),
       address: regAddress,
       city: regCity,
       state: regState,
@@ -294,7 +295,7 @@ export default function Account() {
     setSuccessMsg('')
     setActionLoading(true)
 
-    if (!addressLine.trim() || !city.trim() || !stateName.trim() || !pincode.trim()) {
+    if (!addressLine.trim() || !addressPhone.trim() || !city.trim() || !stateName.trim() || !/^\d{6}$/.test(pincode.trim())) {
       setErrorMsg('Please complete all address fields.')
       setActionLoading(false)
       return
@@ -302,6 +303,7 @@ export default function Account() {
 
     const newAddress = {
       street: addressLine,
+      phone: addressPhone,
       city,
       state: stateName,
       zipCode: pincode,
@@ -327,6 +329,7 @@ export default function Account() {
         setUser(data.user)
         setSuccessMsg('Address added successfully!')
         setAddressLine('')
+        setAddressPhone('')
         setCity('')
         setStateName('')
         setPincode('')
@@ -712,12 +715,13 @@ export default function Account() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Referral Code (Optional)</label>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Referral Code</label>
                     <input
                       type="text"
                       placeholder="Enter referral code"
                       value={regReferralCode}
                       onChange={(e) => setRegReferralCode(e.target.value)}
+                      required
                       maxLength={64}
                       className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 px-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
                     />
@@ -1106,6 +1110,7 @@ export default function Account() {
                             </h4>
                             <p className="mt-3 text-slate-700 font-semibold">{addr.street}</p>
                             <p className="text-slate-500">{addr.city}, {addr.state} - <span className="font-bold text-slate-800">{addr.zipCode}</span></p>
+                            <p className="mt-1 text-slate-500">Mobile: {addr.phone || user.phone}</p>
                             
                             <div className="mt-4 border-t border-slate-100 pt-3 flex justify-end">
                               <button
@@ -1133,6 +1138,22 @@ export default function Account() {
                           value={addressLine}
                           onChange={(e) => setAddressLine(e.target.value)}
                           required
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 px-3.5 outline-none focus:border-red-500 focus:bg-white"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Mobile Number</label>
+                        <input
+                          type="tel"
+                          inputMode="tel"
+                          placeholder="Enter delivery contact number"
+                          value={addressPhone}
+                          onChange={(e) => setAddressPhone(e.target.value)}
+                          required
+                          maxLength={18}
+                          pattern="[+]?[0-9 ()-]{10,18}"
+                          title="Enter a valid mobile number"
                           className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 px-3.5 outline-none focus:border-red-500 focus:bg-white"
                         />
                       </div>
@@ -1168,8 +1189,12 @@ export default function Account() {
                             type="text"
                             placeholder="6-digit e.g. 263139"
                             value={pincode}
-                            onChange={(e) => setPincode(e.target.value)}
                             required
+                            inputMode="numeric"
+                            maxLength={6}
+                            pattern="[0-9]{6}"
+                            title="Enter a valid 6-digit pincode"
+                            onChange={(e) => setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                             className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 px-3.5 outline-none focus:border-red-500 focus:bg-white"
                           />
                         </div>

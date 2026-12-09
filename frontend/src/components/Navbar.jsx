@@ -19,17 +19,19 @@ import {
 import { useCart } from '../context/CartContext'
 import { useWishlist } from '../context/WishlistContext'
 import { useProductImages } from '../context/ProductImageContext'
+import { useStoreContent } from '../context/StoreContentContext.jsx'
 import { readCatalogProductsSync, subscribeToCatalogChanges } from '../data/liveProducts'
 import Logo from './Logo'
 
 const baseNavItems = [
   { name: 'Home', to: '/' },
-  { name: 'Shop Products', to: '/shop' },
+  { name: 'Shop Products', desktopName: 'Shop', to: '/shop' },
   { name: 'About Us', to: '/about' },
-  { name: 'Contact & Support', to: '/contact' },
+  { name: 'Contact & Support', desktopName: 'Contact', to: '/contact' },
+  { name: 'Blogs', to: '/blogs' },
 ]
 
-const announcements = [
+const fallbackAnnouncements = [
   '⚡ Flat 10% OFF on all CCTV & Power orders with code: ITSAATHI10',
   '🚚 FREE Express Delivery across India on orders over ₹999',
   '🔒 100% Genuine Certified Hardware & 1-Year Official Warranty',
@@ -49,8 +51,16 @@ export default function Navbar() {
   const { cartCount, openDrawer } = useCart()
   const { wishlistCount } = useWishlist()
   const { productImages } = useProductImages()
+  const { content } = useStoreContent()
   const location = useLocation()
   const navigate = useNavigate()
+  const announcements = useMemo(() => {
+    const bannerTitles = (Array.isArray(content?.banners) ? content.banners : [])
+      .filter((banner) => !banner.status || String(banner.status).toLowerCase() === 'active')
+      .map((banner) => String(banner.title || banner.description || '').trim())
+      .filter(Boolean)
+    return bannerTitles.length ? bannerTitles : fallbackAnnouncements
+  }, [content?.banners])
   const navItems = useMemo(
     () =>
       baseNavItems.map((item) =>
@@ -70,13 +80,13 @@ export default function Navbar() {
     return categories.length ? categories : ['CCTV Range', 'Power Solutions', 'Networking']
   }, [products])
 
-  // Rotate announcement every 4.5 seconds
+  // Rotate live promotions from the CMS, with store announcements as fallback.
   useEffect(() => {
     const timer = setInterval(() => {
-      setAnnouncementIdx((prev) => (prev + 1) % announcements.length)
+      setAnnouncementIdx((previous) => (previous + 1) % announcements.length)
     }, 4500)
     return () => clearInterval(timer)
-  }, [])
+  }, [announcements.length])
 
   // Track scroll position
   useEffect(() => {
@@ -157,7 +167,7 @@ export default function Navbar() {
   }
 
   const navLinkClass = ({ isActive }) =>
-    `relative rounded-full px-4 py-2 text-sm font-bold transition-all duration-200 ${
+    `relative whitespace-nowrap rounded-full px-2.5 py-2 text-xs font-bold transition-all duration-200 2xl:px-3 2xl:text-sm ${
       isActive
         ? 'bg-red-600 text-white shadow-md shadow-red-900/20'
         : 'text-slate-700 hover:bg-red-50 hover:text-red-600'
@@ -195,8 +205,8 @@ export default function Navbar() {
           {/* Rotating Live Announcement */}
           <div className="hidden md:flex items-center gap-2 overflow-hidden max-w-md lg:max-w-lg">
             <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-ping shrink-0" />
-            <div key={announcementIdx} className="text-slate-800 font-semibold truncate animate-fade-in text-xs">
-              {announcements[announcementIdx]}
+            <div key={announcementIdx} className="text-slate-800 font-semibold truncate animate-fade-in text-xs" aria-live="polite">
+              {announcements[announcementIdx % announcements.length]}
             </div>
           </div>
 
@@ -224,33 +234,58 @@ export default function Navbar() {
             : 'border-slate-200/80 bg-white/90 backdrop-blur-md'
         }`}
       >
-        <div className="container-main flex h-20 items-center justify-between gap-4">
+        <div className="container-main flex min-h-16 items-center justify-between gap-2 sm:min-h-20 sm:gap-3">
           {/* Logo Branding */}
-          <Link to="/" className="group flex items-center gap-3 shrink-0" title="IT SAATHI Home">
-            <Logo variant="horizontal" size="md" />
+          <Link to="/" className="group flex min-w-0 shrink-0 items-center" title="IT SAATHI Home">
+            <Logo
+              variant="horizontal"
+              size="sm"
+              taglineClassName="hidden min-[1400px]:block"
+              className="max-w-[120px] min-[1400px]:max-w-[330px]"
+            />
           </Link>
 
           {/* Desktop Navigation Links */}
-          <nav className="hidden items-center gap-1.5 lg:flex">
+          <nav aria-label="Main navigation" className="hidden shrink-0 items-center gap-0.5 min-[1400px]:flex">
             {navItems.map((item) => (
-              <NavLink key={item.name} to={item.to} className={navLinkClass}>
-                <span className="flex items-center gap-1.5">
-                  {item.name}
-                  {item.badge && (
-                    <span className="rounded-full bg-amber-400 text-slate-950 px-1.5 py-0.2 text-[9px] font-black uppercase tracking-wider">
-                      {item.badge}
+              item.to === '/shop' ? (
+                <div key={item.name} className="group relative">
+                  <NavLink to={item.to} className={navLinkClass}>
+                    <span className="flex items-center gap-1">
+                      {item.desktopName || item.name}
+                      <ChevronRight size={12} className="rotate-90" />
+                      {item.badge && (
+                        <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[9px] font-black text-slate-950">
+                          {item.badge}
+                        </span>
+                      )}
                     </span>
-                  )}
-                </span>
-              </NavLink>
+                  </NavLink>
+                  <div className="invisible absolute left-0 top-full z-50 mt-2 w-60 translate-y-1 rounded-2xl border border-slate-200 bg-white p-2 opacity-0 shadow-xl transition-all group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100">
+                    {productCategories.map((category) => (
+                      <Link
+                        key={category}
+                        to={`/shop?category=${encodeURIComponent(category)}`}
+                        className="block rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-red-50 hover:text-red-700"
+                      >
+                        {category}
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <NavLink key={item.name} to={item.to} end={item.to === '/'} className={navLinkClass}>
+                  {item.desktopName || item.name}
+                </NavLink>
+              )
             ))}
           </nav>
 
           {/* Live Search, Wishlist & Cart Actions */}
-          <div className="flex items-center gap-2.5 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {/* Desktop / Tablet Live Search Input & Popover */}
             <div ref={searchRef} className="relative">
-              <div className="relative hidden md:block w-48 lg:w-64">
+              <div className="relative hidden w-36 min-[900px]:block min-[1400px]:w-40 2xl:w-56">
                 <form onSubmit={handleSearchSubmit}>
                   <input
                     type="text"
@@ -260,7 +295,7 @@ export default function Navbar() {
                       setSearchOpen(true)
                     }}
                     onFocus={() => setSearchOpen(true)}
-                    placeholder="Search 1,500+ items..."
+                    placeholder={`Search ${products.length.toLocaleString('en-IN')} items...`}
                     className="w-full rounded-full border border-slate-300 bg-slate-50/80 py-2 pl-9 pr-4 text-xs font-semibold text-slate-800 placeholder-slate-400 outline-none transition focus:border-red-600 focus:bg-white focus:ring-2 focus:ring-red-100"
                   />
                   <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -270,7 +305,7 @@ export default function Navbar() {
               {/* Mobile Search Trigger Icon */}
               <button
                 onClick={() => setSearchOpen((prev) => !prev)}
-                className="md:hidden inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 hover:text-red-600 transition"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 transition hover:text-red-600 min-[900px]:hidden"
                 aria-label="Search"
               >
                 <Search size={18} />
@@ -392,7 +427,7 @@ export default function Navbar() {
             {/* Dynamic Cart Button with Drawer Trigger */}
             <button
               onClick={openDrawer}
-              className="relative inline-flex items-center gap-2 rounded-full bg-red-600 px-4 py-2.5 text-xs sm:text-sm font-bold text-white transition hover:bg-red-700 hover:shadow-lg hover:shadow-red-600/25 active:scale-95 shadow-md shadow-red-600/15"
+              className="relative inline-flex items-center gap-1.5 rounded-full bg-red-600 px-3 py-2.5 text-xs font-bold text-white shadow-md shadow-red-600/15 transition hover:bg-red-700 hover:shadow-lg hover:shadow-red-600/25 active:scale-95 sm:gap-2 sm:px-4 sm:text-sm"
               aria-label="Open cart"
             >
               <ShoppingCart size={17} />
@@ -405,7 +440,7 @@ export default function Navbar() {
             {/* Mobile Menu Hamburger Button */}
             <button
               onClick={() => setMenuOpen((previous) => !previous)}
-              className="inline-flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 transition hover:border-red-600 hover:text-red-600 lg:hidden"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 transition hover:border-red-600 hover:text-red-600 min-[1400px]:hidden"
               aria-label="Toggle menu"
               aria-expanded={menuOpen}
               aria-controls="mobile-navigation"
@@ -418,14 +453,14 @@ export default function Navbar() {
         {/* Mobile Navigation Drawer */}
         <div
           id="mobile-navigation"
-          className={`overflow-hidden border-t border-slate-200 bg-white transition-all duration-300 lg:hidden ${
+          className={`overflow-hidden border-t border-slate-200 bg-white transition-all duration-300 min-[1400px]:hidden ${
             menuOpen ? 'max-h-[calc(100vh-5rem)] overflow-y-auto opacity-100' : 'max-h-0 opacity-0'
           }`}
         >
           <div className="container-main py-4">
             <div className="grid gap-2">
               {navItems.map((item) => (
-                <NavLink key={item.name} to={item.to} className={mobileNavLinkClass}>
+                <NavLink key={item.name} to={item.to} end={item.to === '/'} className={mobileNavLinkClass}>
                   <span>{item.name}</span>
                   <ChevronRight size={16} />
                 </NavLink>

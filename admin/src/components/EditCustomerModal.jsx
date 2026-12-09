@@ -30,6 +30,7 @@ export default function EditCustomerModal({
     gstin: '',
     referralCode: '',
     street: '',
+    addressPhone: '',
     area: '',
     city: '',
     state: '',
@@ -54,6 +55,7 @@ export default function EditCustomerModal({
         gstin: customer.gstin || '',
         referralCode: customer.referralCode || '',
         street: customer.addresses?.[0]?.street || '',
+        addressPhone: customer.addresses?.[0]?.phone || '',
         area: customer.addresses?.[0]?.area || '',
         city: customer.addresses?.[0]?.city || '',
         state: customer.addresses?.[0]?.state || '',
@@ -83,8 +85,18 @@ export default function EditCustomerModal({
       return;
     }
 
-    const hasAddress = ['street', 'area', 'city', 'state', 'zipCode']
-      .some((field) => formData[field].trim());
+    if (hasAddress && (
+      !formData.street.trim() ||
+      !formData.addressPhone.trim() ||
+      !formData.city.trim() ||
+      !formData.state.trim() ||
+      !/^\d{6}$/.test(formData.zipCode.trim()) ||
+      String(formData.addressPhone).replace(/\D/g, '').length < 10 ||
+      String(formData.addressPhone).replace(/\D/g, '').length > 15
+    )) {
+      setErrorMsg('A delivery address needs a street, mobile number, city, state, and valid 6-digit pincode');
+      return;
+    }
 
     const updatedCustomer = {
       ...customer,
@@ -102,6 +114,7 @@ export default function EditCustomerModal({
             {
               ...(customer.addresses?.[0] || {}),
               street: formData.street.trim(),
+              phone: formData.addressPhone.trim(),
               area: formData.area.trim(),
               city: formData.city.trim(),
               state: formData.state.trim(),
@@ -118,6 +131,9 @@ export default function EditCustomerModal({
     const saved = await onSave(updatedCustomer);
     if (saved !== false) onClose();
   };
+
+  const hasAddress = ['street', 'addressPhone', 'area', 'city', 'state', 'zipCode']
+    .some((field) => formData[field].trim());
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto">
@@ -297,6 +313,7 @@ export default function EditCustomerModal({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {[
                 ['street', 'Street Address'],
+                ['addressPhone', 'Delivery Mobile Number'],
                 ['area', 'Area'],
                 ['city', 'City'],
                 ['state', 'State'],
@@ -305,11 +322,12 @@ export default function EditCustomerModal({
                 <div className="space-y-1" key={field}>
                   <label className="text-[10px] font-black uppercase tracking-wider text-slate-500">{label}</label>
                   <input
-                    type="text"
                     value={formData[field]}
                     onChange={(e) => setFormData({ ...formData, [field]: e.target.value })}
                     maxLength={field === 'zipCode' ? 6 : 500}
-                    inputMode={field === 'zipCode' ? 'numeric' : undefined}
+                    inputMode={field === 'zipCode' ? 'numeric' : field === 'addressPhone' ? 'tel' : undefined}
+                    type={field === 'addressPhone' ? 'tel' : 'text'}
+                    required={hasAddress}
                     className="w-full rounded-xl border border-slate-200 p-2.5 font-bold text-xs focus:border-red-600 focus:ring-1 focus:ring-red-600 outline-none text-slate-900"
                   />
                 </div>

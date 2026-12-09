@@ -66,8 +66,23 @@ export default function OtherModulesView({
   const [newFaqQuestion, setNewFaqQuestion] = useState('');
   const [newFaqAnswer, setNewFaqAnswer] = useState('');
 
+  const [bannerForm, setBannerForm] = useState({
+    title: '',
+    description: '',
+    image: '',
+    link: '/shop',
+    priority: 1,
+    status: 'Active',
+  });
+  const [editingBannerId, setEditingBannerId] = useState(null);
+
   const [newBlogTitle, setNewBlogTitle] = useState('');
   const [newBlogSummary, setNewBlogSummary] = useState('');
+  const [newBlogContent, setNewBlogContent] = useState('');
+  const [newBlogImage, setNewBlogImage] = useState('');
+  const [newBlogAuthor, setNewBlogAuthor] = useState('Adarsh Jain');
+  const [newBlogStatus, setNewBlogStatus] = useState('Published');
+  const [editingBlogId, setEditingBlogId] = useState(null);
 
   const [newSupplierName, setNewSupplierName] = useState('');
   const [newSupplierPhone, setNewSupplierPhone] = useState('');
@@ -267,24 +282,97 @@ export default function OtherModulesView({
     setNewFaqAnswer('');
   };
 
-  // Blog CRUD
-  const handleAddBlog = (e) => {
+  // Banner CRUD
+  const handleSaveBanner = (e) => {
     e.preventDefault();
-    if (!newBlogTitle.trim() || !newBlogSummary.trim()) return;
-    const newBlg = {
-      id: `BLG0${blogsList.length + 1}`,
-      title: newBlogTitle,
-      summary: newBlogSummary,
-      author: 'Adarsh Jain',
-      date: 'Today',
-      views: 0,
-      image: 'https://images.unsplash.com/photo-1544197150-b99a580bb7a8?w=400'
+    if (!bannerForm.title.trim() || !bannerForm.image.trim()) {
+      showToast('Banner title and image URL are required.', 'error');
+      return;
+    }
+    const banner = {
+      ...bannerForm,
+      id: editingBannerId || `BNR-${Date.now()}`,
+      title: bannerForm.title.trim(),
+      description: bannerForm.description.trim(),
+      image: bannerForm.image.trim(),
+      link: bannerForm.link.trim(),
+      priority: Number(bannerForm.priority) || 0,
     };
-    setBlogsList(prev => [...prev, newBlg]);
-    logAction('Admin', 'Create', 'CMS', `Published blog article: ${newBlogTitle}`);
-    showToast(`Blog post "${newBlogTitle}" published to website cms`);
+    setBannersList((previous) => editingBannerId
+      ? previous.map((item) => item.id === editingBannerId ? banner : item)
+      : [...previous, banner]);
+    logAction('Admin', editingBannerId ? 'Edit' : 'Create', 'CMS', `${editingBannerId ? 'Updated' : 'Created'} banner: ${banner.title}`);
+    showToast(`Banner "${banner.title}" ${editingBannerId ? 'updated' : 'added'}.`);
+    setEditingBannerId(null);
+    setBannerForm({ title: '', description: '', image: '', link: '/shop', priority: 1, status: 'Active' });
+  };
+
+  const editBanner = (banner) => {
+    setEditingBannerId(banner.id);
+    setBannerForm({
+      title: banner.title || '',
+      description: banner.description || '',
+      image: banner.image || '',
+      link: banner.link || '',
+      priority: Number(banner.priority) || 1,
+      status: String(banner.status || '').toLowerCase() === 'inactive' ? 'Inactive' : 'Active',
+    });
+  };
+
+  const deleteBanner = (id, title) => {
+    if (!window.confirm(`Delete banner "${title}"?`)) return;
+    setBannersList((previous) => previous.filter((item) => item.id !== id));
+    if (editingBannerId === id) {
+      setEditingBannerId(null);
+      setBannerForm({ title: '', description: '', image: '', link: '/shop', priority: 1, status: 'Active' });
+    }
+    logAction('Admin', 'Delete', 'CMS', `Deleted banner: ${title}`);
+    showToast(`Banner "${title}" deleted.`, 'info');
+  };
+
+  // Blog CRUD
+  const handleSaveBlog = (e) => {
+    e.preventDefault();
+    if (!newBlogTitle.trim() || !newBlogSummary.trim() || !newBlogContent.trim() || !newBlogAuthor.trim()) {
+      showToast('Title, summary, full post, and author are required.', 'error');
+      return;
+    }
+    const postId = editingBlogId || `BLG-${Date.now()}`;
+    const slug = newBlogTitle.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || postId.toLowerCase();
+    const post = {
+      id: postId,
+      slug,
+      title: newBlogTitle.trim(),
+      summary: newBlogSummary.trim(),
+      content: newBlogContent.trim(),
+      author: newBlogAuthor.trim(),
+      date: new Date().toLocaleDateString('en-IN'),
+      views: blogsList.find((item) => item.id === editingBlogId)?.views || 0,
+      image: newBlogImage.trim(),
+      status: newBlogStatus,
+    };
+    setBlogsList((previous) => editingBlogId
+      ? previous.map((item) => item.id === editingBlogId ? post : item)
+      : [...previous, post]);
+    logAction('Admin', editingBlogId ? 'Edit' : 'Create', 'CMS', `${editingBlogId ? 'Updated' : 'Published'} blog article: ${post.title}`);
+    showToast(`Blog post "${post.title}" ${editingBlogId ? 'updated' : newBlogStatus === 'Published' ? 'published' : 'saved as draft'}.`);
+    setEditingBlogId(null);
     setNewBlogTitle('');
     setNewBlogSummary('');
+    setNewBlogContent('');
+    setNewBlogImage('');
+    setNewBlogAuthor('Adarsh Jain');
+    setNewBlogStatus('Published');
+  };
+
+  const editBlog = (post) => {
+    setEditingBlogId(post.id);
+    setNewBlogTitle(post.title || '');
+    setNewBlogSummary(post.summary || '');
+    setNewBlogContent(post.content || post.body || post.summary || '');
+    setNewBlogImage(post.image || '');
+    setNewBlogAuthor(post.author || 'Adarsh Jain');
+    setNewBlogStatus(String(post.status || '').toLowerCase() === 'draft' ? 'Draft' : 'Published');
   };
 
   // Testimonials moderation
@@ -351,7 +439,17 @@ export default function OtherModulesView({
   };
 
   const deleteBlog = (id, title) => {
+    if (!window.confirm(`Delete blog post "${title}"?`)) return;
     setBlogsList(prev => prev.filter(b => b.id !== id));
+    if (editingBlogId === id) {
+      setEditingBlogId(null);
+      setNewBlogTitle('');
+      setNewBlogSummary('');
+      setNewBlogContent('');
+      setNewBlogImage('');
+      setNewBlogAuthor('Adarsh Jain');
+      setNewBlogStatus('Published');
+    }
     showToast(`Blog article "${title}" deleted.`, 'info');
   };
 
@@ -945,18 +1043,102 @@ export default function OtherModulesView({
         </div>
       )}
 
-      {/* 5. CMS FAQ & CMS BLOG & REVIEW MODERATION */}
-      {(activeTab === 'faq' || activeTab === 'blog' || activeTab === 'testimonials') && (
+      {/* 5. Storefront banners, posts, FAQs, and reviews */}
+      {(activeTab === 'banners' || activeTab === 'faq' || activeTab === 'blog' || activeTab === 'testimonials') && (
         <div className="space-y-6">
           <div className="border-b pb-4">
             <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider flex items-center gap-2">
-              <FileText size={16} className="text-red-600" />
-              Store CMS & Testimonials Moderation ({activeTab.toUpperCase()})
+              {activeTab === 'banners' ? <Globe size={16} className="text-red-600" /> : <FileText size={16} className="text-red-600" />}
+              {activeTab === 'banners' ? 'Storefront Banner Manager' : activeTab === 'blog' ? 'Published Posts & Blog CMS' : `Store CMS & Testimonials Moderation (${activeTab.toUpperCase()})`}
             </h2>
-            <p className="text-xs text-slate-400 mt-1">Author marketing blog articles, curate collapsible FAQ accordions, and approve/reject user product reviews.</p>
+            <p className="text-xs text-slate-400 mt-1">
+              {activeTab === 'banners'
+                ? 'Add, edit, publish, reorder, or remove image banners shown throughout the storefront.'
+                : activeTab === 'blog'
+                  ? 'Create, edit, publish, and manage articles shown on the storefront.'
+                  : 'Author marketing blog articles, curate collapsible FAQ accordions, and approve/reject user product reviews.'}
+            </p>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+
+            {activeTab === 'banners' && (
+              <>
+                <div className="lg:col-span-2 space-y-4">
+                  {bannersList.length ? bannersList
+                    .slice()
+                    .sort((a, b) => Number(a.priority || 0) - Number(b.priority || 0))
+                    .map((banner) => (
+                      <article key={banner.id} className="overflow-hidden rounded-xl border bg-white shadow-sm">
+                        {banner.image && <img src={banner.image} alt={banner.title} className="h-40 w-full object-cover bg-slate-100" />}
+                        <div className="flex items-start justify-between gap-4 p-4">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="font-bold text-sm text-slate-900">{banner.title}</h3>
+                              <span className={`rounded-full px-2 py-0.5 text-[9px] font-black uppercase ${String(banner.status).toLowerCase() === 'active' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+                                {banner.status || 'Active'}
+                              </span>
+                              <span className="text-[10px] text-slate-400">Priority {banner.priority || 0}</span>
+                            </div>
+                            {banner.description && <p className="mt-1 text-xs text-slate-500">{banner.description}</p>}
+                            {banner.link && <p className="mt-1 truncate text-[10px] text-blue-600">{banner.link}</p>}
+                          </div>
+                          <div className="flex shrink-0 gap-1">
+                            <button type="button" onClick={() => editBanner(banner)} className="rounded-lg p-2 text-slate-500 hover:bg-blue-50 hover:text-blue-700" aria-label={`Edit ${banner.title}`}>
+                              <Pencil size={14} />
+                            </button>
+                            <button type="button" onClick={() => deleteBanner(banner.id, banner.title)} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={`Delete ${banner.title}`}>
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    ))
+                    : <div className="rounded-xl border border-dashed p-8 text-center text-sm text-slate-500">No banners created yet.</div>}
+                </div>
+
+                <form onSubmit={handleSaveBanner} className="space-y-4 rounded-xl border bg-slate-50/60 p-5">
+                  <h3 className="font-bold text-xs uppercase tracking-wide text-slate-800">{editingBannerId ? 'Update Banner' : 'Add New Banner'}</h3>
+                  <label className="block space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-slate-500">Banner Title</span>
+                    <input required maxLength={160} value={bannerForm.title} onChange={(e) => setBannerForm({ ...bannerForm, title: e.target.value })} className="w-full rounded-lg border bg-white px-3 py-2 text-xs" />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-slate-500">Description</span>
+                    <textarea rows={3} maxLength={500} value={bannerForm.description} onChange={(e) => setBannerForm({ ...bannerForm, description: e.target.value })} className="w-full rounded-lg border bg-white px-3 py-2 text-xs" />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-slate-500">Image URL</span>
+                    <input type="url" required value={bannerForm.image} onChange={(e) => setBannerForm({ ...bannerForm, image: e.target.value })} placeholder="https://..." className="w-full rounded-lg border bg-white px-3 py-2 text-xs" />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-slate-500">Button Link</span>
+                    <input value={bannerForm.link} onChange={(e) => setBannerForm({ ...bannerForm, link: e.target.value })} placeholder="/shop or https://..." className="w-full rounded-lg border bg-white px-3 py-2 text-xs" />
+                  </label>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="block space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-slate-500">Display Order</span>
+                      <input type="number" min="0" value={bannerForm.priority} onChange={(e) => setBannerForm({ ...bannerForm, priority: e.target.value })} className="w-full rounded-lg border bg-white px-3 py-2 text-xs" />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-slate-500">Status</span>
+                      <select value={bannerForm.status} onChange={(e) => setBannerForm({ ...bannerForm, status: e.target.value })} className="w-full rounded-lg border bg-white px-3 py-2 text-xs">
+                        <option>Active</option>
+                        <option>Inactive</option>
+                      </select>
+                    </label>
+                  </div>
+                  <button type="submit" className="w-full rounded-lg bg-red-600 py-2 text-xs font-bold text-white hover:bg-red-700">
+                    {editingBannerId ? 'Save Banner Changes' : 'Add Banner'}
+                  </button>
+                  {editingBannerId && (
+                    <button type="button" onClick={() => { setEditingBannerId(null); setBannerForm({ title: '', description: '', image: '', link: '/shop', priority: 1, status: 'Active' }); }} className="w-full rounded-lg border bg-white py-2 text-xs font-bold text-slate-600">
+                      Cancel Edit
+                    </button>
+                  )}
+                </form>
+              </>
+            )}
             
             {/* FAQ Submodule */}
             {activeTab === 'faq' && (
@@ -1021,33 +1203,38 @@ export default function OtherModulesView({
               <>
                 {/* Blogs list */}
                 <div className="lg:col-span-2 space-y-4">
-                  {blogsList.map(b => (
-                    <div key={b.id} className="rounded-xl border p-4 bg-white flex gap-4 items-start shadow-2xs relative group">
-                      {b.image && (
-                        <img src={b.image} alt={b.title} className="h-16 w-24 rounded-lg object-cover border shrink-0 bg-slate-100" />
-                      )}
-                      <div className="space-y-1 flex-1 pr-6">
-                        <div className="flex justify-between text-[10px] text-slate-400 font-bold">
-                          <span>By {b.author} | {b.date}</span>
-                          <span>{b.views} Views</span>
+                  {blogsList.length ? blogsList.map(b => (
+                    <article key={b.id} className="rounded-xl border bg-white p-4 shadow-sm">
+                      <div className="flex gap-4">
+                        {b.image && (
+                          <img src={b.image} alt={b.title} className="h-20 w-28 rounded-lg border bg-slate-100 object-cover" />
+                        )}
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap justify-between gap-2 text-[10px] font-bold text-slate-400">
+                            <span>By {b.author || 'IT SAATHI'} | {b.date || 'No date'}</span>
+                            <span className={String(b.status || 'Published').toLowerCase() === 'draft' ? 'text-amber-600' : 'text-emerald-600'}>
+                              {b.status || 'Published'}
+                            </span>
+                          </div>
+                          <h4 className="text-xs font-bold leading-snug text-slate-900">{b.title}</h4>
+                          <p className="line-clamp-2 text-[11px] text-slate-500">{b.summary}</p>
                         </div>
-                        <h4 className="font-bold text-slate-900 text-xs leading-snug">{b.title}</h4>
-                        <p className="text-slate-500 text-[11px] line-clamp-2">{b.summary}</p>
                       </div>
-                      <button
-                        onClick={() => deleteBlog(b.id, b.title)}
-                        className="absolute top-3 right-3 text-slate-300 hover:text-red-600 transition p-1 cursor-pointer"
-                        title="Delete Blog Post"
-                      >
-                        <Trash2 size={12} />
-                      </button>
-                    </div>
-                  ))}
+                      <div className="mt-3 flex justify-end gap-2 border-t pt-3">
+                        <button type="button" onClick={() => editBlog(b)} className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-[10px] font-bold text-blue-700 hover:bg-blue-50">
+                          <Pencil size={12} /> Edit
+                        </button>
+                        <button type="button" onClick={() => deleteBlog(b.id, b.title)} className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-[10px] font-bold text-red-600 hover:bg-red-50">
+                          <Trash2 size={12} /> Delete
+                        </button>
+                      </div>
+                    </article>
+                  )) : <div className="rounded-xl border border-dashed p-8 text-center text-sm text-slate-500">No posts created yet.</div>}
                 </div>
 
                 {/* Blog editor Form */}
-                <form onSubmit={handleAddBlog} className="p-5 border rounded-xl bg-slate-50/50 space-y-4">
-                  <h3 className="font-bold text-slate-800 text-xs uppercase tracking-wide">Publish Blog Post</h3>
+                <form onSubmit={handleSaveBlog} className="p-5 border rounded-xl bg-slate-50/50 space-y-4">
+                  <h3 className="font-bold text-slate-800 text-xs uppercase tracking-wide">{editingBlogId ? 'Edit Blog Post' : 'Create Blog Post'}</h3>
                   <div className="space-y-1">
                     <label className="text-[10px] font-bold text-slate-500 uppercase">Article Headline Title</label>
                     <input
@@ -1070,12 +1257,63 @@ export default function OtherModulesView({
                       onChange={(e) => setNewBlogSummary(e.target.value)}
                     />
                   </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-slate-500 uppercase">Full Article Content</label>
+                    <textarea
+                      required
+                      rows={7}
+                      placeholder="Write the complete post..."
+                      className="w-full resize-y rounded-lg border bg-white px-3 py-2 text-xs font-semibold focus:outline-none"
+                      value={newBlogContent}
+                      onChange={(e) => setNewBlogContent(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-slate-500 uppercase">Cover Image URL</label>
+                    <input
+                      type="url"
+                      value={newBlogImage}
+                      onChange={(e) => setNewBlogImage(e.target.value)}
+                      placeholder="https://..."
+                      className="w-full rounded-lg border bg-white px-3 py-2 text-xs font-semibold focus:outline-none"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-slate-500">Author</span>
+                      <input required value={newBlogAuthor} onChange={(e) => setNewBlogAuthor(e.target.value)} className="w-full rounded-lg border bg-white px-3 py-2 text-xs" />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-slate-500">Post Status</span>
+                      <select value={newBlogStatus} onChange={(e) => setNewBlogStatus(e.target.value)} className="w-full rounded-lg border bg-white px-3 py-2 text-xs">
+                        <option>Published</option>
+                        <option>Draft</option>
+                      </select>
+                    </label>
+                  </div>
                   <button
                     type="submit"
                     className="w-full py-2 bg-red-600 text-white hover:bg-red-700 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
                   >
-                    Publish Article
+                    {editingBlogId ? 'Save Post Changes' : newBlogStatus === 'Published' ? 'Publish Article' : 'Save Draft'}
                   </button>
+                  {editingBlogId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingBlogId(null);
+                        setNewBlogTitle('');
+                        setNewBlogSummary('');
+                        setNewBlogContent('');
+                        setNewBlogImage('');
+                        setNewBlogAuthor('Adarsh Jain');
+                        setNewBlogStatus('Published');
+                      }}
+                      className="w-full rounded-lg border bg-white py-2 text-xs font-bold text-slate-600"
+                    >
+                      Cancel Edit
+                    </button>
+                  )}
                 </form>
               </>
             )}

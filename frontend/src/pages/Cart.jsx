@@ -39,6 +39,7 @@ export default function Cart() {
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
   const [address, setAddress] = useState('')
+  const [shippingPincode, setShippingPincode] = useState('')
   const [paymentMethod, setPaymentMethod] = useState('COD')
   const [gstNumber, setGstNumber] = useState('')
   const [companyName, setCompanyName] = useState('')
@@ -131,7 +132,7 @@ export default function Cart() {
     e.preventDefault()
     setErrorMsg('')
 
-    if (!name.trim() || !email.trim() || !phone.trim() || !address.trim()) {
+    if (!name.trim() || !email.trim() || !phone.trim() || !address.trim() || !/^\d{6}$/.test(shippingPincode)) {
       setErrorMsg('Please fill in all mandatory checkout fields.')
       return
     }
@@ -144,6 +145,7 @@ export default function Cart() {
         customerEmail: email,
         customerPhone: phone,
         shippingAddress: address,
+        shippingPincode,
         paymentMethod,
         companyName: includeGstInvoice ? companyName : '',
         gstNumber: includeGstInvoice ? gstNumber : '',
@@ -543,7 +545,7 @@ export default function Cart() {
                   <div className="relative">
                     <MapPin className="absolute left-3.5 top-4 text-slate-400" size={16} />
                     <textarea 
-                      placeholder="Complete house/shop address, street, city and 6-digit pincode"
+                      placeholder="Complete house/shop address, street, city and area"
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
                       required
@@ -551,6 +553,22 @@ export default function Cart() {
                       className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium resize-none text-xs"
                     />
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Pincode</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="Enter 6-digit pincode"
+                    value={shippingPincode}
+                    onChange={(e) => setShippingPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    required
+                    maxLength={6}
+                    pattern="[0-9]{6}"
+                    title="Enter a valid 6-digit pincode"
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 px-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium text-xs"
+                  />
                 </div>
 
                 {/* B2B GST Invoice Optional Toggle */}

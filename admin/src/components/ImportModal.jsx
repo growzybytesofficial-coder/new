@@ -130,6 +130,7 @@ export default function ImportModal({
             customerEmail: r.customeremail || r.customer_email || 'buyer@example.com',
             customerPhone: r.customerphone || r.customer_phone || '+91 80060 33345',
             shippingAddress: r.shippingaddress || r.delivery_address || 'India',
+            shippingPincode: r.shippingpincode || r.shipping_pincode || r.pincode || '',
             paymentMethod: r.paymentmethod || r.payment_mode || 'COD',
             totalAmount: Number(r.totalamount || r.grand_total || 0),
             status: r.status || r.order_status || 'Delivered',

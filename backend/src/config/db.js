@@ -124,9 +124,9 @@ const migrateLegacyData = async () => {
         if (!order.orderId) continue;
         await connection.execute(
           `INSERT IGNORE INTO orders
-            (id, orderId, customerName, customerEmail, customerPhone, shippingAddress,
+            (id, orderId, customerName, customerEmail, customerPhone, shippingAddress, shippingPincode,
              items, totalAmount, status, paymentMethod, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             order._id || randomBytes(12).toString('hex'),
             order.orderId,
@@ -134,6 +134,7 @@ const migrateLegacyData = async () => {
             order.customerEmail || '',
             order.customerPhone || '',
             order.shippingAddress || '',
+            order.shippingPincode || '',
             jsonValue(order.items, []),
             Number(order.totalAmount) || 0,
             order.status || 'Pending',
@@ -276,6 +277,7 @@ const initializeSchema = async () => {
       customerEmail VARCHAR(254) NOT NULL,
       customerPhone VARCHAR(64) NOT NULL,
       shippingAddress TEXT NOT NULL,
+      shippingPincode VARCHAR(6) NOT NULL DEFAULT '',
       items JSON NOT NULL,
       totalAmount DECIMAL(12, 2) NOT NULL,
       status VARCHAR(32) NOT NULL DEFAULT 'Pending',
@@ -328,6 +330,7 @@ const initializeSchema = async () => {
 
   // Keep upgrades additive so existing customer, order, and catalog data is preserved.
   await ensureColumns('orders', {
+    shippingPincode: "VARCHAR(6) NOT NULL DEFAULT ''",
     couponApplied: 'VARCHAR(128) NULL',
     trackingNumber: 'VARCHAR(128) NULL',
     privateNote: 'TEXT NULL',

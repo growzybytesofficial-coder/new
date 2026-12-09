@@ -5,6 +5,7 @@ export default function Logo({
   variant = 'horizontal',
   size = 'md',
   showTagline = true,
+  taglineClassName = '',
   className = '',
   isDarkBg = false,
   id = 'it-saathi-logo'
@@ -51,7 +52,7 @@ export default function Logo({
       <img src={logoImage} alt={logoAlt} className={logoClass} />
       {showTagline && (
         <div
-          className={`ml-2 text-[9px] sm:text-[10px] font-bold uppercase tracking-[0.18em] ${
+          className={`ml-2 text-[9px] sm:text-[10px] font-bold uppercase tracking-[0.18em] ${taglineClassName} ${
             isDarkBg ? 'text-slate-400' : 'text-slate-500'
           }`}
         >
