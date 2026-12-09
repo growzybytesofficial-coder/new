@@ -40,26 +40,53 @@ export default function Navbar() {
   }, [location.pathname])
 
   useEffect(() => {
-    document.body.style.overflow = menuOpen ? 'hidden' : 'auto'
+    if (!menuOpen) return undefined
+
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+
     return () => {
-      document.body.style.overflow = 'auto'
+      document.body.style.overflow = previousOverflow
     }
   }, [menuOpen])
+
+  useEffect(() => {
+    if (!menuOpen) return undefined
+
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setMenuOpen(false)
+        document.getElementById('mobile-menu-toggle')?.focus()
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [menuOpen])
+
+  useEffect(() => {
+    const closeMenuOnDesktop = () => {
+      if (window.innerWidth >= 1024) setMenuOpen(false)
+    }
+
+    window.addEventListener('resize', closeMenuOnDesktop)
+    return () => window.removeEventListener('resize', closeMenuOnDesktop)
+  }, [])
 
   const navLinkClass = ({ isActive }) =>
     [
       'relative rounded-full px-4 py-2 text-sm font-semibold transition-all duration-300',
       isActive
-        ? 'bg-red-600 text-white shadow-md'
-        : 'text-slate-700 hover:bg-red-50 hover:text-red-600',
+        ? 'bg-red-50 text-red-700'
+        : 'text-slate-700 hover:bg-slate-100 hover:text-red-600',
     ].join(' ')
 
   const mobileNavLinkClass = ({ isActive }) =>
     [
-      'flex items-center justify-between rounded-2xl px-4 py-3 text-sm font-semibold transition-all duration-300',
+      'flex items-center justify-between rounded-2xl border px-4 py-3.5 text-sm font-semibold transition-all duration-300',
       isActive
-        ? 'bg-red-600 text-white'
-        : 'bg-slate-50 text-slate-700 hover:bg-red-50 hover:text-red-600',
+        ? 'border-red-200 bg-red-50 text-red-700 shadow-sm'
+        : 'border-transparent bg-slate-50 text-slate-700 hover:border-red-100 hover:bg-red-50 hover:text-red-600',
     ].join(' ')
 
   return (
@@ -95,12 +122,20 @@ export default function Navbar() {
             : 'border-slate-200/80 bg-white/90 backdrop-blur-md'
         }`}
       >
-        <div className="container-main flex h-20 items-center justify-between gap-4">
+        <div
+          className={`container-main relative z-50 flex items-center justify-between gap-4 transition-[height] duration-300 ${
+            isScrolled ? 'h-16' : 'h-20'
+          }`}
+        >
           <Link to="/" className="group flex items-center gap-3 shrink-0">
-            <Logo variant="horizontal" size="md" className="max-w-[220px]" />
+            <Logo
+              variant="horizontal"
+              size={isScrolled ? 'sm' : 'md'}
+              className="max-w-[220px]"
+            />
           </Link>
 
-          <nav className="hidden items-center gap-2 lg:flex">
+          <nav aria-label="Main navigation" className="hidden items-center gap-2 lg:flex">
             {navItems.map((item) => (
               <NavLink key={item.name} to={item.to} className={navLinkClass}>
                 {item.name}
@@ -150,38 +185,59 @@ export default function Navbar() {
             </Link>
 
             <button
-              onClick={() => setMenuOpen(!menuOpen)}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 transition hover:border-red-600 hover:text-red-600"
-              aria-label="Toggle menu"
+              type="button"
+              onClick={() => setMenuOpen((open) => !open)}
+              className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 transition hover:border-red-600 hover:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2"
+              aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+              aria-expanded={menuOpen}
+              aria-controls="mobile-navigation"
+              id="mobile-menu-toggle"
             >
               {menuOpen ? <X size={20} /> : <Menu size={20} />}
             </button>
           </div>
         </div>
 
+        <button
+          type="button"
+          onClick={() => setMenuOpen(false)}
+          aria-label="Close navigation menu"
+          tabIndex={-1}
+          className={`fixed inset-0 z-40 bg-slate-950/30 backdrop-blur-[2px] transition-opacity duration-300 lg:hidden ${
+            menuOpen ? 'opacity-100' : 'pointer-events-none opacity-0'
+          }`}
+        />
+
         <div
-          className={`overflow-hidden border-t border-slate-200 bg-white transition-all duration-300 lg:hidden ${
-            menuOpen ? 'max-h-[520px] opacity-100' : 'max-h-0 opacity-0'
+          id="mobile-navigation"
+          aria-label="Mobile navigation"
+          aria-hidden={!menuOpen}
+          className={`absolute inset-x-0 top-full z-50 overflow-y-auto border-t border-slate-200 bg-white shadow-2xl transition-[max-height,opacity,transform] duration-300 ease-out lg:hidden ${
+            menuOpen
+              ? 'max-h-[calc(100dvh-4rem)] translate-y-0 opacity-100'
+              : 'pointer-events-none max-h-0 -translate-y-2 opacity-0'
           }`}
         >
           <div className="container-main py-4">
-            <div className="grid gap-3">
+            <nav aria-label="Mobile navigation links" className="grid gap-2">
               {navItems.map((item) => (
                 <NavLink
                   key={item.name}
                   to={item.to}
                   className={mobileNavLinkClass}
+                  tabIndex={menuOpen ? undefined : -1}
                 >
                   <span>{item.name}</span>
                   <ChevronRight size={16} />
                 </NavLink>
               ))}
-            </div>
+            </nav>
 
-            <div className="mt-4 grid gap-3 border-t border-slate-200 pt-4">
+            <div className="mt-4 grid gap-2 border-t border-slate-200 pt-4">
               <Link
                 to="/shop"
                 className="inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white transition hover:bg-red-600"
+                tabIndex={menuOpen ? undefined : -1}
               >
                 <Search size={16} />
                 Browse Products
@@ -190,6 +246,7 @@ export default function Navbar() {
               <a
                 href="tel:8006033345"
                 className="inline-flex items-center justify-center gap-2 rounded-2xl border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-700 transition hover:border-red-600 hover:text-red-600"
+                tabIndex={menuOpen ? undefined : -1}
               >
                 <PhoneCall size={16} />
                 80060 33345
@@ -198,11 +255,16 @@ export default function Navbar() {
               <a
                 href="mailto:Support@itsaathi.com"
                 className="inline-flex items-center justify-center gap-2 rounded-2xl border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-700 transition hover:border-red-600 hover:text-red-600"
+                tabIndex={menuOpen ? undefined : -1}
               >
                 <Mail size={16} />
                 Email Support
               </a>
             </div>
+
+            <p className="mt-4 text-center text-xs font-medium text-slate-500">
+              Smart Tech, Trusted Service
+            </p>
           </div>
         </div>
       </header>
