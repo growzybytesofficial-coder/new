@@ -222,7 +222,9 @@ const initializeSchema = async () => {
       phone VARCHAR(64) NULL,
       role VARCHAR(32) NOT NULL DEFAULT 'customer',
       companyName VARCHAR(255) NOT NULL DEFAULT '',
+      panNumber VARCHAR(10) NOT NULL DEFAULT '',
       gstin VARCHAR(32) NOT NULL DEFAULT '',
+      referralCode VARCHAR(64) NOT NULL DEFAULT '',
       status VARCHAR(32) NOT NULL DEFAULT 'Active',
       cashbackBalance DECIMAL(12, 2) NOT NULL DEFAULT 0,
       usedCashback DECIMAL(12, 2) NOT NULL DEFAULT 0,
@@ -332,6 +334,8 @@ const initializeSchema = async () => {
   });
   await ensureColumns('users', {
     usedCashback: 'DECIMAL(12, 2) NOT NULL DEFAULT 0',
+    panNumber: "VARCHAR(10) NOT NULL DEFAULT ''",
+    referralCode: "VARCHAR(64) NOT NULL DEFAULT ''",
   });
   await ensureColumns('saved_invoices', {
     status: "VARCHAR(16) NOT NULL DEFAULT 'saved'",

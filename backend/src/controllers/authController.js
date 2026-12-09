@@ -9,7 +9,22 @@ import jwt from 'jsonwebtoken';
 // @route   POST /api/auth/register
 // @access  Public
 export const registerUser = asyncHandler(async (req, res) => {
-  const { name, email, password, phone, companyName, gstin, role } = req.body;
+  const {
+    name,
+    email,
+    password,
+    phone,
+    companyName,
+    panNumber,
+    gstin,
+    referralCode,
+    address,
+    city,
+    state,
+    area,
+    pincode,
+    role,
+  } = req.body;
 
   // Check if email already exists
   const emailExists = await User.findByEmail(email);
@@ -31,7 +46,17 @@ export const registerUser = asyncHandler(async (req, res) => {
     phone,
     role: role || 'customer',
     companyName: companyName || '',
+    panNumber: panNumber || '',
     gstin: gstin || '',
+    referralCode: referralCode || '',
+    addresses: [{
+      street: address,
+      city,
+      state,
+      area,
+      zipCode: pincode,
+      isDefault: true,
+    }],
     status: startingStatus,
   });
 
@@ -168,6 +193,13 @@ export const updateProfile = asyncHandler(async (req, res) => {
   // Update plain fields
   user.name = req.body.name || user.name;
   user.phone = req.body.phone || user.phone;
+  if (req.body.addresses !== undefined) {
+    if (!Array.isArray(req.body.addresses)) {
+      res.status(400);
+      throw new Error('Addresses must be an array');
+    }
+    user.addresses = req.body.addresses;
+  }
 
   // Handle password update if specified
   if (req.body.newPassword) {
@@ -325,7 +357,9 @@ const customerFields = [
   'phone',
   'role',
   'companyName',
+  'panNumber',
   'gstin',
+  'referralCode',
   'status',
   'cashbackBalance',
   'usedCashback',
@@ -354,7 +388,9 @@ const validateCustomer = (body, { creating = false } = {}) => {
   for (const [field, maxLength] of Object.entries({
     phone: 64,
     companyName: 255,
+    panNumber: 10,
     gstin: 32,
+    referralCode: 64,
   })) {
     if (body[field] !== undefined && body[field] !== null &&
       (typeof body[field] !== 'string' || body[field].length > maxLength)) {

@@ -24,6 +24,17 @@ import {
   arrayToExcelBlob
 } from '../utils/dataTransfer.js';
 
+const parseCustomerAddresses = (value) => {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== 'string' || !value.trim()) return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
 export default function ImportModal({
   isOpen,
   onClose,
@@ -102,7 +113,10 @@ export default function ImportModal({
             role: r.role || 'retailer',
             status: r.status || 'Active',
             companyName: r.companyname || r.company_firm || r.company || '',
+            panNumber: r.pannumber || r.pan_number || r.pan || '',
             gstin: r.gstin || '',
+            referralCode: r.referralcode || r.referral_code || '',
+            addresses: parseCustomerAddresses(r.addresses),
             orderCount: Number(r.ordercount || r.total_orders || r.totalorders || 0),
             totalSpent: Number(r.totalspent || r.total_spent || r.totalspent || 0),
             cashbackBalance: Number(r.cashbackbalance || r.cashback_balance || 0),

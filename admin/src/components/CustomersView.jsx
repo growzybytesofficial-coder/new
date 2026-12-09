@@ -407,7 +407,7 @@ export default function CustomersView({
                 <tr className="border-b border-slate-200 bg-slate-50/50 font-bold uppercase tracking-wider text-slate-400">
                   <th className="px-5 py-4">Select</th>
                   <th className="px-5 py-4">Customer Details</th>
-                  <th className="px-5 py-4">Trade Company Details</th>
+                  <th className="px-5 py-4">Business & Address Details</th>
                   <th className="px-5 py-4">Status & Tier</th>
                   <th className="px-5 py-4 text-center">Checkout metrics</th>
                   <th className="px-5 py-4 text-right">Cashback Balance</th>
@@ -451,23 +451,33 @@ export default function CustomersView({
                         </div>
                       </td>
 
-                      {/* Company Name & GSTIN */}
+                      {/* Business and registration details */}
                       <td className="px-5 py-4">
-                        {c.companyName ? (
-                          <div className="space-y-1">
+                        <div className="space-y-1.5">
+                          {c.companyName && (
                             <div className="font-bold text-slate-800 flex items-center gap-1">
                               <Building size={11} className="text-red-500" />
                               <span>{c.companyName}</span>
                             </div>
-                            {c.gstin && (
-                              <div className="font-mono text-[10px] text-slate-500 font-bold bg-slate-50 border rounded p-1 px-1.5 inline-block">
-                                GSTIN: {c.gstin}
+                          )}
+                          {c.panNumber && <div className="text-[10px] text-slate-500">PAN: <span className="font-mono font-bold">{c.panNumber}</span></div>}
+                          {c.gstin && <div className="text-[10px] text-slate-500">GSTIN: <span className="font-mono font-bold">{c.gstin}</span></div>}
+                          {(c.addresses || []).slice(0, 1).map((address, index) => (
+                            <div key={index} className="text-[10px] text-slate-500 leading-relaxed">
+                              <div className="flex items-start gap-1">
+                                <MapPin size={11} className="mt-0.5 shrink-0 text-slate-400" />
+                                <span>
+                                  {[address.street, address.area, address.city, address.state].filter(Boolean).join(', ')}
+                                  {address.zipCode ? ` - ${address.zipCode}` : ''}
+                                </span>
                               </div>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-slate-400 italic">B2C Retail Individual</span>
-                        )}
+                            </div>
+                          ))}
+                          {c.referralCode && <div className="text-[10px] text-slate-500">Referral: <span className="font-bold">{c.referralCode}</span></div>}
+                          {!c.companyName && !c.panNumber && !c.gstin && !(c.addresses || []).length && !c.referralCode && (
+                            <span className="text-slate-400 italic">No business or address details</span>
+                          )}
+                        </div>
                       </td>
 
                       {/* Role & status */}

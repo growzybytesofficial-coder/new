@@ -44,7 +44,14 @@ export default function Account() {
   const [regPassword, setRegPassword] = useState('')
   const [regRole, setRegRole] = useState('customer') // 'customer' | 'wholesaler'
   const [regCompanyName, setRegCompanyName] = useState('')
+  const [regPanNumber, setRegPanNumber] = useState('')
   const [regGstin, setRegGstin] = useState('')
+  const [regReferralCode, setRegReferralCode] = useState('')
+  const [regAddress, setRegAddress] = useState('')
+  const [regCity, setRegCity] = useState('')
+  const [regState, setRegState] = useState('')
+  const [regArea, setRegArea] = useState('')
+  const [regPincode, setRegPincode] = useState('')
 
   // Form Fields - Profile Edit
   const [editName, setEditName] = useState('')
@@ -175,7 +182,14 @@ export default function Account() {
       password: regPassword,
       role: regRole,
       companyName: regRole === 'wholesaler' ? regCompanyName : '',
-      gstin: regRole === 'wholesaler' ? regGstin : ''
+      panNumber: regPanNumber,
+      gstin: regGstin,
+      referralCode: regReferralCode,
+      address: regAddress,
+      city: regCity,
+      state: regState,
+      area: regArea,
+      pincode: regPincode
     }
 
     try {
@@ -211,7 +225,14 @@ export default function Account() {
         setRegPhone('')
         setRegPassword('')
         setRegCompanyName('')
+        setRegPanNumber('')
         setRegGstin('')
+        setRegReferralCode('')
+        setRegAddress('')
+        setRegCity('')
+        setRegState('')
+        setRegArea('')
+        setRegPincode('')
       } else {
         setErrorMsg(data.message || 'Registration failed. Please check inputs.')
       }
@@ -388,7 +409,7 @@ export default function Account() {
 
         {/* LOGGED OUT PORTAL */}
         {!user ? (
-          <div className="mx-auto max-w-md overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl">
+          <div className="mx-auto max-w-2xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl">
             
             {/* Header Tabs */}
             <div className="flex border-b border-slate-100 bg-slate-50/50">
@@ -475,6 +496,37 @@ export default function Account() {
               {authMode === 'register' && (
                 <form onSubmit={handleRegister} className="space-y-4 text-sm">
                   <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Account Type</label>
+                    <div className="grid grid-cols-2 gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setRegRole('customer')}
+                        className={`p-3 rounded-2xl border text-xs font-bold transition flex items-center justify-center gap-2 ${
+                          regRole === 'customer'
+                            ? 'border-red-600 bg-red-50/40 text-red-700'
+                            : 'border-slate-200 text-slate-500 hover:bg-slate-50'
+                        }`}
+                      >
+                        <User size={16} />
+                        <span>Individual</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRegRole('wholesaler')}
+                        className={`p-3 rounded-2xl border text-xs font-bold transition flex items-center justify-center gap-2 ${
+                          regRole === 'wholesaler'
+                            ? 'border-red-600 bg-red-50/40 text-red-700'
+                            : 'border-slate-200 text-slate-500 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Building size={16} />
+                        <span>Business</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
                     <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Full Name</label>
                     <div className="relative">
                       <User className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
@@ -489,6 +541,60 @@ export default function Account() {
                     </div>
                   </div>
 
+                  {regRole === 'wholesaler' && (
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Company Name</label>
+                      <div className="relative">
+                        <Building className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                        <input
+                          type="text"
+                          placeholder="Enter company name"
+                          value={regCompanyName}
+                          onChange={(e) => setRegCompanyName(e.target.value)}
+                          required
+                          maxLength={255}
+                          className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 pl-10 pr-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">PAN Number (Optional)</label>
+                    <div className="relative">
+                      <FileText className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                      <input
+                        type="text"
+                        placeholder="Enter PAN number"
+                        value={regPanNumber}
+                        onChange={(e) => setRegPanNumber(e.target.value.toUpperCase())}
+                        maxLength={10}
+                        pattern="[A-Za-z]{5}[0-9]{4}[A-Za-z]"
+                        title="Enter a valid 10-character PAN number"
+                        className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 pl-10 pr-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">GSTIN / UIN Number (Optional)</label>
+                    <div className="relative">
+                      <FileText className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                      <input
+                        type="text"
+                        placeholder="Enter GSTIN / UIN number"
+                        value={regGstin}
+                        onChange={(e) => setRegGstin(e.target.value.toUpperCase())}
+                        maxLength={15}
+                        pattern="[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z][A-Za-z0-9][Zz][A-Za-z0-9]"
+                        title="Enter a valid 15-character GSTIN"
+                        className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 pl-10 pr-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
+                      />
+                    </div>
+                  </div>
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
                   <div>
                     <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Email Address</label>
                     <div className="relative">
@@ -505,7 +611,7 @@ export default function Account() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Phone Number</label>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Mobile Number</label>
                     <div className="relative">
                       <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                       <input
@@ -514,7 +620,77 @@ export default function Account() {
                         value={regPhone}
                         onChange={(e) => setRegPhone(e.target.value)}
                         required
+                        maxLength={18}
                         className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 pl-10 pr-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
+                      />
+                    </div>
+                  </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Address</label>
+                    <textarea
+                      placeholder="Enter your address"
+                      value={regAddress}
+                      onChange={(e) => setRegAddress(e.target.value)}
+                      required
+                      maxLength={500}
+                      rows={3}
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 p-3 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
+                    />
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">State</label>
+                      <input
+                        type="text"
+                        placeholder="Enter your state"
+                        value={regState}
+                        onChange={(e) => setRegState(e.target.value)}
+                        required
+                        maxLength={100}
+                        className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 px-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">City</label>
+                      <input
+                        type="text"
+                        placeholder="Enter your city"
+                        value={regCity}
+                        onChange={(e) => setRegCity(e.target.value)}
+                        required
+                        maxLength={100}
+                        className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 px-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Pincode</label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="Enter 6-digit pincode"
+                        value={regPincode}
+                        onChange={(e) => setRegPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        required
+                        minLength={6}
+                        maxLength={6}
+                        pattern="[0-9]{6}"
+                        title="Enter a valid 6-digit pincode"
+                        className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 px-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Area</label>
+                      <input
+                        type="text"
+                        placeholder="Enter your area"
+                        value={regArea}
+                        onChange={(e) => setRegArea(e.target.value)}
+                        required
+                        maxLength={150}
+                        className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 px-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
                       />
                     </div>
                   </div>
@@ -535,76 +711,17 @@ export default function Account() {
                     </div>
                   </div>
 
-                  {/* Account Role Selector */}
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Account Role</label>
-                    <div className="grid grid-cols-2 gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setRegRole('customer')}
-                        className={`p-3 rounded-2xl border text-xs font-bold transition flex flex-col items-center gap-1.5 ${
-                          regRole === 'customer'
-                            ? 'border-red-600 bg-red-50/40 text-red-700'
-                            : 'border-slate-200 text-slate-500 hover:bg-slate-50'
-                        }`}
-                      >
-                        <User size={16} />
-                        <span>Retail Buyer</span>
-                      </button>
-                      
-                      <button
-                        type="button"
-                        onClick={() => setRegRole('wholesaler')}
-                        className={`p-3 rounded-2xl border text-xs font-bold transition flex flex-col items-center gap-1.5 ${
-                          regRole === 'wholesaler'
-                            ? 'border-red-600 bg-red-50/40 text-red-700'
-                            : 'border-slate-200 text-slate-500 hover:bg-slate-50'
-                        }`}
-                      >
-                        <Building size={16} />
-                        <span>B2B Wholesaler</span>
-                      </button>
-                    </div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Referral Code (Optional)</label>
+                    <input
+                      type="text"
+                      placeholder="Enter referral code"
+                      value={regReferralCode}
+                      onChange={(e) => setRegReferralCode(e.target.value)}
+                      maxLength={64}
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 px-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
+                    />
                   </div>
-
-                  {/* Wholesaler Conditional Fields */}
-                  {regRole === 'wholesaler' && (
-                    <div className="space-y-4 rounded-2xl bg-red-50/40 border border-red-100 p-4 animate-in slide-in-from-top-2 duration-300">
-                      <div>
-                        <label className="block text-xs font-bold uppercase tracking-wider text-red-800 mb-1">Company / Store Name</label>
-                        <div className="relative">
-                          <Building className="absolute left-3 top-1/2 -translate-y-1/2 text-red-400" size={14} />
-                          <input
-                            type="text"
-                            placeholder="e.g. Delhi Electronics"
-                            value={regCompanyName}
-                            onChange={(e) => setRegCompanyName(e.target.value)}
-                            required={regRole === 'wholesaler'}
-                            className="w-full rounded-xl border border-red-200 bg-white py-2 pl-9 pr-3 outline-none focus:border-red-500 font-semibold text-xs text-slate-800"
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold uppercase tracking-wider text-red-800 mb-1">GSTIN Number (15 digits)</label>
-                        <div className="relative">
-                          <FileText className="absolute left-3 top-1/2 -translate-y-1/2 text-red-400" size={14} />
-                          <input
-                            type="text"
-                            placeholder="e.g. 07AAAAA1111A1Z1"
-                            value={regGstin}
-                            onChange={(e) => setRegGstin(e.target.value)}
-                            required={regRole === 'wholesaler'}
-                            className="w-full rounded-xl border border-red-200 bg-white py-2 pl-9 pr-3 outline-none focus:border-red-500 font-semibold text-xs text-slate-800"
-                          />
-                        </div>
-                      </div>
-                      
-                      <p className="text-[10px] text-red-600/80 font-medium leading-relaxed">
-                        * B2B profiles require verification. After submitting, our managers will review your GSTIN details to activate wholesale tier catalog rates.
-                      </p>
-                    </div>
-                  )}
 
                   <button
                     type="submit"

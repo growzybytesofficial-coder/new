@@ -26,7 +26,14 @@ export default function EditCustomerModal({
     role: 'retailer',
     status: 'Active',
     companyName: '',
+    panNumber: '',
     gstin: '',
+    referralCode: '',
+    street: '',
+    area: '',
+    city: '',
+    state: '',
+    zipCode: '',
     cashbackBalance: 0,
     orderCount: 0,
     totalSpent: 0
@@ -43,7 +50,14 @@ export default function EditCustomerModal({
         role: customer.role || 'retailer',
         status: customer.status || 'Active',
         companyName: customer.companyName || '',
+        panNumber: customer.panNumber || '',
         gstin: customer.gstin || '',
+        referralCode: customer.referralCode || '',
+        street: customer.addresses?.[0]?.street || '',
+        area: customer.addresses?.[0]?.area || '',
+        city: customer.addresses?.[0]?.city || '',
+        state: customer.addresses?.[0]?.state || '',
+        zipCode: customer.addresses?.[0]?.zipCode || '',
         cashbackBalance: customer.cashbackBalance !== undefined ? customer.cashbackBalance : 0,
         orderCount: customer.orderCount !== undefined ? customer.orderCount : 0,
         totalSpent: customer.totalSpent !== undefined ? customer.totalSpent : 0
@@ -64,6 +78,13 @@ export default function EditCustomerModal({
       setErrorMsg('Email address is required');
       return;
     }
+    if (formData.zipCode.trim() && !/^\d{6}$/.test(formData.zipCode.trim())) {
+      setErrorMsg('Pincode must contain 6 digits');
+      return;
+    }
+
+    const hasAddress = ['street', 'area', 'city', 'state', 'zipCode']
+      .some((field) => formData[field].trim());
 
     const updatedCustomer = {
       ...customer,
@@ -73,7 +94,22 @@ export default function EditCustomerModal({
       role: formData.role,
       status: formData.status,
       companyName: formData.companyName.trim(),
+      panNumber: formData.panNumber.trim().toUpperCase(),
       gstin: formData.gstin.trim().toUpperCase(),
+      referralCode: formData.referralCode.trim(),
+      addresses: (customer.addresses || []).length || hasAddress
+        ? [
+            {
+              ...(customer.addresses?.[0] || {}),
+              street: formData.street.trim(),
+              area: formData.area.trim(),
+              city: formData.city.trim(),
+              state: formData.state.trim(),
+              zipCode: formData.zipCode.trim(),
+            },
+            ...(customer.addresses || []).slice(1),
+          ]
+        : [],
       cashbackBalance: Number(formData.cashbackBalance) || 0,
       orderCount: Number(formData.orderCount) || 0,
       totalSpent: Number(formData.totalSpent) || 0
@@ -204,7 +240,7 @@ export default function EditCustomerModal({
               </div>
             </div>
 
-            {/* Company and GSTIN */}
+            {/* Business and registration details */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1">
                 <label className="text-[10px] font-black uppercase tracking-wider text-slate-500">
@@ -221,6 +257,20 @@ export default function EditCustomerModal({
 
               <div className="space-y-1">
                 <label className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                  PAN Number
+                </label>
+                <input
+                  type="text"
+                  value={formData.panNumber}
+                  onChange={(e) => setFormData({ ...formData, panNumber: e.target.value })}
+                  placeholder="ABCDE1234F"
+                  maxLength={10}
+                  className="w-full rounded-xl border border-slate-200 p-2.5 font-mono font-bold text-xs focus:border-red-600 focus:ring-1 focus:ring-red-600 outline-none text-slate-900 uppercase"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[10px] font-black uppercase tracking-wider text-slate-500">
                   GSTIN Number
                 </label>
                 <input
@@ -231,6 +281,39 @@ export default function EditCustomerModal({
                   className="w-full rounded-xl border border-slate-200 p-2.5 font-mono font-bold text-xs focus:border-red-600 focus:ring-1 focus:ring-red-600 outline-none text-slate-900 uppercase"
                 />
               </div>
+
+              <div className="space-y-1">
+                <label className="text-[10px] font-black uppercase tracking-wider text-slate-500">Referral Code</label>
+                <input
+                  type="text"
+                  value={formData.referralCode}
+                  onChange={(e) => setFormData({ ...formData, referralCode: e.target.value })}
+                  maxLength={64}
+                  className="w-full rounded-xl border border-slate-200 p-2.5 font-bold text-xs focus:border-red-600 focus:ring-1 focus:ring-red-600 outline-none text-slate-900"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {[
+                ['street', 'Street Address'],
+                ['area', 'Area'],
+                ['city', 'City'],
+                ['state', 'State'],
+                ['zipCode', 'Pincode'],
+              ].map(([field, label]) => (
+                <div className="space-y-1" key={field}>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-slate-500">{label}</label>
+                  <input
+                    type="text"
+                    value={formData[field]}
+                    onChange={(e) => setFormData({ ...formData, [field]: e.target.value })}
+                    maxLength={field === 'zipCode' ? 6 : 500}
+                    inputMode={field === 'zipCode' ? 'numeric' : undefined}
+                    className="w-full rounded-xl border border-slate-200 p-2.5 font-bold text-xs focus:border-red-600 focus:ring-1 focus:ring-red-600 outline-none text-slate-900"
+                  />
+                </div>
+              ))}
             </div>
 
             {/* Financials & metrics */}

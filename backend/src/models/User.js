@@ -8,7 +8,9 @@ const userFields = [
   'phone',
   'role',
   'companyName',
+  'panNumber',
   'gstin',
+  'referralCode',
   'status',
   'cashbackBalance',
   'usedCashback',
@@ -83,7 +85,9 @@ class UserRecord {
       this.phone || null,
       this.role || 'customer',
       this.companyName || '',
+      this.panNumber || '',
       this.gstin || '',
+      this.referralCode || '',
       this.status || 'Active',
       Number(this.cashbackBalance) || 0,
       Number(this.usedCashback) || 0,
@@ -103,7 +107,7 @@ class UserRecord {
 
     await query(
       `UPDATE users SET
-        name = ?, email = ?, phone = ?, role = ?, companyName = ?, gstin = ?,
+        name = ?, email = ?, phone = ?, role = ?, companyName = ?, panNumber = ?, gstin = ?, referralCode = ?,
         status = ?, cashbackBalance = ?, usedCashback = ?, orderCount = ?, totalSpent = ?,
         referralCount = ?, lastActive = ?, isBlocked = ?, forcePasswordChange = ?,
         addresses = ?, resetPasswordToken = ?, resetPasswordExpire = ?${passwordUpdate}
@@ -154,10 +158,10 @@ export const create = async (data) => {
     : Boolean(data.isBlocked);
   await query(
     `INSERT INTO users
-      (id, name, email, password, phone, role, companyName, gstin, status,
+      (id, name, email, password, phone, role, companyName, panNumber, gstin, referralCode, status,
        cashbackBalance, usedCashback, orderCount, totalSpent, referralCount, lastActive,
        isBlocked, forcePasswordChange, addresses)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)` ,
     [
       id,
       String(data.name).trim(),
@@ -166,7 +170,9 @@ export const create = async (data) => {
       data.phone || null,
       data.role || 'customer',
       data.companyName || '',
+      data.panNumber || '',
       data.gstin || '',
+      data.referralCode || '',
       status,
       Number(data.cashbackBalance) || 0,
       Number(data.usedCashback) || 0,

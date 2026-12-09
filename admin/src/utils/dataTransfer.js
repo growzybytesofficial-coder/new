@@ -13,6 +13,12 @@
 import * as XLSX from 'xlsx';
 import { load as yamlLoad, dump as yamlDump } from 'js-yaml';
 
+const serializeArray = (value) => (
+  value.some((entry) => typeof entry === 'object' && entry !== null)
+    ? JSON.stringify(value)
+    : value.join('; ')
+);
+
 // Helper to trigger browser file download
 export function downloadFile(content, fileName, mimeType = 'text/plain;charset=utf-8;') {
   const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
@@ -48,7 +54,7 @@ export function arrayToCsv(data, columns, delimiter = ',') {
     return keys.map(key => {
       let val = item[key];
       if (Array.isArray(val)) {
-        val = val.join('; ');
+        val = serializeArray(val);
       } else if (typeof val === 'object' && val !== null) {
         val = JSON.stringify(val);
       }
@@ -178,7 +184,7 @@ export function arrayToXml(data, rootTag = 'root', itemTag = 'item', columns = n
       const val = item[key];
       const tag = key.replace(/[^a-zA-Z0-9_]/g, '_');
       if (Array.isArray(val)) {
-        xml += `    <${tag}>${escapeXml(val.join('; '))}</${tag}>\n`;
+        xml += `    <${tag}>${escapeXml(serializeArray(val))}</${tag}>\n`;
       } else if (typeof val === 'object' && val !== null) {
         xml += `    <${tag}><![CDATA[${JSON.stringify(val)}]]></${tag}>\n`;
       } else {
@@ -303,7 +309,7 @@ export function arrayToExcelBlob(data, columns, sheetName = 'Data') {
     keys.forEach(k => {
       let val = item[k];
       if (Array.isArray(val)) {
-        val = val.join('; ');
+        val = serializeArray(val);
       } else if (typeof val === 'object' && val !== null) {
         val = JSON.stringify(val);
       }
@@ -568,7 +574,10 @@ export const customerExportColumns = [
   { key: 'role', label: 'Role' },
   { key: 'status', label: 'Status' },
   { key: 'companyName', label: 'Company / Firm' },
+  { key: 'panNumber', label: 'PAN' },
   { key: 'gstin', label: 'GSTIN' },
+  { key: 'referralCode', label: 'Referral Code' },
+  { key: 'addresses', label: 'Saved Addresses' },
   { key: 'orderCount', label: 'Total Orders' },
   { key: 'totalSpent', label: 'Total Spent (INR)' },
   { key: 'cashbackBalance', label: 'Cashback Balance (INR)' },
