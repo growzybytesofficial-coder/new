@@ -398,6 +398,14 @@ var initializeSchema = async () => {
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS integration_credentials (
+      provider VARCHAR(64) PRIMARY KEY,
+      credentialCiphertext LONGTEXT NOT NULL,
+      credentialIv VARCHAR(64) NOT NULL,
+      credentialAuthTag VARCHAR(64) NOT NULL,
+      settings JSON NOT NULL,
+      updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
     `CREATE TABLE IF NOT EXISTS app_migrations (
       name VARCHAR(100) PRIMARY KEY,
       completedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -410,7 +418,15 @@ var initializeSchema = async () => {
     shippingPincode: "VARCHAR(6) NOT NULL DEFAULT ''",
     couponApplied: "VARCHAR(128) NULL",
     trackingNumber: "VARCHAR(128) NULL",
-    privateNote: "TEXT NULL"
+    privateNote: "TEXT NULL",
+    shipmozoOrderId: "VARCHAR(128) NULL",
+    shipmozoReferenceId: "VARCHAR(128) NULL",
+    shipmozoCourier: "VARCHAR(128) NULL",
+    shipmozoStatus: "VARCHAR(128) NULL",
+    shipmozoPackage: "JSON NULL",
+    whatsappOptIn: "BOOLEAN NOT NULL DEFAULT FALSE",
+    whatsappLastMessageId: "VARCHAR(128) NULL",
+    whatsappLastSentAt: "DATETIME NULL"
   });
   await ensureColumns("users", {
     usedCashback: "DECIMAL(12, 2) NOT NULL DEFAULT 0",
@@ -521,7 +537,7 @@ var connectDB = async () => {
 var db_default = connectDB;
 
 // backend/src/app.js
-var import_express9 = __toESM(require("express"), 1);
+var import_express11 = __toESM(require("express"), 1);
 var import_cors = __toESM(require("cors"), 1);
 var import_helmet = __toESM(require("helmet"), 1);
 var import_morgan = __toESM(require("morgan"), 1);
@@ -1597,7 +1613,7 @@ var syncDatabaseCatalog = async (products) => {
            short_description = VALUES(short_description),
            description = VALUES(description),
            specs = VALUES(specs),
-           image = IF(?, VALUES(image), products.image),
+           image = IF(?, COALESCE(NULLIF(TRIM(VALUES(image)), ''), products.image), products.image),
            stock = IF(?, VALUES(stock), products.stock),
            isActive = IF(?, VALUES(isActive), products.isActive),
            seoTitle = IF(?, VALUES(seoTitle), products.seoTitle),
@@ -1943,12 +1959,23 @@ var parseItems = (items) => {
     return [];
   }
 };
+var parseJson = (value, fallback = null) => {
+  if (value && typeof value === "object") return value;
+  if (typeof value !== "string") return fallback;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return fallback;
+  }
+};
 var mapOrder = (row, includePrivateNote = true) => {
   const order = {
     ...row,
     _id: row.id,
     items: parseItems(row.items),
-    totalAmount: Number(row.totalAmount)
+    totalAmount: Number(row.totalAmount),
+    shipmozoPackage: parseJson(row.shipmozoPackage),
+    whatsappOptIn: row.whatsappOptIn === true || row.whatsappOptIn === 1 || row.whatsappOptIn === "1"
   };
   if (!includePrivateNote) delete order.privateNote;
   return order;
@@ -1969,8 +1996,8 @@ var create2 = async (data) => {
   await query(
     `INSERT INTO orders
       (id, orderId, customerName, customerEmail, customerPhone, shippingAddress, shippingPincode,
-       items, totalAmount, status, paymentMethod, couponApplied, trackingNumber, privateNote)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       items, totalAmount, status, paymentMethod, couponApplied, trackingNumber, privateNote, whatsappOptIn)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       data.orderId,
@@ -1985,7 +2012,8 @@ var create2 = async (data) => {
       data.paymentMethod || "COD",
       data.couponApplied || null,
       data.trackingNumber || null,
-      data.privateNote || null
+      data.privateNote || null,
+      data.whatsappOptIn ? 1 : 0
     ]
   );
   return findById2(id);
@@ -1998,6 +2026,38 @@ var updateDetails = async (id, details) => {
   );
   return findById2(id);
 };
+var updateShipmozo = async (id, details) => {
+  await query(
+    `UPDATE orders SET
+      shipmozoOrderId = COALESCE(?, shipmozoOrderId),
+      shipmozoReferenceId = COALESCE(?, shipmozoReferenceId),
+      shipmozoCourier = COALESCE(?, shipmozoCourier),
+      shipmozoStatus = COALESCE(?, shipmozoStatus),
+      status = COALESCE(?, status),
+      trackingNumber = COALESCE(?, trackingNumber),
+      shipmozoPackage = COALESCE(?, shipmozoPackage)
+     WHERE id = ? OR orderId = ?`,
+    [
+      details.orderId ?? null,
+      details.referenceId ?? null,
+      details.courier ?? null,
+      details.status ?? null,
+      details.orderStatus ?? null,
+      details.trackingNumber ?? null,
+      details.package ? JSON.stringify(details.package) : null,
+      String(id),
+      String(id)
+    ]
+  );
+  return findById2(id);
+};
+var markWhatsappSent = async (id, messageId) => {
+  await query(
+    "UPDATE orders SET whatsappLastMessageId = ?, whatsappLastSentAt = CURRENT_TIMESTAMP WHERE id = ? OR orderId = ?",
+    [messageId || null, String(id), String(id)]
+  );
+  return findById2(id);
+};
 var upsertMany = async (orders) => {
   const connection = await getPool().getConnection();
   try {
@@ -2007,8 +2067,8 @@ var upsertMany = async (orders) => {
       await connection.execute(
         `INSERT INTO orders
           (id, orderId, customerName, customerEmail, customerPhone, shippingAddress, shippingPincode,
-           items, totalAmount, status, paymentMethod, couponApplied, trackingNumber, privateNote)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           items, totalAmount, status, paymentMethod, couponApplied, trackingNumber, privateNote, whatsappOptIn)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
            customerName = VALUES(customerName),
            customerEmail = VALUES(customerEmail),
@@ -2021,7 +2081,8 @@ var upsertMany = async (orders) => {
            paymentMethod = VALUES(paymentMethod),
            couponApplied = VALUES(couponApplied),
            trackingNumber = VALUES(trackingNumber),
-           privateNote = VALUES(privateNote)`,
+           privateNote = VALUES(privateNote),
+           whatsappOptIn = VALUES(whatsappOptIn)`,
         [
           (0, import_crypto5.randomBytes)(12).toString("hex"),
           order.orderId,
@@ -2036,7 +2097,8 @@ var upsertMany = async (orders) => {
           order.paymentMethod || "COD",
           order.couponApplied || null,
           order.trackingNumber || null,
-          order.privateNote || null
+          order.privateNote || null,
+          order.whatsappOptIn ? 1 : 0
         ]
       );
       const [rows] = await connection.execute(
@@ -2068,7 +2130,7 @@ var deleteById = async (id) => {
   );
   return result.affectedRows > 0;
 };
-var Order_default = { find: find2, findById: findById2, create: create2, updateStatus, updateDetails, upsertMany, deleteById };
+var Order_default = { find: find2, findById: findById2, create: create2, updateStatus, updateDetails, updateShipmozo, markWhatsappSent, upsertMany, deleteById };
 
 // backend/src/routes/orderRoutes.js
 var router3 = import_express3.default.Router();
@@ -2115,10 +2177,11 @@ router3.post("/", async (req, res) => {
       items,
       totalAmount,
       paymentMethod,
-      couponApplied
+      couponApplied,
+      whatsappOptIn = false
     } = req.body;
     const phoneDigits = String(customerPhone || "").replace(/\D/g, "");
-    if (!String(customerName || "").trim() || !String(customerEmail || "").trim() || phoneDigits.length < 10 || phoneDigits.length > 15 || !String(shippingAddress || "").trim() || !/^\d{6}$/.test(String(shippingPincode || "").trim()) || !items || !items.length || !totalAmount || couponApplied !== void 0 && couponApplied !== null && (typeof couponApplied !== "string" || couponApplied.length > 128)) {
+    if (!String(customerName || "").trim() || !String(customerEmail || "").trim() || phoneDigits.length < 10 || phoneDigits.length > 15 || !String(shippingAddress || "").trim() || !/^\d{6}$/.test(String(shippingPincode || "").trim()) || !items || !items.length || typeof whatsappOptIn !== "boolean" || !totalAmount || couponApplied !== void 0 && couponApplied !== null && (typeof couponApplied !== "string" || couponApplied.length > 128)) {
       return res.status(400).json({
         success: false,
         message: "Please provide valid checkout fields."
@@ -2136,6 +2199,7 @@ router3.post("/", async (req, res) => {
       totalAmount,
       paymentMethod: paymentMethod || "COD",
       couponApplied: couponApplied ? couponApplied.trim().toUpperCase() : null,
+      whatsappOptIn,
       status: "Pending"
     });
     res.status(201).json({
@@ -3043,6 +3107,460 @@ router8.put("/", async (req, res) => {
 });
 var adminStateRoutes_default = router8;
 
+// backend/src/routes/shipmozoRoutes.js
+var import_express9 = __toESM(require("express"), 1);
+
+// backend/src/services/integrationCredentialStore.js
+var import_crypto8 = require("crypto");
+var encryptionKey = () => {
+  const configuredKey = process.env.INTEGRATION_ENCRYPTION_KEY;
+  if (!configuredKey || configuredKey.length < 32) {
+    const error = new Error("Set INTEGRATION_ENCRYPTION_KEY to a random value of at least 32 characters");
+    error.statusCode = 503;
+    throw error;
+  }
+  return (0, import_crypto8.createHash)("sha256").update(configuredKey).digest();
+};
+var encrypt = (value) => {
+  const iv = (0, import_crypto8.randomBytes)(12);
+  const cipher = (0, import_crypto8.createCipheriv)("aes-256-gcm", encryptionKey(), iv);
+  const ciphertext = Buffer.concat([cipher.update(JSON.stringify(value), "utf8"), cipher.final()]);
+  return { ciphertext: ciphertext.toString("base64"), iv: iv.toString("hex"), authTag: cipher.getAuthTag().toString("hex") };
+};
+var decrypt = (record) => {
+  const decipher = (0, import_crypto8.createDecipheriv)("aes-256-gcm", encryptionKey(), Buffer.from(record.credentialIv, "hex"));
+  decipher.setAuthTag(Buffer.from(record.credentialAuthTag, "hex"));
+  const plaintext = Buffer.concat([
+    decipher.update(Buffer.from(record.credentialCiphertext, "base64")),
+    decipher.final()
+  ]).toString("utf8");
+  return JSON.parse(plaintext);
+};
+var getIntegrationRecord = async (provider) => {
+  const [rows] = await query("SELECT * FROM integration_credentials WHERE provider = ? LIMIT 1", [provider]);
+  if (!rows[0]) return null;
+  return {
+    credentials: decrypt(rows[0]),
+    settings: typeof rows[0].settings === "string" ? JSON.parse(rows[0].settings) : rows[0].settings || {}
+  };
+};
+var saveIntegrationRecord = async (provider, credentials, settings = {}) => {
+  const encrypted = encrypt(credentials);
+  await query(
+    `INSERT INTO integration_credentials
+      (provider, credentialCiphertext, credentialIv, credentialAuthTag, settings)
+     VALUES (?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE credentialCiphertext = VALUES(credentialCiphertext),
+       credentialIv = VALUES(credentialIv), credentialAuthTag = VALUES(credentialAuthTag),
+       settings = VALUES(settings)`,
+    [provider, encrypted.ciphertext, encrypted.iv, encrypted.authTag, JSON.stringify(settings)]
+  );
+};
+var updateIntegrationSettings = async (provider, settings) => {
+  await query("UPDATE integration_credentials SET settings = ? WHERE provider = ?", [JSON.stringify(settings), provider]);
+};
+var deleteIntegrationRecord = async (provider) => {
+  await query("DELETE FROM integration_credentials WHERE provider = ?", [provider]);
+};
+
+// backend/src/services/shipmozoService.js
+var PROVIDER = "shipmozo";
+var BASE_URL = "https://shipping-api.com/app/api/v1";
+var getShipmozoRecord = () => getIntegrationRecord(PROVIDER);
+var saveShipmozoConnection = async (credentials, settings = {}) => {
+  return saveIntegrationRecord(PROVIDER, credentials, settings);
+};
+var updateShipmozoSettings = (settings) => updateIntegrationSettings(PROVIDER, settings);
+var disconnectShipmozo = () => deleteIntegrationRecord(PROVIDER);
+var shipmozoRequest = async (credentials, endpoint, { method = "GET", body: body2, queryParams } = {}) => {
+  const url = new URL(`${BASE_URL}/${endpoint.replace(/^\/+/, "")}`);
+  Object.entries(queryParams || {}).forEach(([key, value]) => {
+    if (value !== void 0 && value !== null && value !== "") url.searchParams.set(key, String(value));
+  });
+  const response = await fetch(url, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      "public-key": credentials.publicKey,
+      "private-key": credentials.privateKey
+    },
+    ...body2 === void 0 ? {} : { body: JSON.stringify(body2) },
+    signal: AbortSignal.timeout(3e4)
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || String(payload?.result) === "0") {
+    const error = new Error(payload?.message || `Shipmozo request failed (${response.status})`);
+    error.statusCode = response.status >= 400 && response.status < 500 ? 400 : 502;
+    throw error;
+  }
+  return payload;
+};
+var shipmozoData = (payload) => payload?.data ?? payload;
+
+// backend/src/routes/shipmozoRoutes.js
+var router9 = import_express9.default.Router();
+router9.use(protect, adminOrManager);
+var respondError = (res, error) => res.status(error.statusCode || 502).json({
+  success: false,
+  message: error.message || "Shipmozo request failed"
+});
+var requireConnection = async () => {
+  const record = await getShipmozoRecord();
+  if (!record) {
+    const error = new Error("Connect Shipmozo in Integration Apps first");
+    error.statusCode = 400;
+    throw error;
+  }
+  return record;
+};
+var itemData = (payload) => {
+  const data = shipmozoData(payload);
+  return Array.isArray(data) ? data[0] || {} : data || {};
+};
+var storeOrderStatusFromTracking = (status) => {
+  const value = String(status || "").toLowerCase();
+  if (value.includes("deliver")) return "Delivered";
+  if (value.includes("cancel")) return "Cancelled";
+  if (value.includes("return") || value.includes("rto")) return "Returned";
+  if (["shipped", "picked", "dispatch", "transit", "manifest", "out for delivery"].some((word) => value.includes(word))) return "Shipped";
+  return null;
+};
+router9.get("/status", async (_req, res) => {
+  try {
+    const record = await getShipmozoRecord();
+    return res.status(200).json({
+      success: true,
+      connected: Boolean(record),
+      defaultWarehouseId: record?.settings?.defaultWarehouseId || ""
+    });
+  } catch (error) {
+    return respondError(res, error);
+  }
+});
+router9.post("/connect", async (req, res) => {
+  try {
+    const publicKey = String(req.body?.publicKey || "").trim();
+    const privateKey = String(req.body?.privateKey || "").trim();
+    if (!publicKey || !privateKey) {
+      return res.status(400).json({ success: false, message: "Public key and private key are required" });
+    }
+    const credentials = { publicKey, privateKey };
+    await shipmozoRequest(credentials, "info");
+    const warehouses = shipmozoData(await shipmozoRequest(credentials, "get-warehouses"));
+    const availableWarehouses = Array.isArray(warehouses) ? warehouses : warehouses?.warehouses || [];
+    const selectedWarehouse = String(req.body?.defaultWarehouseId || availableWarehouses.find((warehouse) => String(warehouse.default).toLowerCase() === "yes")?.id || availableWarehouses[0]?.id || "");
+    await saveShipmozoConnection(credentials, { defaultWarehouseId: selectedWarehouse });
+    return res.status(200).json({
+      success: true,
+      connected: true,
+      defaultWarehouseId: selectedWarehouse,
+      warehouses: availableWarehouses
+    });
+  } catch (error) {
+    return respondError(res, error);
+  }
+});
+router9.get("/warehouses", async (_req, res) => {
+  try {
+    const record = await requireConnection();
+    const payload = await shipmozoRequest(record.credentials, "get-warehouses");
+    const warehouses = shipmozoData(payload);
+    return res.status(200).json({ success: true, warehouses: Array.isArray(warehouses) ? warehouses : warehouses?.warehouses || [] });
+  } catch (error) {
+    return respondError(res, error);
+  }
+});
+router9.put("/settings", async (req, res) => {
+  try {
+    const record = await requireConnection();
+    const defaultWarehouseId = String(req.body?.defaultWarehouseId || "").trim();
+    if (!defaultWarehouseId) return res.status(400).json({ success: false, message: "Choose a pickup warehouse" });
+    await updateShipmozoSettings({ ...record.settings, defaultWarehouseId });
+    return res.status(200).json({ success: true, defaultWarehouseId });
+  } catch (error) {
+    return respondError(res, error);
+  }
+});
+router9.delete("/connection", async (_req, res) => {
+  try {
+    await disconnectShipmozo();
+    return res.status(200).json({ success: true, connected: false });
+  } catch (error) {
+    return respondError(res, error);
+  }
+});
+router9.post("/orders/:orderId/push", async (req, res) => {
+  try {
+    const record = await requireConnection();
+    const order = await Order_default.findById(req.params.orderId);
+    if (!order) return res.status(404).json({ success: false, message: "Order not found" });
+    if (order.shipmozoReferenceId) return res.status(409).json({ success: false, message: "This order has already been pushed to Shipmozo" });
+    const { city, state, weight, length, width, height } = req.body || {};
+    const numbers = [weight, length, width, height].map(Number);
+    if (!String(city || "").trim() || !String(state || "").trim() || !/^\d{6}$/.test(String(order.shippingPincode || "")) || numbers.some((value) => !Number.isFinite(value) || value <= 0)) {
+      return res.status(400).json({
+        success: false,
+        message: "Enter consignee city and state plus positive package weight (grams) and dimensions (cm). A valid 6-digit delivery pincode is also required."
+      });
+    }
+    const warehouseId = String(record.settings?.defaultWarehouseId || "").trim();
+    if (!warehouseId) return res.status(400).json({ success: false, message: "Choose a default pickup warehouse in Integration Apps" });
+    const packageInfo = {
+      city: String(city).trim(),
+      state: String(state).trim(),
+      weight: numbers[0],
+      length: numbers[1],
+      width: numbers[2],
+      height: numbers[3],
+      warehouseId
+    };
+    const orderDate = new Date(order.createdAt || Date.now()).toISOString().slice(0, 10);
+    const payload = await shipmozoRequest(record.credentials, "push-order", {
+      method: "POST",
+      body: {
+        order_id: order.orderId,
+        order_date: orderDate,
+        consignee_name: order.customerName,
+        consignee_phone: String(order.customerPhone || "").replace(/\D/g, ""),
+        consignee_email: order.customerEmail,
+        consignee_address_line_one: order.shippingAddress,
+        consignee_pin_code: order.shippingPincode,
+        consignee_city: packageInfo.city,
+        consignee_state: packageInfo.state,
+        product_detail: (order.items || []).map((item) => ({
+          name: String(item.name || item.description || "Product"),
+          sku_number: String(item.sku || item.productSlug || order.orderId),
+          quantity: Number(item.qty || item.quantity || 1),
+          unit_price: Number(item.price || item.unit_price || 0)
+        })),
+        payment_type: String(order.paymentMethod || "").toLowerCase() === "cod" ? "COD" : "PREPAID",
+        ...String(order.paymentMethod || "").toLowerCase() === "cod" ? { cod_amount: String(order.totalAmount) } : {},
+        order_amount: Number(order.totalAmount),
+        weight: packageInfo.weight,
+        length: packageInfo.length,
+        width: packageInfo.width,
+        height: packageInfo.height,
+        warehouse_id: warehouseId,
+        type_of_package: "SPS",
+        shipment_type: "FORWARD"
+      }
+    });
+    const result = itemData(payload);
+    const referenceId = result.reference_id || result.order_id;
+    const updatedOrder = await Order_default.updateShipmozo(order._id, {
+      orderId: String(result.order_id || order.orderId),
+      referenceId: String(referenceId || ""),
+      status: "Order pushed",
+      package: packageInfo
+    });
+    return res.status(200).json({ success: true, order: updatedOrder, shipmozo: result });
+  } catch (error) {
+    return respondError(res, error);
+  }
+});
+router9.post("/orders/:orderId/auto-assign", async (req, res) => {
+  try {
+    const record = await requireConnection();
+    const order = await Order_default.findById(req.params.orderId);
+    if (!order) return res.status(404).json({ success: false, message: "Order not found" });
+    if (!order.shipmozoReferenceId) return res.status(400).json({ success: false, message: "Push this order to Shipmozo first" });
+    const result = itemData(await shipmozoRequest(record.credentials, "auto-assign-order", {
+      method: "POST",
+      body: { order_id: order.shipmozoOrderId || order.orderId }
+    }));
+    const updatedOrder = await Order_default.updateShipmozo(order._id, {
+      referenceId: result.reference_id,
+      courier: result.courier_company || result.courier_company_service || null,
+      trackingNumber: result.awb_number || null,
+      status: result.awb_number ? "Courier assigned" : "Courier assignment requested",
+      orderStatus: result.awb_number ? "Shipped" : null
+    });
+    return res.status(200).json({ success: true, order: updatedOrder, shipmozo: result });
+  } catch (error) {
+    return respondError(res, error);
+  }
+});
+router9.post("/orders/:orderId/schedule-pickup", async (req, res) => {
+  try {
+    const record = await requireConnection();
+    const order = await Order_default.findById(req.params.orderId);
+    if (!order) return res.status(404).json({ success: false, message: "Order not found" });
+    if (!order.shipmozoReferenceId) return res.status(400).json({ success: false, message: "Push this order to Shipmozo first" });
+    const result = itemData(await shipmozoRequest(record.credentials, "schedule-pickup", {
+      method: "POST",
+      body: { order_id: order.shipmozoOrderId || order.orderId }
+    }));
+    const updatedOrder = await Order_default.updateShipmozo(order._id, {
+      courier: result.courier || null,
+      trackingNumber: result.awb_number || null,
+      status: result.awb_number ? "Pickup scheduled" : "Pickup requested",
+      orderStatus: result.awb_number ? "Shipped" : null
+    });
+    return res.status(200).json({ success: true, order: updatedOrder, shipmozo: result });
+  } catch (error) {
+    return respondError(res, error);
+  }
+});
+router9.post("/orders/:orderId/track", async (req, res) => {
+  try {
+    const record = await requireConnection();
+    const order = await Order_default.findById(req.params.orderId);
+    if (!order) return res.status(404).json({ success: false, message: "Order not found" });
+    if (!order.trackingNumber) return res.status(400).json({ success: false, message: "This shipment does not have an AWB yet" });
+    const result = itemData(await shipmozoRequest(record.credentials, "track-order", {
+      queryParams: { awb_number: order.trackingNumber }
+    }));
+    const updatedOrder = await Order_default.updateShipmozo(order._id, {
+      courier: result.courier || null,
+      status: result.current_status || order.shipmozoStatus,
+      orderStatus: storeOrderStatusFromTracking(result.current_status)
+    });
+    return res.status(200).json({ success: true, order: updatedOrder, tracking: result });
+  } catch (error) {
+    return respondError(res, error);
+  }
+});
+router9.get("/orders/:orderId/label", async (req, res) => {
+  try {
+    const record = await requireConnection();
+    const order = await Order_default.findById(req.params.orderId);
+    if (!order) return res.status(404).json({ success: false, message: "Order not found" });
+    if (!order.trackingNumber) return res.status(400).json({ success: false, message: "This shipment does not have an AWB yet" });
+    const result = itemData(await shipmozoRequest(record.credentials, `get-order-label/${encodeURIComponent(order.trackingNumber)}`));
+    return res.status(200).json({ success: true, label: result.label || result.label_data || null });
+  } catch (error) {
+    return respondError(res, error);
+  }
+});
+var shipmozoRoutes_default = router9;
+
+// backend/src/routes/aisensyRoutes.js
+var import_express10 = __toESM(require("express"), 1);
+
+// backend/src/services/aisensyService.js
+var API_URL = "https://backend.aisensy.com/campaign/t1/api/v2";
+var sendAiSensyTemplate = async ({ apiKey, campaignName, destination, userName, templateParams }) => {
+  const response = await fetch(API_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      apiKey,
+      campaignName,
+      destination,
+      userName,
+      source: "IT SAATHI Admin",
+      media: {},
+      templateParams,
+      tags: [],
+      attributes: {},
+      buttons: [],
+      carouselCards: [],
+      location: {},
+      paramsFallbackValue: {}
+    }),
+    signal: AbortSignal.timeout(2e4)
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || result?.success === false || result?.success === "false") {
+    const error = new Error(result?.errorMessage || result?.message || `AiSensy request failed (${response.status})`);
+    error.statusCode = response.status >= 400 && response.status < 500 ? 400 : 502;
+    error.aisTraceId = result?.aisTraceId;
+    throw error;
+  }
+  return result;
+};
+
+// backend/src/routes/aisensyRoutes.js
+var PROVIDER2 = "aisensy";
+var router10 = import_express10.default.Router();
+router10.use(protect, adminOrManager);
+var respondError2 = (res, error) => res.status(error.statusCode || 502).json({
+  success: false,
+  message: error.message || "AiSensy request failed",
+  ...error.aisTraceId ? { aisTraceId: error.aisTraceId } : {}
+});
+router10.get("/config", async (_req, res) => {
+  try {
+    const record = await getIntegrationRecord(PROVIDER2);
+    return res.status(200).json({
+      success: true,
+      connected: Boolean(record?.credentials?.apiKey),
+      campaignName: record?.settings?.campaignName || "",
+      keyConfigured: Boolean(record?.credentials?.apiKey)
+    });
+  } catch (error) {
+    return respondError2(res, error);
+  }
+});
+router10.post("/config", async (req, res) => {
+  try {
+    const current = await getIntegrationRecord(PROVIDER2);
+    const apiKey = String(req.body?.apiKey || current?.credentials?.apiKey || "").trim();
+    const campaignName = String(req.body?.campaignName || "").trim();
+    if (!apiKey) return res.status(400).json({ success: false, message: "AiSensy API Campaign key is required" });
+    if (!campaignName || campaignName.length > 128 || campaignName.includes("/")) {
+      return res.status(400).json({ success: false, message: "Enter the exact live API campaign name from AiSensy (without /)" });
+    }
+    await saveIntegrationRecord(PROVIDER2, { apiKey }, { campaignName });
+    return res.status(200).json({ success: true, connected: true, campaignName });
+  } catch (error) {
+    return respondError2(res, error);
+  }
+});
+router10.delete("/config", async (_req, res) => {
+  try {
+    await deleteIntegrationRecord(PROVIDER2);
+    return res.status(200).json({ success: true, connected: false });
+  } catch (error) {
+    return respondError2(res, error);
+  }
+});
+router10.post("/orders/:orderId/send", async (req, res) => {
+  try {
+    const record = await getIntegrationRecord(PROVIDER2);
+    if (!record?.credentials?.apiKey) {
+      return res.status(400).json({ success: false, message: "Configure AiSensy in Admin Panel \u2192 Integration Apps first" });
+    }
+    const order = await Order_default.findById(req.params.orderId);
+    if (!order) return res.status(404).json({ success: false, message: "Order not found" });
+    if (!order.whatsappOptIn) {
+      return res.status(403).json({ success: false, message: "This customer did not opt in to WhatsApp order updates at checkout" });
+    }
+    const templateParams = req.body?.templateParams ?? [];
+    if (!Array.isArray(templateParams) || templateParams.length > 20 || templateParams.some((value) => typeof value !== "string")) {
+      return res.status(400).json({ success: false, message: "Template parameters must be an array of up to 20 strings" });
+    }
+    const campaignName = String(req.body?.campaignName || record.settings?.campaignName || "").trim();
+    if (!campaignName || campaignName.includes("/")) {
+      return res.status(400).json({ success: false, message: "Configure the exact live AiSensy campaign name first" });
+    }
+    let phone = String(order.customerPhone || "").replace(/\D/g, "");
+    if (phone.startsWith("0")) phone = phone.slice(1);
+    if (phone.length === 10) phone = `91${phone}`;
+    if (phone.length < 11 || phone.length > 15) {
+      return res.status(400).json({ success: false, message: "Customer phone number must include a valid country code" });
+    }
+    const result = await sendAiSensyTemplate({
+      apiKey: record.credentials.apiKey,
+      campaignName,
+      destination: `+${phone}`,
+      userName: String(order.customerName || "Customer").slice(0, 256),
+      templateParams
+    });
+    const updatedOrder = await markWhatsappSent(order._id, result.submitted_message_id || null);
+    return res.status(200).json({
+      success: true,
+      queued: true,
+      submittedMessageId: result.submitted_message_id || null,
+      order: updatedOrder,
+      message: "AiSensy accepted the message request. This confirms it was queued, not delivered."
+    });
+  } catch (error) {
+    return respondError2(res, error);
+  }
+});
+var aisensyRoutes_default = router10;
+
 // backend/src/middleware/errorMiddleware.js
 var notFound = (req, res, next) => {
   const error = new Error(`Not Found - ${req.originalUrl}`);
@@ -3087,7 +3605,7 @@ var getDirname = () => {
 };
 var __dirnameResolved = getDirname();
 var repositoryRoot = import_path4.default.resolve(__dirnameResolved, "..", "..");
-var app = (0, import_express9.default)();
+var app = (0, import_express11.default)();
 app.locals.databaseReady = false;
 app.set("trust proxy", 1);
 app.use((0, import_helmet.default)({
@@ -3111,10 +3629,10 @@ app.use((0, import_cors.default)({
   },
   credentials: true
 }));
-app.use(import_express9.default.json({ limit: "10mb" }));
-app.use(import_express9.default.urlencoded({ extended: true }));
+app.use(import_express11.default.json({ limit: "10mb" }));
+app.use(import_express11.default.urlencoded({ extended: true }));
 app.use((0, import_cookie_parser.default)());
-app.use("/uploads", import_express9.default.static(import_path4.default.resolve(process.cwd(), "uploads")));
+app.use("/uploads", import_express11.default.static(import_path4.default.resolve(process.cwd(), "uploads")));
 if (process.env.NODE_ENV !== "production") {
   app.use((0, import_morgan.default)("dev"));
 } else {
@@ -3150,6 +3668,8 @@ app.use("/api/coupons", couponRoutes_default);
 app.use("/api/store", storeRoutes_default);
 app.use("/api/enquiries", enquiryRoutes_default);
 app.use("/api/admin/state", adminStateRoutes_default);
+app.use("/api/shipmozo", shipmozoRoutes_default);
+app.use("/api/aisensy", aisensyRoutes_default);
 app.all("/api/*", (req, res) => {
   res.status(404).json({
     success: false,
@@ -3201,7 +3721,7 @@ var setupFrontendRouting = async (targetApp = app) => {
     console.log("\u{1F680} Setting up Vite development middleware...");
     try {
       if (import_fs4.default.existsSync(import_path4.default.join(adminDist, "index.html"))) {
-        targetApp.use("/admin", import_express9.default.static(adminDist));
+        targetApp.use("/admin", import_express11.default.static(adminDist));
         targetApp.get(["/admin", "/admin/*"], (req, res) => {
           res.sendFile(import_path4.default.join(adminDist, "index.html"));
         });
@@ -3235,8 +3755,8 @@ var setupFrontendRouting = async (targetApp = app) => {
   }
   console.log(`\u{1F4E6} Serving admin build from: ${adminDist}`);
   console.log(`\u{1F4E6} Serving production build from: ${frontendDist}`);
-  targetApp.use("/admin", import_express9.default.static(adminDist));
-  targetApp.use(import_express9.default.static(frontendDist));
+  targetApp.use("/admin", import_express11.default.static(adminDist));
+  targetApp.use(import_express11.default.static(frontendDist));
   targetApp.get(["/admin", "/admin/*"], (req, res) => {
     const adminIndex = import_path4.default.join(adminDist, "index.html");
     if (import_fs4.default.existsSync(adminIndex)) {

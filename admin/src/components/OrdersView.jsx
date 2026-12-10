@@ -14,6 +14,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Truck,
+  MessageSquare,
   Download,
   Upload
 } from 'lucide-react';
@@ -39,6 +40,13 @@ export default function OrdersView({
   const [selectedOrderForInvoice, setSelectedOrderForInvoice] = useState(null);
   const [trackingNumber, setTrackingNumber] = useState('');
   const [privateNote, setPrivateNote] = useState('');
+  const [shipmozoConnected, setShipmozoConnected] = useState(false);
+  const [shipmozoBusy, setShipmozoBusy] = useState(false);
+  const [shipmozoPackage, setShipmozoPackage] = useState({ city: '', state: '', weight: 500, length: 10, width: 10, height: 5 });
+  const [aiSensyConfigured, setAiSensyConfigured] = useState(false);
+  const [aiSensyCampaign, setAiSensyCampaign] = useState('');
+  const [aiSensyParams, setAiSensyParams] = useState('');
+  const [aiSensyBusy, setAiSensyBusy] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
 
@@ -46,6 +54,20 @@ export default function OrdersView({
   const [showExportModal, setShowExportModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [selectedOrderIds, setSelectedOrderIds] = useState([]);
+
+  React.useEffect(() => {
+    apiFetch('/api/shipmozo/status')
+      .then((response) => response.json())
+      .then((data) => setShipmozoConnected(Boolean(data.success && data.connected)))
+      .catch(() => setShipmozoConnected(false));
+    apiFetch('/api/aisensy/config')
+      .then((response) => response.json())
+      .then((data) => {
+        setAiSensyConfigured(Boolean(data.success && data.connected));
+        setAiSensyCampaign(data.campaignName || '');
+      })
+      .catch(() => setAiSensyConfigured(false));
+  }, []);
 
   // Search/Filter logic
   const filteredOrders = orders.filter((o) => {
@@ -112,6 +134,83 @@ export default function OrdersView({
     setSelectedOrderForInvoice(order);
     setTrackingNumber(order.trackingNumber || '');
     setPrivateNote(order.privateNote || '');
+    setShipmozoPackage({
+      city: order.shipmozoPackage?.city || '',
+      state: order.shipmozoPackage?.state || '',
+      weight: order.shipmozoPackage?.weight || 500,
+      length: order.shipmozoPackage?.length || 10,
+      width: order.shipmozoPackage?.width || 10,
+      height: order.shipmozoPackage?.height || 5,
+    });
+    setAiSensyParams('');
+  };
+
+  const runShipmozoAction = async (action, body) => {
+    if (!selectedOrderForInvoice) return null;
+    const labelWindow = action === 'label' ? window.open('', '_blank') : null;
+    if (action === 'label' && !labelWindow) {
+      showToast('Allow pop-ups to open the shipping label.', 'error');
+      return null;
+    }
+    setShipmozoBusy(true);
+    try {
+      const response = await apiFetch(`/api/shipmozo/orders/${encodeURIComponent(selectedOrderForInvoice._id)}/${action}`, {
+        method: action === 'label' ? 'GET' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.message || `Shipmozo ${action} failed`);
+      if (data.order) {
+        setOrders((current) => current.map((order) => order._id === data.order._id ? data.order : order));
+        setSelectedOrderForInvoice(data.order);
+        setTrackingNumber(data.order.trackingNumber || '');
+      }
+      if (action === 'label') {
+        if (!data.label) throw new Error('Shipmozo did not return a label');
+        const labelData = data.label.startsWith('data:') ? data.label : `data:image/png;base64,${data.label}`;
+        labelWindow.location.href = labelData;
+      } else if (action === 'track') {
+        showToast(`Tracking updated: ${data.tracking?.current_status || 'Status refreshed'}`);
+      } else {
+        showToast(`Shipmozo ${action.replace('-', ' ')} completed`);
+      }
+      return data;
+    } catch (error) {
+      if (labelWindow) labelWindow.close();
+      showToast(error.message || 'Shipmozo request failed', 'error');
+      return null;
+    } finally {
+      setShipmozoBusy(false);
+    }
+  };
+
+  const pushOrderToShipmozo = () => runShipmozoAction('push', shipmozoPackage);
+
+  const sendAiSensyUpdate = async () => {
+    if (!selectedOrderForInvoice) return;
+    setAiSensyBusy(true);
+    try {
+      const templateParams = aiSensyParams.trim()
+        ? aiSensyParams.split(',').map((value) => value.trim())
+        : [];
+      const response = await apiFetch(`/api/aisensy/orders/${encodeURIComponent(selectedOrderForInvoice._id)}/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ templateParams }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.message || 'WhatsApp message could not be queued');
+      if (data.order) {
+        setOrders((current) => current.map((order) => order._id === data.order._id ? data.order : order));
+        setSelectedOrderForInvoice(data.order);
+      }
+      showToast('AiSensy accepted the WhatsApp message for sending');
+    } catch (error) {
+      showToast(error.message || 'WhatsApp message could not be sent', 'error');
+    } finally {
+      setAiSensyBusy(false);
+    }
   };
 
   const handleSaveInvoiceDetails = async () => {
@@ -787,6 +886,112 @@ export default function OrdersView({
                   </p>
                 </div>
               </div>
+
+              {/* AiSensy WhatsApp order update */}
+              <section className="space-y-3 rounded-xl border border-emerald-100 bg-emerald-50/30 p-4 print:hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <MessageSquare size={15} className="text-emerald-700" />
+                    <h4 className="text-xs font-black text-slate-900">WhatsApp order update</h4>
+                    <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${selectedOrderForInvoice.whatsappOptIn ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'}`}>
+                      {selectedOrderForInvoice.whatsappOptIn ? 'Customer opted in' : 'No customer opt-in'}
+                    </span>
+                  </div>
+                  {selectedOrderForInvoice.whatsappLastSentAt && (
+                    <span className="text-[9px] font-medium text-slate-400">Last queued {new Date(selectedOrderForInvoice.whatsappLastSentAt).toLocaleString('en-IN')}</span>
+                  )}
+                </div>
+
+                {!aiSensyConfigured ? (
+                  <p className="text-[11px] text-slate-500">Save the AiSensy API key and live campaign name in Integration Apps first.</p>
+                ) : !selectedOrderForInvoice.whatsappOptIn ? (
+                  <p className="text-[11px] text-slate-500">This customer did not opt in at checkout, so WhatsApp messaging is disabled for this order.</p>
+                ) : (
+                  <>
+                    <p className="text-[10px] text-slate-500">Live campaign: <strong>{aiSensyCampaign}</strong>. Use the exact approved template parameters in order.</p>
+                    <label className="block space-y-1">
+                      <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Template parameters (comma-separated; leave blank for none)</span>
+                      <input
+                        value={aiSensyParams}
+                        onChange={(event) => setAiSensyParams(event.target.value)}
+                        placeholder="Example: order number, status"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold"
+                      />
+                    </label>
+                    <button type="button" disabled={aiSensyBusy} onClick={sendAiSensyUpdate} className="rounded-lg bg-emerald-700 px-3 py-2 text-[10px] font-bold text-white hover:bg-emerald-800 disabled:opacity-50">
+                      {aiSensyBusy ? 'Queueing…' : 'Send WhatsApp template'}
+                    </button>
+                    <p className="text-[10px] text-slate-400">AiSensy’s accepted response means queued; check its campaign report for delivery status.</p>
+                  </>
+                )}
+              </section>
+
+              {/* Shipmozo booking controls */}
+              <section className="space-y-3 rounded-xl border border-slate-200 p-4 print:hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Truck size={15} className="text-red-600" />
+                    <h4 className="text-xs font-black text-slate-900">Shipmozo shipment</h4>
+                    {selectedOrderForInvoice.shipmozoStatus && (
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[9px] font-bold text-slate-600">
+                        {selectedOrderForInvoice.shipmozoStatus}
+                      </span>
+                    )}
+                  </div>
+                  {selectedOrderForInvoice.trackingNumber && (
+                    <span className="font-mono text-[10px] font-bold text-emerald-700">AWB {selectedOrderForInvoice.trackingNumber}</span>
+                  )}
+                </div>
+
+                {!shipmozoConnected ? (
+                  <p className="text-[11px] text-slate-500">Connect Shipmozo from Integration Apps before booking a courier.</p>
+                ) : (
+                  <>
+                    {!selectedOrderForInvoice.shipmozoReferenceId && (
+                      <>
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
+                          {[
+                            ['city', 'Consignee city'], ['state', 'Consignee state'],
+                            ['weight', 'Weight (g)'], ['length', 'Length (cm)'],
+                            ['width', 'Width (cm)'], ['height', 'Height (cm)'],
+                          ].map(([field, label]) => (
+                            <label key={field} className="space-y-1">
+                              <span className="block text-[9px] font-bold uppercase text-slate-400">{label}</span>
+                              <input
+                                required={field === 'city' || field === 'state'}
+                                type={field === 'city' || field === 'state' ? 'text' : 'number'}
+                                min={field === 'city' || field === 'state' ? undefined : '1'}
+                                value={shipmozoPackage[field]}
+                                onChange={(event) => setShipmozoPackage((current) => ({ ...current, [field]: field === 'city' || field === 'state' ? event.target.value : Number(event.target.value) }))}
+                                className="w-full rounded-lg border border-slate-200 px-2 py-2 text-[11px] font-semibold"
+                              />
+                            </label>
+                          ))}
+                        </div>
+                        <p className="text-[10px] text-slate-400">Delivery pincode and pickup warehouse come from the order and Integration Apps settings.</p>
+                      </>
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      {!selectedOrderForInvoice.shipmozoReferenceId ? (
+                        <button type="button" disabled={shipmozoBusy} onClick={pushOrderToShipmozo} className="rounded-lg bg-red-600 px-3 py-2 text-[10px] font-bold text-white disabled:opacity-50">
+                          {shipmozoBusy ? 'Working…' : 'Push order to Shipmozo'}
+                        </button>
+                      ) : (
+                        <>
+                          {!selectedOrderForInvoice.trackingNumber && (
+                            <button type="button" disabled={shipmozoBusy} onClick={() => runShipmozoAction('auto-assign')} className="rounded-lg bg-red-600 px-3 py-2 text-[10px] font-bold text-white disabled:opacity-50">Auto-assign courier</button>
+                          )}
+                          <button type="button" disabled={shipmozoBusy} onClick={() => runShipmozoAction('schedule-pickup')} className="rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-700 disabled:opacity-50">Schedule pickup</button>
+                          {selectedOrderForInvoice.trackingNumber && <>
+                            <button type="button" disabled={shipmozoBusy} onClick={() => runShipmozoAction('track')} className="rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-700 disabled:opacity-50">Sync tracking</button>
+                            <button type="button" disabled={shipmozoBusy} onClick={() => runShipmozoAction('label')} className="rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-700 disabled:opacity-50">Get label</button>
+                          </>}
+                        </>
+                      )}
+                    </div>
+                  </>
+                )}
+              </section>
 
               {/* Order Items Lines Table */}
               <table className="w-full text-left border-collapse border-b border-slate-200">

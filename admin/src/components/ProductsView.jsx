@@ -120,7 +120,7 @@ export default function ProductsView({
 
     const matchesCategory = selectedCategory === 'All' || product.category === selectedCategory;
 
-    const hasImage = !!imageMap[product.slug];
+    const hasImage = !!(imageMap[product.slug] || product.image);
     const matchesStatus =
       selectedStatus === 'All' ||
       (selectedStatus === 'With' && hasImage) ||
@@ -646,8 +646,8 @@ export default function ProductsView({
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium text-slate-800">
                 {currentProducts.map((product) => {
-                  const hasImage = !!imageMap[product.slug];
-                  const imageUrl = imageMap[product.slug];
+                  const imageUrl = imageMap[product.slug] || product.image || null;
+                  const hasImage = !!imageUrl;
                   const stock = localStock[product.id] ?? Number(product.stock || 0);
                   const active = localStatus[product.id] ?? product.isActive !== false;
 

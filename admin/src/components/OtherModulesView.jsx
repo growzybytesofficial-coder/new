@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { apiFetch } from '../utils/api.js';
+import ShipmozoIntegration from './ShipmozoIntegration.jsx';
+import AiSensyIntegration from './AiSensyIntegration.jsx';
 import {
   Users,
   ShieldAlert,
@@ -1668,8 +1670,11 @@ export default function OtherModulesView({
               <Globe size={16} className="text-red-600" />
               Administrative Apps Integration Directory
             </h2>
-            <p className="text-xs text-slate-400 mt-1">Activate third-party customer chat triggers, SMS OTP gateways, and credit card checkout tunnels.</p>
+            <p className="text-xs text-slate-400 mt-1">Connect logistics and business services used by IT SAATHI.</p>
           </div>
+
+          <ShipmozoIntegration showToast={showToast} />
+          <AiSensyIntegration showToast={showToast} />
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {appsList.map(app => (

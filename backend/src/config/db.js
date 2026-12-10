@@ -318,6 +318,14 @@ const initializeSchema = async () => {
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS integration_credentials (
+      provider VARCHAR(64) PRIMARY KEY,
+      credentialCiphertext LONGTEXT NOT NULL,
+      credentialIv VARCHAR(64) NOT NULL,
+      credentialAuthTag VARCHAR(64) NOT NULL,
+      settings JSON NOT NULL,
+      updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
     `CREATE TABLE IF NOT EXISTS app_migrations (
       name VARCHAR(100) PRIMARY KEY,
       completedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -334,6 +342,14 @@ const initializeSchema = async () => {
     couponApplied: 'VARCHAR(128) NULL',
     trackingNumber: 'VARCHAR(128) NULL',
     privateNote: 'TEXT NULL',
+    shipmozoOrderId: 'VARCHAR(128) NULL',
+    shipmozoReferenceId: 'VARCHAR(128) NULL',
+    shipmozoCourier: 'VARCHAR(128) NULL',
+    shipmozoStatus: 'VARCHAR(128) NULL',
+    shipmozoPackage: 'JSON NULL',
+    whatsappOptIn: 'BOOLEAN NOT NULL DEFAULT FALSE',
+    whatsappLastMessageId: 'VARCHAR(128) NULL',
+    whatsappLastSentAt: 'DATETIME NULL',
   });
   await ensureColumns('users', {
     usedCashback: 'DECIMAL(12, 2) NOT NULL DEFAULT 0',

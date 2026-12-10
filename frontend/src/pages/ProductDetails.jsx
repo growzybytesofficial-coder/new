@@ -46,7 +46,7 @@ export default function ProductDetails() {
   }, [])
 
   const product = products.find((item) => item.slug === slug)
-  const imageUrl = product ? productImages[slug] : null
+  const imageUrl = product ? (productImages[slug] || product.image || null) : null
   const isWished = product ? isInWishlist(product.slug) : false
 
   useEffect(() => {

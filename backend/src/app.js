@@ -27,6 +27,8 @@ import couponRoutes from './routes/couponRoutes.js';
 import storeRoutes from './routes/storeRoutes.js';
 import enquiryRoutes from './routes/enquiryRoutes.js';
 import adminStateRoutes from './routes/adminStateRoutes.js';
+import shipmozoRoutes from './routes/shipmozoRoutes.js';
+import aisensyRoutes from './routes/aisensyRoutes.js';
 import { notFound, errorHandler } from './middleware/errorMiddleware.js';
 import { apiReadLimiter, apiWriteLimiter } from './middleware/rateLimitMiddleware.js';
 
@@ -116,6 +118,8 @@ app.use('/api/coupons', couponRoutes);
 app.use('/api/store', storeRoutes);
 app.use('/api/enquiries', enquiryRoutes);
 app.use('/api/admin/state', adminStateRoutes);
+app.use('/api/shipmozo', shipmozoRoutes);
+app.use('/api/aisensy', aisensyRoutes);
 
 // Catch-all 404 for unhandled API requests
 app.all('/api/*', (req, res) => {

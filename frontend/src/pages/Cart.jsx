@@ -44,6 +44,7 @@ export default function Cart() {
   const [gstNumber, setGstNumber] = useState('')
   const [companyName, setCompanyName] = useState('')
   const [includeGstInvoice, setIncludeGstInvoice] = useState(false)
+  const [whatsappOrderUpdates, setWhatsappOrderUpdates] = useState(false)
 
   // Coupon state
   const [couponCode, setCouponCode] = useState('')
@@ -150,6 +151,7 @@ export default function Cart() {
         companyName: includeGstInvoice ? companyName : '',
         gstNumber: includeGstInvoice ? gstNumber : '',
         couponApplied: appliedCoupon && couponEligible ? appliedCoupon.code : null,
+        whatsappOptIn: whatsappOrderUpdates,
         items: cartItems.map(item => ({
           productSlug: item.slug,
           name: item.name,
@@ -570,6 +572,16 @@ export default function Cart() {
                     className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 px-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium text-xs"
                   />
                 </div>
+
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs font-medium text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={whatsappOrderUpdates}
+                    onChange={(e) => setWhatsappOrderUpdates(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <span>Send me WhatsApp updates about this order. This is optional and can be stopped anytime.</span>
+                </label>
 
                 {/* B2B GST Invoice Optional Toggle */}
                 <div className="pt-2">

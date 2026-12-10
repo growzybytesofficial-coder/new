@@ -12,12 +12,24 @@ const parseItems = (items) => {
   }
 };
 
+const parseJson = (value, fallback = null) => {
+  if (value && typeof value === 'object') return value;
+  if (typeof value !== 'string') return fallback;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return fallback;
+  }
+};
+
 const mapOrder = (row, includePrivateNote = true) => {
   const order = {
     ...row,
     _id: row.id,
     items: parseItems(row.items),
     totalAmount: Number(row.totalAmount),
+    shipmozoPackage: parseJson(row.shipmozoPackage),
+    whatsappOptIn: row.whatsappOptIn === true || row.whatsappOptIn === 1 || row.whatsappOptIn === '1',
   };
   if (!includePrivateNote) delete order.privateNote;
   return order;
@@ -43,8 +55,8 @@ export const create = async (data) => {
   await query(
     `INSERT INTO orders
       (id, orderId, customerName, customerEmail, customerPhone, shippingAddress, shippingPincode,
-       items, totalAmount, status, paymentMethod, couponApplied, trackingNumber, privateNote)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       items, totalAmount, status, paymentMethod, couponApplied, trackingNumber, privateNote, whatsappOptIn)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       data.orderId,
@@ -60,6 +72,7 @@ export const create = async (data) => {
       data.couponApplied || null,
       data.trackingNumber || null,
       data.privateNote || null,
+      data.whatsappOptIn ? 1 : 0,
     ]
   );
   return findById(id);
@@ -74,6 +87,40 @@ export const updateDetails = async (id, details) => {
   return findById(id);
 };
 
+export const updateShipmozo = async (id, details) => {
+  await query(
+    `UPDATE orders SET
+      shipmozoOrderId = COALESCE(?, shipmozoOrderId),
+      shipmozoReferenceId = COALESCE(?, shipmozoReferenceId),
+      shipmozoCourier = COALESCE(?, shipmozoCourier),
+      shipmozoStatus = COALESCE(?, shipmozoStatus),
+      status = COALESCE(?, status),
+      trackingNumber = COALESCE(?, trackingNumber),
+      shipmozoPackage = COALESCE(?, shipmozoPackage)
+     WHERE id = ? OR orderId = ?`,
+    [
+      details.orderId ?? null,
+      details.referenceId ?? null,
+      details.courier ?? null,
+      details.status ?? null,
+      details.orderStatus ?? null,
+      details.trackingNumber ?? null,
+      details.package ? JSON.stringify(details.package) : null,
+      String(id),
+      String(id),
+    ]
+  );
+  return findById(id);
+};
+
+export const markWhatsappSent = async (id, messageId) => {
+  await query(
+    'UPDATE orders SET whatsappLastMessageId = ?, whatsappLastSentAt = CURRENT_TIMESTAMP WHERE id = ? OR orderId = ?',
+    [messageId || null, String(id), String(id)]
+  );
+  return findById(id);
+};
+
 export const upsertMany = async (orders) => {
   const connection = await getPool().getConnection();
   try {
@@ -83,8 +130,8 @@ export const upsertMany = async (orders) => {
       await connection.execute(
         `INSERT INTO orders
           (id, orderId, customerName, customerEmail, customerPhone, shippingAddress, shippingPincode,
-           items, totalAmount, status, paymentMethod, couponApplied, trackingNumber, privateNote)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           items, totalAmount, status, paymentMethod, couponApplied, trackingNumber, privateNote, whatsappOptIn)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
            customerName = VALUES(customerName),
            customerEmail = VALUES(customerEmail),
@@ -97,7 +144,8 @@ export const upsertMany = async (orders) => {
            paymentMethod = VALUES(paymentMethod),
            couponApplied = VALUES(couponApplied),
            trackingNumber = VALUES(trackingNumber),
-           privateNote = VALUES(privateNote)`,
+           privateNote = VALUES(privateNote),
+           whatsappOptIn = VALUES(whatsappOptIn)`,
         [
           randomBytes(12).toString('hex'),
           order.orderId,
@@ -113,6 +161,7 @@ export const upsertMany = async (orders) => {
           order.couponApplied || null,
           order.trackingNumber || null,
           order.privateNote || null,
+          order.whatsappOptIn ? 1 : 0,
         ]
       );
       const [rows] = await connection.execute(
@@ -147,4 +196,4 @@ export const deleteById = async (id) => {
   return result.affectedRows > 0;
 };
 
-export default { find, findById, create, updateStatus, updateDetails, upsertMany, deleteById };
+export default { find, findById, create, updateStatus, updateDetails, updateShipmozo, markWhatsappSent, upsertMany, deleteById };

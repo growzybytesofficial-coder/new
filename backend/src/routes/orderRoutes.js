@@ -60,6 +60,7 @@ router.post('/', async (req, res) => {
       totalAmount,
       paymentMethod,
       couponApplied,
+      whatsappOptIn = false,
     } = req.body;
 
     const phoneDigits = String(customerPhone || '').replace(/\D/g, '');
@@ -67,6 +68,7 @@ router.post('/', async (req, res) => {
       phoneDigits.length < 10 || phoneDigits.length > 15 ||
       !String(shippingAddress || '').trim() || !/^\d{6}$/.test(String(shippingPincode || '').trim()) ||
       !items || !items.length ||
+      typeof whatsappOptIn !== 'boolean' ||
       !totalAmount || (couponApplied !== undefined && couponApplied !== null &&
         (typeof couponApplied !== 'string' || couponApplied.length > 128))) {
       return res.status(400).json({
@@ -89,6 +91,7 @@ router.post('/', async (req, res) => {
       totalAmount,
       paymentMethod: paymentMethod || 'COD',
       couponApplied: couponApplied ? couponApplied.trim().toUpperCase() : null,
+      whatsappOptIn,
       status: 'Pending',
     });
 

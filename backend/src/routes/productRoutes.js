@@ -152,7 +152,7 @@ const syncDatabaseCatalog = async (products) => {
            short_description = VALUES(short_description),
            description = VALUES(description),
            specs = VALUES(specs),
-           image = IF(?, VALUES(image), products.image),
+           image = IF(?, COALESCE(NULLIF(TRIM(VALUES(image)), ''), products.image), products.image),
            stock = IF(?, VALUES(stock), products.stock),
            isActive = IF(?, VALUES(isActive), products.isActive),
            seoTitle = IF(?, VALUES(seoTitle), products.seoTitle),

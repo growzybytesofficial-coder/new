@@ -345,7 +345,7 @@ export default function Navbar() {
                             <span>{searchResults.length} items found</span>
                           </div>
                           {searchResults.map((p) => {
-                            const img = productImages[p.slug]
+                            const img = productImages[p.slug] || p.image || null
                             return (
                               <Link
                                 key={p.slug}

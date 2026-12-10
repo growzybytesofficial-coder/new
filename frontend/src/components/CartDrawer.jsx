@@ -114,7 +114,7 @@ export default function CartDrawer() {
               </div>
             ) : (
               cartItems.map((item) => {
-                const img = productImages[item.slug]
+                const img = productImages[item.slug] || item.image || null
                 return (
                   <div key={item.slug} className="py-4 flex gap-4 items-center group">
                     <div className="h-20 w-20 shrink-0 rounded-2xl bg-slate-50 border border-slate-200 p-2 flex items-center justify-center overflow-hidden">

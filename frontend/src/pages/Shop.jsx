@@ -417,7 +417,7 @@ export default function Shop() {
               /* Compact List View */
               <div className="space-y-4">
                 {paginatedProducts.map((product) => {
-                  const img = productImages[product.slug]
+                  const img = productImages[product.slug] || product.image || null
                   return (
                     <div
                       key={product.id}

@@ -15,7 +15,7 @@ export default function QuickViewModal({ product, isOpen, onClose }) {
   const { addToast } = useToast()
   const { productImages } = useProductImages()
 
-  const imageUrl = product ? productImages[product.slug] : null
+  const imageUrl = product ? (productImages[product.slug] || product.image || null) : null
   const isWished = product ? isInWishlist(product.slug) : false
 
   useEffect(() => {

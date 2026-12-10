@@ -15,7 +15,7 @@ export default function ProductCard({ product, onQuickView }) {
   const { addToast } = useToast()
   const { productImages } = useProductImages()
 
-  const imageUrl = productImages[product.slug]
+  const imageUrl = productImages[product.slug] || product.image || null
   const isWished = isInWishlist(product.slug)
 
   const discountPercent =

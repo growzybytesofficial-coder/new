@@ -76,6 +76,14 @@ Launch the backend server (which serves the API and mounts the dynamic Vite midd
 npm run dev
 ```
 
+### 5. Connect Shipmozo
+Set `INTEGRATION_ENCRYPTION_KEY` in the backend environment to a unique random value of at least 32 characters, then restart the backend. In Admin Panel → Integration Apps, enter the Public Key and Private Key from Shipmozo and select the pickup warehouse. The keys are encrypted before they are saved in MySQL.
+
+To book a shipment, open an order and enter the consignee city/state and parcel weight/dimensions. Push the order to Shipmozo, then use Auto-assign courier, Schedule pickup, Sync tracking, and Get label as needed. These actions are manual so an order is not sent to a carrier without an admin choosing to do so.
+
+### 6. Connect AiSensy WhatsApp
+Set the same backend `INTEGRATION_ENCRYPTION_KEY`, then open Admin Panel → Integration Apps. Save the AiSensy API Campaign key and the exact name of a live API campaign that uses an approved template. At checkout, customers can optionally consent to order-related WhatsApp updates. For opted-in orders, an admin can open the order, enter template parameters in the approved template's required order, and queue the message. AiSensy's API response means queued, not delivered.
+
 ---
 
 ## 🌐 Production API on Cloud Run
