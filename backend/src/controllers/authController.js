@@ -6,9 +6,9 @@ import { sendEmail } from '../services/emailService.js';
 import jwt from 'jsonwebtoken';
 
 const isConfiguredAdmin = (user) => (
-  user?.role === 'admin' &&
-  String(user.email || '').trim().toLowerCase() ===
-    String(process.env.ADMIN_EMAIL || 'admin@itsaathi.in').trim().toLowerCase()
+  ['admin@itsaathi.in', process.env.ADMIN_EMAIL]
+    .filter(Boolean)
+    .some((email) => String(user?.email || '').trim().toLowerCase() === String(email).trim().toLowerCase())
 );
 
 // @desc    Register a new user
@@ -104,7 +104,10 @@ export const loginUser = asyncHandler(async (req, res) => {
 
   // Keep the configured administrator account recoverable if a customer import
   // or stale database flag has marked it as blocked.
-  if (isConfiguredAdmin(user) && (user.isBlocked || user.status !== 'Active')) {
+  if (isConfiguredAdmin(user) && (
+    user.role !== 'admin' || user.isBlocked || user.status !== 'Active'
+  )) {
+    user.role = 'admin';
     user.isBlocked = false;
     user.status = 'Active';
     await user.save();
@@ -521,7 +524,10 @@ export const updateCustomer = asyncHandler(async (req, res) => {
   try {
     const user = await User.updateById(req.params.id, fields);
     if (!user) return res.status(404).json({ success: false, message: 'Customer not found' });
-    if (isConfiguredAdmin(user) && (user.isBlocked || user.status !== 'Active')) {
+    if (isConfiguredAdmin(user) && (
+      user.role !== 'admin' || user.isBlocked || user.status !== 'Active'
+    )) {
+      user.role = 'admin';
       user.isBlocked = false;
       user.status = 'Active';
       await user.save();

@@ -573,6 +573,7 @@ var parseAddresses = (value) => {
     return [];
   }
 };
+var toBoolean = (value) => value === true || value === 1 || value === "1";
 var UserRecord = class {
   constructor(row, includePassword = false) {
     this._id = row.id;
@@ -580,8 +581,8 @@ var UserRecord = class {
     for (const field of userFields) {
       this[field] = field === "addresses" ? parseAddresses(row[field]) : row[field];
     }
-    this.isBlocked = Boolean(this.isBlocked);
-    this.forcePasswordChange = Boolean(this.forcePasswordChange);
+    this.isBlocked = toBoolean(this.isBlocked);
+    this.forcePasswordChange = toBoolean(this.forcePasswordChange);
     if (includePassword) this.password = row.password;
     Object.defineProperty(this, "_originalPassword", {
       value: this.password,
@@ -777,6 +778,7 @@ var sendTokenResponse = (user, statusCode, res) => {
 // backend/src/controllers/authController.js
 init_emailService();
 var import_jsonwebtoken2 = __toESM(require("jsonwebtoken"), 1);
+var isConfiguredAdmin = (user) => ["admin@itsaathi.in", process.env.ADMIN_EMAIL].filter(Boolean).some((email) => String(user?.email || "").trim().toLowerCase() === String(email).trim().toLowerCase());
 var registerUser = asyncHandler_default(async (req, res) => {
   const {
     name,
@@ -841,17 +843,22 @@ var loginUser = asyncHandler_default(async (req, res) => {
       message: "Invalid email or password"
     });
   }
-  if (user.isBlocked) {
-    return res.status(403).json({
-      success: false,
-      message: "This account has been blocked. Please contact support."
-    });
-  }
   const isMatch = await user.matchPassword(password);
   if (!isMatch) {
     return res.status(401).json({
       success: false,
       message: "Invalid email or password"
+    });
+  }
+  if (isConfiguredAdmin(user) && (user.role !== "admin" || user.isBlocked || user.status !== "Active")) {
+    user.role = "admin";
+    user.isBlocked = false;
+    user.status = "Active";
+    await user.save();
+  } else if (user.isBlocked) {
+    return res.status(403).json({
+      success: false,
+      message: "This account has been blocked. Please contact support."
     });
   }
   sendTokenResponse(user, 200, res);
@@ -1166,6 +1173,12 @@ var updateCustomer = asyncHandler_default(async (req, res) => {
   try {
     const user = await User_default.updateById(req.params.id, fields);
     if (!user) return res.status(404).json({ success: false, message: "Customer not found" });
+    if (isConfiguredAdmin(user) && (user.role !== "admin" || user.isBlocked || user.status !== "Active")) {
+      user.role = "admin";
+      user.isBlocked = false;
+      user.status = "Active";
+      await user.save();
+    }
     return res.status(200).json({ success: true, user });
   } catch (error) {
     return respondDatabaseConflict(res, error);
@@ -1220,6 +1233,11 @@ var importCustomers = asyncHandler_default(async (req, res) => {
       const fields = customerFieldsFrom(entry, { importing: true });
       const existing = await User_default.findByEmail(fields.email);
       if (existing) {
+        if (isConfiguredAdmin(existing)) {
+          fields.role = "admin";
+          fields.status = "Active";
+          fields.isBlocked = false;
+        }
         users.push(await User_default.updateById(existing._id, fields));
       } else {
         fields.forcePasswordChange = true;
