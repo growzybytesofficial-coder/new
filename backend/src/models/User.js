@@ -38,6 +38,8 @@ const parseAddresses = (value) => {
   }
 };
 
+const toBoolean = (value) => value === true || value === 1 || value === '1';
+
 class UserRecord {
   constructor(row, includePassword = false) {
     this._id = row.id;
@@ -45,8 +47,8 @@ class UserRecord {
     for (const field of userFields) {
       this[field] = field === 'addresses' ? parseAddresses(row[field]) : row[field];
     }
-    this.isBlocked = Boolean(this.isBlocked);
-    this.forcePasswordChange = Boolean(this.forcePasswordChange);
+    this.isBlocked = toBoolean(this.isBlocked);
+    this.forcePasswordChange = toBoolean(this.forcePasswordChange);
     if (includePassword) this.password = row.password;
     Object.defineProperty(this, '_originalPassword', {
       value: this.password,

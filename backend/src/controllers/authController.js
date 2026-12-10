@@ -5,6 +5,12 @@ import { sendTokenResponse } from '../utils/generateToken.js';
 import { sendEmail } from '../services/emailService.js';
 import jwt from 'jsonwebtoken';
 
+const isConfiguredAdmin = (user) => (
+  user?.role === 'admin' &&
+  String(user.email || '').trim().toLowerCase() ===
+    String(process.env.ADMIN_EMAIL || 'admin@itsaathi.in').trim().toLowerCase()
+);
+
 // @desc    Register a new user
 // @route   POST /api/auth/register
 // @access  Public
@@ -87,19 +93,25 @@ export const loginUser = asyncHandler(async (req, res) => {
     });
   }
 
-  if (user.isBlocked) {
-    return res.status(403).json({
-      success: false,
-      message: 'This account has been blocked. Please contact support.',
-    });
-  }
-
   // Match password
   const isMatch = await user.matchPassword(password);
   if (!isMatch) {
     return res.status(401).json({
       success: false,
       message: 'Invalid email or password',
+    });
+  }
+
+  // Keep the configured administrator account recoverable if a customer import
+  // or stale database flag has marked it as blocked.
+  if (isConfiguredAdmin(user) && (user.isBlocked || user.status !== 'Active')) {
+    user.isBlocked = false;
+    user.status = 'Active';
+    await user.save();
+  } else if (user.isBlocked) {
+    return res.status(403).json({
+      success: false,
+      message: 'This account has been blocked. Please contact support.',
     });
   }
 
@@ -509,6 +521,11 @@ export const updateCustomer = asyncHandler(async (req, res) => {
   try {
     const user = await User.updateById(req.params.id, fields);
     if (!user) return res.status(404).json({ success: false, message: 'Customer not found' });
+    if (isConfiguredAdmin(user) && (user.isBlocked || user.status !== 'Active')) {
+      user.isBlocked = false;
+      user.status = 'Active';
+      await user.save();
+    }
     return res.status(200).json({ success: true, user });
   } catch (error) {
     return respondDatabaseConflict(res, error);
@@ -568,6 +585,11 @@ export const importCustomers = asyncHandler(async (req, res) => {
       const fields = customerFieldsFrom(entry, { importing: true });
       const existing = await User.findByEmail(fields.email);
       if (existing) {
+        if (isConfiguredAdmin(existing)) {
+          fields.role = 'admin';
+          fields.status = 'Active';
+          fields.isBlocked = false;
+        }
         users.push(await User.updateById(existing._id, fields));
       } else {
         fields.forcePasswordChange = true;

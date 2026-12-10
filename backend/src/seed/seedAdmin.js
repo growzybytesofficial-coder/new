@@ -18,6 +18,14 @@ const seedAdmin = async () => {
     const adminExists = await User.findByEmail(adminEmail);
 
     if (adminExists) {
+      if (adminExists.role !== 'admin' || adminExists.isBlocked || adminExists.status !== 'Active') {
+        await User.updateById(adminExists._id, {
+          role: 'admin',
+          isBlocked: false,
+          status: 'Active',
+        });
+        console.log(`Admin account access restored for: ${adminEmail}`);
+      }
       console.log(`Admin user already exists with email: ${adminEmail}`);
       return;
     }
