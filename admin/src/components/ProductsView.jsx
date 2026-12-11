@@ -129,7 +129,7 @@ export default function ProductsView({
     // Sidebar filter mode checks
     if (productFilterMode === 'out_of_stock') {
       const stock = localStock[product.id] ?? Number(product.stock || 0);
-      if (stock > 5) return false;
+      if (stock > Number(product.stockAlertQty ?? 5)) return false;
     }
 
     return matchesSearch && matchesCategory && matchesStatus;
@@ -421,7 +421,7 @@ export default function ProductsView({
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Out of Stock Alert count</span>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-black text-amber-600">
-              {products.filter(p => (localStock[p.id] ?? 10) <= 5).length}
+              {products.filter(p => (localStock[p.id] ?? 10) <= Number(p.stockAlertQty ?? 5)).length}
             </span>
             <span className="text-xs text-slate-400 font-bold">devices below critical limit</span>
           </div>
@@ -649,6 +649,7 @@ export default function ProductsView({
                   const imageUrl = imageMap[product.slug] || product.image || null;
                   const hasImage = !!imageUrl;
                   const stock = localStock[product.id] ?? Number(product.stock || 0);
+                  const stockAlertQty = Number(product.stockAlertQty ?? 5);
                   const active = localStatus[product.id] ?? product.isActive !== false;
 
                   return (
@@ -730,7 +731,7 @@ export default function ProductsView({
                               }
                             }}
                             aria-label={`Stock quantity for ${product.name}`}
-                            className={`w-14 rounded border border-slate-200 bg-white px-1 py-0.5 text-center font-mono font-black text-xs outline-none focus:border-red-400 ${stock <= 5 ? 'text-amber-600' : 'text-slate-800'}`}
+                            className={`w-14 rounded border border-slate-200 bg-white px-1 py-0.5 text-center font-mono font-black text-xs outline-none focus:border-red-400 ${stock <= stockAlertQty ? 'text-amber-600' : 'text-slate-800'}`}
                           />
                           <span className="text-xs font-bold text-slate-500">pcs</span>
                           <button
@@ -740,7 +741,7 @@ export default function ProductsView({
                             +
                           </button>
                         </div>
-                        {stock <= 5 && (
+                        {stock <= stockAlertQty && (
                           <div className="text-[9px] text-amber-600 font-bold tracking-wide mt-1">⚠️ Low Safety Stock</div>
                         )}
                       </td>

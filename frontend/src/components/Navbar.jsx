@@ -58,15 +58,7 @@ export default function Navbar() {
       .filter(Boolean)
     return bannerTitles.length ? bannerTitles : fallbackAnnouncements
   }, [content?.banners])
-  const navItems = useMemo(
-    () =>
-      baseNavItems.map((item) =>
-        item.to === '/shop'
-          ? { ...item, badge: products.length ? `${products.length}` : null }
-          : item
-      ),
-    [products.length]
-  )
+  const navItems = baseNavItems
   const productCategories = useMemo(() => {
     const categories = products
       .map((product) => String(product.category || '').trim())
@@ -164,7 +156,7 @@ export default function Navbar() {
   }
 
   const navLinkClass = ({ isActive }) =>
-    `relative whitespace-nowrap rounded-full px-2.5 py-2 text-xs font-bold transition-all duration-200 2xl:px-3 2xl:text-sm ${
+    `relative inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-2 text-xs font-bold transition-all duration-200 2xl:px-3 2xl:text-sm ${
       isActive
         ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-md shadow-red-900/20'
         : 'text-slate-700 hover:-translate-y-0.5 hover:bg-red-50 hover:text-red-600'
@@ -248,16 +240,11 @@ export default function Navbar() {
           <nav aria-label="Main navigation" className="hidden shrink-0 items-center gap-0.5 min-[1024px]:flex">
             {navItems.map((item) => (
               item.to === '/shop' ? (
-                <div key={item.name} className="group relative">
+                <div key={item.name} className="group relative shrink-0">
                   <NavLink to={item.to} className={navLinkClass}>
-                    <span className="flex items-center gap-1">
+                    <span className="flex shrink-0 items-center gap-1 whitespace-nowrap">
                       {item.desktopName || item.name}
                       <ChevronRight size={12} className="rotate-90" />
-                      {item.badge && (
-                        <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[9px] font-black text-slate-950">
-                          {item.badge}
-                        </span>
-                      )}
                     </span>
                   </NavLink>
                   <div className="invisible absolute left-0 top-full z-50 mt-3 w-64 translate-y-1 rounded-2xl border border-slate-200/80 bg-white/95 p-2 opacity-0 shadow-[0_18px_50px_rgba(15,23,42,0.16)] backdrop-blur-xl transition-all group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100">

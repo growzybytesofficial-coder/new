@@ -27,6 +27,15 @@ export default function EditProductModal({
     price: '',
     oldPrice: '',
     stock: 10,
+    purchaseRate: '',
+    supplierMargin: 20,
+    retailPercentage: 20,
+    minSaleQty: 1,
+    stockAlertQty: 10,
+    cashbackPercentage: 0,
+    boxSize: 1,
+    preOrderStatus: false,
+    preOrderDays: 0,
     badge: 'In Stock',
     short: '',
     description: '',
@@ -45,6 +54,15 @@ export default function EditProductModal({
         price: product.price !== undefined ? product.price : '',
         oldPrice: product.oldPrice !== undefined && product.oldPrice !== null ? product.oldPrice : '',
         stock: product.stock !== undefined ? product.stock : 10,
+        purchaseRate: product.purchaseRate ?? '',
+        supplierMargin: product.supplierMargin ?? 20,
+        retailPercentage: product.retailPercentage ?? 20,
+        minSaleQty: product.minSaleQty ?? 1,
+        stockAlertQty: product.stockAlertQty ?? 10,
+        cashbackPercentage: product.cashbackPercentage ?? 0,
+        boxSize: product.boxSize ?? 1,
+        preOrderStatus: product.preOrderStatus === true || [1, '1', 'true', 'yes', 'Yes'].includes(product.preOrderStatus),
+        preOrderDays: product.preOrderDays ?? 0,
         badge: product.badge || 'In Stock',
         short: product.short || '',
         description: product.description || '',
@@ -70,7 +88,7 @@ export default function EditProductModal({
       setErrorMsg('SKU code is required');
       return;
     }
-    const priceNum = parseFloat(formData.price);
+    const priceNum = purchaseRate > 0 ? salePrice : parseFloat(formData.price);
     if (isNaN(priceNum) || priceNum <= 0) {
       setErrorMsg('Trade Price must be a valid positive number');
       return;
@@ -89,6 +107,18 @@ export default function EditProductModal({
       price: priceNum,
       oldPrice: formData.oldPrice ? parseFloat(formData.oldPrice) : null,
       stock: parseInt(formData.stock) >= 0 ? parseInt(formData.stock) : 0,
+      mrp: toOptionalNumber(formData.oldPrice),
+      purchaseRate: toOptionalNumber(formData.purchaseRate),
+      supplierMargin: Number(formData.supplierMargin) || 0,
+      retailPercentage: Number(formData.retailPercentage) || 0,
+      salePrice,
+      retailPrice,
+      minSaleQty: Math.max(1, parseInt(formData.minSaleQty, 10) || 1),
+      stockAlertQty: Math.max(0, parseInt(formData.stockAlertQty, 10) || 0),
+      cashbackPercentage: Number(formData.cashbackPercentage) || 0,
+      boxSize: Math.max(1, Number(formData.boxSize) || 1),
+      preOrderStatus: Boolean(formData.preOrderStatus),
+      preOrderDays: Math.max(0, parseInt(formData.preOrderDays, 10) || 0),
       badge: formData.badge,
       short: formData.short.trim(),
       description: formData.description.trim() || formData.short.trim(),
@@ -118,6 +148,10 @@ export default function EditProductModal({
   ];
 
   const categoryOptions = Array.from(new Set([...defaultCategories, ...categories.filter(c => c !== 'All')]));
+  const purchaseRate = Number(formData.purchaseRate) || 0;
+  const salePrice = Math.round(purchaseRate * (1 + (Number(formData.supplierMargin) || 0) / 100));
+  const retailPrice = Math.round(purchaseRate * (1 + (Number(formData.retailPercentage) || 0) / 100));
+  const toOptionalNumber = (value) => value === '' ? null : Number(value);
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto">
@@ -209,53 +243,69 @@ export default function EditProductModal({
               />
             </div>
 
-            {/* Pricing and Stock */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {/* Storefront wholesale price */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1">
-                <label className="text-[10px] font-black uppercase tracking-wider text-slate-500">
-                  Wholesale Price (₹) *
-                </label>
+                <label className="text-[10px] font-black uppercase tracking-wider text-slate-500">Wholesale Price *</label>
                 <input
                   type="number"
                   required
                   min="0"
                   step="0.01"
-                  value={formData.price}
+                  value={purchaseRate > 0 ? salePrice : formData.price}
                   onChange={(e) => setFormData({ ...formData, price: e.target.value })}
-                  placeholder="₹ Trade Price"
+                  placeholder="Trade Price"
                   className="w-full rounded-xl border border-slate-200 p-2.5 font-black text-xs text-red-600 focus:border-red-600 focus:ring-1 focus:ring-red-600 outline-none"
                 />
               </div>
-
-              <div className="space-y-1">
-                <label className="text-[10px] font-black uppercase tracking-wider text-slate-500">
-                  MRP / Old Price (₹)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={formData.oldPrice}
-                  onChange={(e) => setFormData({ ...formData, oldPrice: e.target.value })}
-                  placeholder="Optional MRP"
-                  className="w-full rounded-xl border border-slate-200 p-2.5 font-bold text-xs text-slate-500 focus:border-red-600 focus:ring-1 focus:ring-red-600 outline-none"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[10px] font-black uppercase tracking-wider text-slate-500">
-                  Inventory Stock (Units)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  value={formData.stock}
-                  onChange={(e) => setFormData({ ...formData, stock: e.target.value })}
-                  placeholder="Stock count"
-                  className="w-full rounded-xl border border-slate-200 p-2.5 font-mono font-bold text-xs text-slate-800 focus:border-red-600 focus:ring-1 focus:ring-red-600 outline-none"
-                />
-              </div>
             </div>
+
+            <details open className="rounded-xl border border-slate-200">
+              <summary className="cursor-pointer border-b border-slate-100 px-4 py-3 text-xs font-black text-slate-800">Inventory &amp; Prices</summary>
+              <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
+                <label className="space-y-1 text-[10px] font-bold text-slate-600">MRP *
+                  <input type="number" min="0" step="0.01" value={formData.oldPrice} onChange={(e) => setFormData({ ...formData, oldPrice: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal" />
+                </label>
+                <label className="space-y-1 text-[10px] font-bold text-slate-600">Purchase Rate
+                  <input type="number" min="0" step="0.01" value={formData.purchaseRate} onChange={(e) => setFormData({ ...formData, purchaseRate: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal" />
+                </label>
+                <label className="space-y-1 text-[10px] font-bold text-slate-600">Supplier Margin (%)
+                  <input type="number" min="0" step="0.01" value={formData.supplierMargin} onChange={(e) => setFormData({ ...formData, supplierMargin: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal" />
+                </label>
+                <label className="space-y-1 text-[10px] font-bold text-slate-600">Retail Percentage
+                  <input type="number" min="0" step="0.01" value={formData.retailPercentage} onChange={(e) => setFormData({ ...formData, retailPercentage: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal" />
+                </label>
+                <label className="space-y-1 text-[10px] font-bold text-slate-600">Sale Price (Purchase + Supplier Margin)
+                  <input type="number" value={salePrice} readOnly className="w-full rounded border border-slate-200 bg-slate-100 px-2 py-1.5 text-xs" />
+                </label>
+                <label className="space-y-1 text-[10px] font-bold text-slate-600">Retail Price
+                  <input type="number" value={retailPrice} readOnly className="w-full rounded border border-slate-200 bg-slate-100 px-2 py-1.5 text-xs" />
+                </label>
+                <label className="space-y-1 text-[10px] font-bold text-slate-600">Quantity *
+                  <input type="number" min="0" step="1" value={formData.stock} onChange={(e) => setFormData({ ...formData, stock: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal" />
+                </label>
+                <label className="space-y-1 text-[10px] font-bold text-slate-600">Min Sale Qty
+                  <input type="number" min="1" step="1" value={formData.minSaleQty} onChange={(e) => setFormData({ ...formData, minSaleQty: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal" />
+                </label>
+                <label className="space-y-1 text-[10px] font-bold text-slate-600">Stock Alert Qty
+                  <input type="number" min="0" step="1" value={formData.stockAlertQty} onChange={(e) => setFormData({ ...formData, stockAlertQty: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal" />
+                </label>
+                <label className="space-y-1 text-[10px] font-bold text-slate-600">Cashback Percentage (%)
+                  <input type="number" min="0" step="0.01" value={formData.cashbackPercentage} onChange={(e) => setFormData({ ...formData, cashbackPercentage: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal" />
+                </label>
+                <label className="space-y-1 text-[10px] font-bold text-slate-600">Box Size
+                  <input type="number" min="1" step="1" value={formData.boxSize} onChange={(e) => setFormData({ ...formData, boxSize: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal" />
+                </label>
+                <label className="space-y-1 text-[10px] font-bold text-slate-600">Pre-order Status
+                  <select value={formData.preOrderStatus ? 'Yes' : 'No'} onChange={(e) => setFormData({ ...formData, preOrderStatus: e.target.value === 'Yes' })} className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal">
+                    <option value="No">No</option><option value="Yes">Yes</option>
+                  </select>
+                </label>
+                <label className="space-y-1 text-[10px] font-bold text-slate-600">Pre-order Days
+                  <input type="number" min="0" step="1" value={formData.preOrderDays} onChange={(e) => setFormData({ ...formData, preOrderDays: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal" />
+                </label>
+              </div>
+            </details>
 
             {/* Badge & Short description */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
