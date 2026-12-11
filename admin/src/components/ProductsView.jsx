@@ -714,9 +714,25 @@ export default function ProductsView({
                           >
                             -
                           </button>
-                          <span className={`w-12 text-center font-mono font-black text-xs ${stock <= 5 ? 'text-amber-600 animate-pulse font-extrabold' : 'text-slate-800'}`}>
-                            {stock} pcs
-                          </span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={stock}
+                            onChange={(e) => {
+                              const value = e.target.value
+                              if (/^\d+$/.test(value)) {
+                                const nextStock = Number(value)
+                                setLocalStock((prev) => ({ ...prev, [product.id]: nextStock }))
+                                setProducts?.((currentProducts) => currentProducts.map((current) => (
+                                  current.id === product.id ? { ...current, stock: nextStock } : current
+                                )))
+                              }
+                            }}
+                            aria-label={`Stock quantity for ${product.name}`}
+                            className={`w-14 rounded border border-slate-200 bg-white px-1 py-0.5 text-center font-mono font-black text-xs outline-none focus:border-red-400 ${stock <= 5 ? 'text-amber-600' : 'text-slate-800'}`}
+                          />
+                          <span className="text-xs font-bold text-slate-500">pcs</span>
                           <button
                             onClick={() => adjustStock(product.id, 1)}
                             className="h-6 w-6 rounded bg-slate-100 hover:bg-slate-200 border text-slate-700 font-bold text-xs shadow-2xs flex items-center justify-center transition cursor-pointer"

@@ -163,7 +163,18 @@ export default function CartDrawer() {
                           >
                             <Minus size={12} />
                           </button>
-                          <span className="px-2.5 text-xs font-bold text-slate-800">{item.qty}</span>
+                          <input
+                            type="number"
+                            min="1"
+                            step="1"
+                            value={item.qty}
+                            onChange={(e) => {
+                              const value = e.target.value
+                              if (/^[1-9]\d*$/.test(value)) updateQty(item.slug, Number(value))
+                            }}
+                            className="w-10 bg-transparent text-center text-xs font-bold text-slate-800 outline-none"
+                            aria-label={`Quantity for ${item.name}`}
+                          />
                           <button
                             onClick={() => updateQty(item.slug, item.qty + 1)}
                             className="p-1.5 hover:bg-slate-200 text-slate-600 transition"

@@ -1,4 +1,5 @@
 import React from 'react'
+import logoImage from '../assets/logo.jpeg'
 
 export default function Logo({
   variant = 'horizontal',
@@ -19,7 +20,8 @@ export default function Logo({
   }
 
   const selectedHeight = heightMap[size] || size
-  const logoClass = `${selectedHeight} w-auto max-w-full object-contain transition-transform duration-300 hover:scale-[1.02]`
+  const isFill = size === 'fill'
+  const logoClass = `${isFill ? 'h-full w-full' : `${selectedHeight} w-auto max-w-full`} object-contain transition-transform duration-300 hover:scale-[1.02]`
   const logoAlt = 'IT SAATHI - Complete IT Accessories Partner'
 
   if (variant === 'emblem') {
@@ -32,7 +34,7 @@ export default function Logo({
             : 'bg-white border border-slate-200/80 shadow-sm'
         } ${className}`}
       >
-        <img src="/logo.svg" alt={logoAlt} className={`${logoClass} p-1.5`} />
+        <img src={logoImage} alt={logoAlt} className={`${logoClass} p-1.5`} />
       </div>
     )
   }
@@ -40,23 +42,14 @@ export default function Logo({
   if (variant === 'full') {
     return (
       <div id={id} className={`inline-flex flex-col items-center select-none ${className}`}>
-        <img src="/logo.svg" alt={logoAlt} className={logoClass} />
+        <img src={logoImage} alt={logoAlt} className={logoClass} />
       </div>
     )
   }
 
   return (
-    <div id={id} className={`inline-flex items-center select-none ${className}`}>
-      <img src="/logo.svg" alt={logoAlt} className={logoClass} />
-      {showTagline && (
-        <div
-          className={`ml-2 text-[9px] sm:text-[10px] font-bold uppercase tracking-[0.18em] ${
-            isDarkBg ? 'text-slate-400' : 'text-slate-500'
-          }`}
-        >
-          Complete IT Accessories Partner
-        </div>
-      )}
+      <div id={id} className={`inline-flex items-center select-none ${isFill ? 'h-full w-full' : ''} ${className}`}>
+      <img src={logoImage} alt={logoAlt} className={logoClass} />
     </div>
   )
 }

@@ -879,8 +879,8 @@ function AdminApp() {
 
       {/* MOBILE HEADER BAR */}
       <div className="fixed top-0 left-0 right-0 z-30 flex h-16 items-center justify-between border-b border-slate-200 bg-white px-5 lg:hidden">
-        <div className="flex items-center gap-2">
-          <Logo variant="horizontal" size="sm" showTagline={false} />
+        <div className="flex h-full w-44 items-center gap-2">
+          <Logo variant="horizontal" size="fill" showTagline={false} />
         </div>
         <button
           onClick={() => setSidebarOpen(!sidebarOpen)}
@@ -895,8 +895,8 @@ function AdminApp() {
         sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
       }`}>
         {/* Brand header */}
-        <div className="hidden h-16 items-center justify-between border-b border-slate-200 px-4 lg:flex">
-          <Logo variant="horizontal" size="sm" showTagline={false} />
+        <div className="hidden h-36 items-center justify-center border-b border-slate-200 px-4 lg:flex">
+          <Logo variant="horizontal" size="fill" showTagline={false} className="max-w-[220px]" />
         </div>
 
         {/* User context widget */}
