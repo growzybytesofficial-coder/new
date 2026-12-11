@@ -54,16 +54,21 @@ export const create = async (data) => {
   const id = randomBytes(12).toString('hex');
   await query(
     `INSERT INTO orders
-      (id, orderId, customerName, customerEmail, customerPhone, shippingAddress, shippingPincode,
+      (id, orderId, customerName, customerEmail, customerPhone, alternatePhone, shippingAddress,
+       nearestLandmark, shippingArea, shippingState, shippingPincode,
        items, totalAmount, status, paymentMethod, couponApplied, trackingNumber, privateNote, whatsappOptIn)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       data.orderId,
       data.customerName,
       data.customerEmail,
       data.customerPhone,
+      data.alternatePhone || null,
       data.shippingAddress,
+      data.nearestLandmark || null,
+      data.shippingArea || null,
+      data.shippingState || null,
       data.shippingPincode,
       JSON.stringify(data.items),
       Number(data.totalAmount),
@@ -129,14 +134,19 @@ export const upsertMany = async (orders) => {
     for (const order of orders) {
       await connection.execute(
         `INSERT INTO orders
-          (id, orderId, customerName, customerEmail, customerPhone, shippingAddress, shippingPincode,
+          (id, orderId, customerName, customerEmail, customerPhone, alternatePhone, shippingAddress,
+           nearestLandmark, shippingArea, shippingState, shippingPincode,
            items, totalAmount, status, paymentMethod, couponApplied, trackingNumber, privateNote, whatsappOptIn)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
            customerName = VALUES(customerName),
            customerEmail = VALUES(customerEmail),
            customerPhone = VALUES(customerPhone),
+           alternatePhone = VALUES(alternatePhone),
            shippingAddress = VALUES(shippingAddress),
+           nearestLandmark = VALUES(nearestLandmark),
+           shippingArea = VALUES(shippingArea),
+           shippingState = VALUES(shippingState),
            shippingPincode = VALUES(shippingPincode),
            items = VALUES(items),
            totalAmount = VALUES(totalAmount),
@@ -152,7 +162,11 @@ export const upsertMany = async (orders) => {
           order.customerName,
           order.customerEmail,
           order.customerPhone,
+          order.alternatePhone || null,
           order.shippingAddress,
+          order.nearestLandmark || null,
+          order.shippingArea || null,
+          order.shippingState || null,
           order.shippingPincode || '',
           JSON.stringify(order.items),
           Number(order.totalAmount),

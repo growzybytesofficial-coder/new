@@ -154,7 +154,11 @@ router.post('/orders/:orderId/push', async (req, res) => {
         consignee_name: order.customerName,
         consignee_phone: String(order.customerPhone || '').replace(/\D/g, ''),
         consignee_email: order.customerEmail,
-        consignee_address_line_one: order.shippingAddress,
+        consignee_address_line_one: [
+          order.shippingAddress,
+          order.nearestLandmark && `Landmark: ${order.nearestLandmark}`,
+          order.shippingArea,
+        ].filter(Boolean).join(', '),
         consignee_pin_code: order.shippingPincode,
         consignee_city: packageInfo.city,
         consignee_state: packageInfo.state,

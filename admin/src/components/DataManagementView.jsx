@@ -41,6 +41,8 @@ const mergeRows = (existing, incoming, getKey) => {
   return merged;
 };
 
+const normalizeStockKey = (value) => String(value || '').trim().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
 export default function DataManagementView({
   products = [],
   setProductsList,
@@ -281,6 +283,49 @@ export default function DataManagementView({
 
   // Import handler routing
   const handleImportSuccess = async (importedRows, mode) => {
+    if (activeImportType === 'vyapar_stock') {
+      const productsBySku = new Map();
+      const productsByName = new Map();
+      products.forEach((product) => {
+        const sku = normalizeStockKey(product.sku);
+        const name = normalizeStockKey(product.name);
+        if (sku) productsBySku.set(sku, [...(productsBySku.get(sku) || []), product]);
+        if (name) productsByName.set(name, [...(productsByName.get(name) || []), product]);
+      });
+
+      const stockUpdates = new Map();
+      const ambiguousProducts = new Set();
+      let unmatchedRows = 0;
+      for (const row of importedRows) {
+        const skuMatches = row.sku ? productsBySku.get(normalizeStockKey(row.sku)) || [] : [];
+        const nameMatches = row.name ? productsByName.get(normalizeStockKey(row.name)) || [] : [];
+        const matches = skuMatches.length === 1 ? skuMatches : skuMatches.length > 1 ? [] : nameMatches.length === 1 ? nameMatches : [];
+        const product = matches[0];
+        if (!product) {
+          unmatchedRows += 1;
+          continue;
+        }
+        if (stockUpdates.has(product.id)) {
+          stockUpdates.delete(product.id);
+          ambiguousProducts.add(product.id);
+          continue;
+        }
+        if (!ambiguousProducts.has(product.id)) stockUpdates.set(product.id, row.stock);
+      }
+
+      if (stockUpdates.size === 0) {
+        throw new Error('No products matched the report. Check that its Item Code/SKU or item names match the website catalog.');
+      }
+      const nextProducts = products.map((product) => (
+        stockUpdates.has(product.id) ? { ...product, stock: stockUpdates.get(product.id) } : product
+      ));
+      await syncCatalogToSharedStore(nextProducts);
+      setProductsList?.(nextProducts);
+      const skippedRows = unmatchedRows + ambiguousProducts.size;
+      showToast?.(`Stock updated for ${stockUpdates.size} product(s). ${skippedRows} unmatched or duplicate report row(s) skipped.`);
+      return { handled: true };
+    }
+
     try {
       if (activeImportType === 'products') {
         const nextProducts = mode === 'merge'
@@ -333,7 +378,7 @@ export default function DataManagementView({
       id: 'products',
       title: 'Products & Inventory',
       count: `${products.length} Items`,
-      desc: 'Export hardware catalog to CSV/JSON, upload new products in bulk, or update stock and pricing via spreadsheet.',
+      desc: 'Export hardware catalog, import new products, or upload a Vyapar stock report to update quantities by SKU/item code or exact item name.',
       icon: Package,
       color: 'from-red-600 to-orange-600',
       columns: productExportColumns,
@@ -475,6 +520,15 @@ export default function DataManagementView({
                   <Upload size={14} />
                   Import Data
                 </button>
+                {mod.id === 'products' && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveImportType('vyapar_stock')}
+                    className="basis-full inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 py-2.5 px-4 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100"
+                  >
+                    <RefreshCw size={14} /> Update Stock from Vyapar Report
+                  </button>
+                )}
               </div>
             </div>
           );

@@ -23,6 +23,7 @@ export const registerUser = asyncHandler(async (req, res) => {
     companyName,
     panNumber,
     gstin,
+    dateOfBirth,
     referralCode,
     address,
     city,
@@ -54,6 +55,7 @@ export const registerUser = asyncHandler(async (req, res) => {
     companyName: companyName || '',
     panNumber: panNumber || '',
     gstin: gstin || '',
+    dateOfBirth: dateOfBirth || null,
     referralCode: referralCode || '',
     addresses: [{
       street: address,
@@ -390,6 +392,7 @@ const customerFields = [
   'companyName',
   'panNumber',
   'gstin',
+  'dateOfBirth',
   'referralCode',
   'status',
   'cashbackBalance',
@@ -433,6 +436,12 @@ const validateCustomer = (body, { creating = false, importing = false } = {}) =>
   }
   if (body.status !== undefined && (!String(body.status).trim() || String(body.status).length > 32)) {
     return 'Status must contain 1 to 32 characters';
+  }
+  if (body.dateOfBirth !== undefined && body.dateOfBirth !== null && body.dateOfBirth !== '') {
+    const value = String(body.dateOfBirth).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)) || value > new Date().toISOString().slice(0, 10)) {
+      return 'dateOfBirth must be a valid date that is not in the future';
+    }
   }
   for (const field of ['cashbackBalance', 'usedCashback', 'totalSpent', 'orderCount', 'referralCount']) {
     if (body[field] === undefined) continue;

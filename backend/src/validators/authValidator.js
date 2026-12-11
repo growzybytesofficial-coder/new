@@ -50,6 +50,13 @@ export const registerValidator = [
     .trim()
     .matches(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/i)
     .withMessage('Please provide a valid GSTIN'),
+  body('dateOfBirth')
+    .optional({ checkFalsy: true })
+    .isISO8601({ strict: true, strictSeparator: true })
+    .withMessage('Please provide a valid date of birth')
+    .bail()
+    .custom((value) => new Date(value) <= new Date())
+    .withMessage('Date of birth cannot be in the future'),
   body('referralCode')
     .trim()
     .notEmpty()

@@ -576,6 +576,7 @@ export const customerExportColumns = [
   { key: 'companyName', label: 'Company / Firm' },
   { key: 'panNumber', label: 'PAN' },
   { key: 'gstin', label: 'GSTIN' },
+  { key: 'dateOfBirth', label: 'Date of Birth' },
   { key: 'referralCode', label: 'Referral Code' },
   { key: 'addresses', label: 'Saved Addresses' },
   { key: 'orderCount', label: 'Total Orders' },

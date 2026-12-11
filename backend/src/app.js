@@ -29,6 +29,7 @@ import enquiryRoutes from './routes/enquiryRoutes.js';
 import adminStateRoutes from './routes/adminStateRoutes.js';
 import shipmozoRoutes from './routes/shipmozoRoutes.js';
 import aisensyRoutes from './routes/aisensyRoutes.js';
+import staffRoutes from './routes/staffRoutes.js';
 import { notFound, errorHandler } from './middleware/errorMiddleware.js';
 import { apiReadLimiter, apiWriteLimiter } from './middleware/rateLimitMiddleware.js';
 
@@ -120,6 +121,7 @@ app.use('/api/enquiries', enquiryRoutes);
 app.use('/api/admin/state', adminStateRoutes);
 app.use('/api/shipmozo', shipmozoRoutes);
 app.use('/api/aisensy', aisensyRoutes);
+app.use('/api/staff', staffRoutes);
 
 // Catch-all 404 for unhandled API requests
 app.all('/api/*', (req, res) => {

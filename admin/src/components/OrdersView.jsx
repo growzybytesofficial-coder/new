@@ -689,6 +689,7 @@ export default function OrdersView({
                           <Phone size={10} />
                           <a href={`tel:${o.customerPhone}`} className="hover:underline">{o.customerPhone}</a>
                         </div>
+                        {o.alternatePhone && <div className="text-[10px] text-slate-500">Alt: <a href={`tel:${o.alternatePhone}`} className="hover:underline">{o.alternatePhone}</a></div>}
                         <div className="text-[11px] text-slate-500 flex items-center gap-1">
                           <Mail size={10} />
                           <span className="truncate max-w-[150px]">{o.customerEmail}</span>
@@ -696,7 +697,7 @@ export default function OrdersView({
                         <div className="text-[10px] text-slate-400 flex items-start gap-1 max-w-[180px] leading-tight mt-0.5">
                           <MapPin size={10} className="shrink-0 mt-0.5" />
                           <span className="line-clamp-2 italic">
-                            {o.shippingAddress}{o.shippingPincode ? ` - ${o.shippingPincode}` : ''}
+                            {[o.shippingAddress, o.nearestLandmark && `Landmark: ${o.nearestLandmark}`, o.shippingArea, o.shippingState, o.shippingPincode].filter(Boolean).join(', ')}
                           </span>
                         </div>
                       </td>
@@ -875,14 +876,14 @@ export default function OrdersView({
                   <div className="font-black text-slate-800 text-sm">{selectedOrderForInvoice.customerName}</div>
                   <div className="mt-1 space-y-0.5 font-medium text-slate-500">
                     <div>Mobile: {selectedOrderForInvoice.customerPhone}</div>
+                    {selectedOrderForInvoice.alternatePhone && <div>Alternate: {selectedOrderForInvoice.alternatePhone}</div>}
                     <div>Email: {selectedOrderForInvoice.customerEmail}</div>
                   </div>
                 </div>
                 <div>
                   <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Delivery Destination Address</h4>
                   <p className="text-slate-600 font-semibold leading-relaxed italic">
-                    {selectedOrderForInvoice.shippingAddress}
-                    {selectedOrderForInvoice.shippingPincode ? ` - ${selectedOrderForInvoice.shippingPincode}` : ''}
+                    {[selectedOrderForInvoice.shippingAddress, selectedOrderForInvoice.nearestLandmark && `Landmark: ${selectedOrderForInvoice.nearestLandmark}`, selectedOrderForInvoice.shippingArea, selectedOrderForInvoice.shippingState, selectedOrderForInvoice.shippingPincode].filter(Boolean).join(', ')}
                   </p>
                 </div>
               </div>

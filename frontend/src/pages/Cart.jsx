@@ -38,7 +38,11 @@ export default function Cart() {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
+  const [alternatePhone, setAlternatePhone] = useState('')
   const [address, setAddress] = useState('')
+  const [nearestLandmark, setNearestLandmark] = useState('')
+  const [shippingArea, setShippingArea] = useState('')
+  const [shippingState, setShippingState] = useState('')
   const [shippingPincode, setShippingPincode] = useState('')
   const [paymentMethod, setPaymentMethod] = useState('COD')
   const [gstNumber, setGstNumber] = useState('')
@@ -133,7 +137,8 @@ export default function Cart() {
     e.preventDefault()
     setErrorMsg('')
 
-    if (!name.trim() || !email.trim() || !phone.trim() || !address.trim() || !/^\d{6}$/.test(shippingPincode)) {
+    const alternateDigits = alternatePhone.replace(/\D/g, '')
+    if (!name.trim() || !email.trim() || !phone.trim() || !address.trim() || !shippingArea.trim() || !shippingState.trim() || !/^\d{6}$/.test(shippingPincode) || (alternateDigits && (alternateDigits.length < 10 || alternateDigits.length > 15))) {
       setErrorMsg('Please fill in all mandatory checkout fields.')
       return
     }
@@ -145,7 +150,11 @@ export default function Cart() {
         customerName: name,
         customerEmail: email,
         customerPhone: phone,
+        alternatePhone,
         shippingAddress: address,
+        nearestLandmark,
+        shippingArea,
+        shippingState,
         shippingPincode,
         paymentMethod,
         companyName: includeGstInvoice ? companyName : '',
@@ -254,8 +263,11 @@ export default function Cart() {
                   <h4 className="font-bold text-slate-800">Delivery Information</h4>
                   <p className="mt-2 text-slate-600 font-medium">{placedOrder.customerName}</p>
                   <p className="text-slate-500">{placedOrder.customerPhone}</p>
+                  {placedOrder.alternatePhone && <p className="text-slate-500">Alternate: {placedOrder.alternatePhone}</p>}
                   <p className="text-slate-500">{placedOrder.customerEmail}</p>
                   <p className="mt-2 text-slate-500 italic">{placedOrder.shippingAddress}</p>
+                  {placedOrder.nearestLandmark && <p className="text-slate-500">Landmark: {placedOrder.nearestLandmark}</p>}
+                  <p className="text-slate-500">{[placedOrder.shippingArea, placedOrder.shippingState, placedOrder.shippingPincode].filter(Boolean).join(', ')}</p>
                 </div>
                 <div>
                   <h4 className="font-bold text-slate-800">Billing & Payment</h4>
@@ -268,6 +280,12 @@ export default function Cart() {
                         className="w-full max-w-48 rounded-2xl border border-slate-200"
                       />
                       <p className="mt-2 text-xs text-slate-500">Scan this QR code with any UPI app to make your payment.</p>
+                      <div className="mt-3 space-y-1 text-xs text-slate-600">
+                        <p><span className="font-semibold text-slate-800">Account number:</span> 6153943928</p>
+                        <p><span className="font-semibold text-slate-800">Account name:</span> IT SAATHI GLOBAL IMPORTS (OPC) PVT. LTD.</p>
+                        <p><span className="font-semibold text-slate-800">Branch IFSC:</span> KKBK0005006</p>
+                        <p><span className="font-semibold text-slate-800">UPI ID:</span> itsaathi.ltd@kotak</p>
+                      </div>
                     </div>
                   )}
                   <p className="text-slate-500 mt-2">Our customer support executive will call you to confirm final dispatch.</p>
@@ -552,6 +570,18 @@ export default function Cart() {
                   </div>
                 </div>
 
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Alternative Number (Optional)</label>
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    placeholder="Second contact number"
+                    value={alternatePhone}
+                    onChange={(e) => setAlternatePhone(e.target.value.replace(/[^\d+\s()-]/g, '').slice(0, 18))}
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 px-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium text-xs"
+                  />
+                </div>
+
                 {/* Delivery Address */}
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Shipping Address</label>
@@ -564,6 +594,45 @@ export default function Cart() {
                       required
                       rows={3}
                       className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium resize-none text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Nearest Landmark (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Near City Hospital"
+                    value={nearestLandmark}
+                    onChange={(e) => setNearestLandmark(e.target.value)}
+                    maxLength={180}
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 px-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium text-xs"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Area *</label>
+                    <input
+                      type="text"
+                      placeholder="Area / locality"
+                      value={shippingArea}
+                      onChange={(e) => setShippingArea(e.target.value)}
+                      required
+                      maxLength={150}
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 px-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">State *</label>
+                    <input
+                      type="text"
+                      placeholder="State"
+                      value={shippingState}
+                      onChange={(e) => setShippingState(e.target.value)}
+                      required
+                      maxLength={100}
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 px-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium text-xs"
                     />
                   </div>
                 </div>
@@ -682,6 +751,12 @@ export default function Cart() {
                         alt="IT SAATHI UPI payment QR code"
                         className="mx-auto w-full max-w-56 rounded-xl border border-slate-200 bg-white"
                       />
+                      <div className="mt-3 space-y-1 text-xs text-slate-600">
+                        <p><span className="font-semibold text-slate-800">Account number:</span> 6153943928</p>
+                        <p><span className="font-semibold text-slate-800">Account name:</span> IT SAATHI GLOBAL IMPORTS (OPC) PVT. LTD.</p>
+                        <p><span className="font-semibold text-slate-800">Branch IFSC:</span> KKBK0005006</p>
+                        <p><span className="font-semibold text-slate-800">UPI ID:</span> itsaathi.ltd@kotak</p>
+                      </div>
                     </div>
                   )}
                 </div>

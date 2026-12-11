@@ -50,7 +50,9 @@ export default function OtherModulesView({
   // Local Form state managers
   const [newStaffName, setNewStaffName] = useState('');
   const [newStaffEmail, setNewStaffEmail] = useState('');
+  const [newStaffPassword, setNewStaffPassword] = useState('');
   const [newStaffRole, setNewStaffRole] = useState('staff');
+  const [isRegisteringStaff, setIsRegisteringStaff] = useState(false);
 
   const [newCategoryName, setNewCategoryName] = useState('');
   const [newBrandName, setNewBrandName] = useState('');
@@ -109,37 +111,52 @@ export default function OtherModulesView({
   };
 
   // Staff managers
-  const handleAddStaff = (e) => {
+  const handleAddStaff = async (e) => {
     e.preventDefault();
-    if (!newStaffName.trim() || !newStaffEmail.trim()) {
-      showToast('Please provide a name and email address.', 'error');
+    if (!newStaffName.trim() || !newStaffEmail.trim() || newStaffPassword.length < 8) {
+      showToast('Provide a name, valid email, and password with at least 8 characters.', 'error');
       return;
     }
-    const newMember = {
-      id: `STF0${staffList.length + 1}`,
-      name: newStaffName,
-      email: newStaffEmail,
-      phone: '+91 80060 33345',
-      role: newStaffRole,
-      status: 'Active'
-    };
-    setStaffList(prev => [...prev, newMember]);
-    logAction('Admin', 'Create', 'Staff', `Created new staff profile for ${newStaffName}`);
-    showToast(`Staff profile configured for ${newStaffName}`);
-    setNewStaffName('');
-    setNewStaffEmail('');
+    setIsRegisteringStaff(true);
+    try {
+      const response = await apiFetch('/api/staff', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: newStaffName.trim(), email: newStaffEmail.trim(), password: newStaffPassword, role: newStaffRole }),
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success || !payload.staff) {
+        throw new Error(payload.message || `Staff registration failed (${response.status})`);
+      }
+      setStaffList((current) => [...current.filter((member) => member.id !== payload.staff.id), payload.staff]);
+      logAction('Admin', 'Create', 'Staff', `Created database login for ${payload.staff.name}`);
+      showToast(`Staff login created for ${payload.staff.name}`);
+      setNewStaffName('');
+      setNewStaffEmail('');
+      setNewStaffPassword('');
+    } catch (error) {
+      showToast(error.message || 'Staff login could not be created.', 'error');
+    } finally {
+      setIsRegisteringStaff(false);
+    }
   };
 
-  const toggleStaffStatus = (id) => {
-    setStaffList(prev => prev.map(s => {
-      if (s.id === id) {
-        const nextStatus = s.status === 'Active' ? 'Suspended' : 'Active';
-        logAction('Admin', 'Edit', 'Staff', `Toggled ${s.name} access status to ${nextStatus}`);
-        showToast(`Staff access status toggled to ${nextStatus}`);
-        return { ...s, status: nextStatus };
-      }
-      return s;
-    }));
+  const toggleStaffStatus = async (member) => {
+    const status = member.status === 'Active' ? 'Suspended' : 'Active';
+    try {
+      const response = await apiFetch(`/api/staff/${encodeURIComponent(member.id)}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success) throw new Error(payload.message || 'Could not update staff access.');
+      setStaffList((current) => current.map((item) => item.id === member.id ? payload.staff : item));
+      logAction('Admin', 'Edit', 'Staff', `Changed ${member.name} access to ${status}`);
+      showToast(`Staff access changed to ${status}`);
+    } catch (error) {
+      showToast(error.message || 'Could not update staff access.', 'error');
+    }
   };
 
   // Categories & Brands
@@ -412,10 +429,17 @@ export default function OtherModulesView({
   };
 
   // Delete helpers
-  const deleteStaff = (id, name) => {
-    setStaffList(prev => prev.filter(s => s.id !== id));
-    logAction('Admin', 'Delete', 'Staff', `Removed staff member ${name}`);
-    showToast(`Staff member "${name}" removed.`, 'info');
+  const deleteStaff = async (id, name) => {
+    try {
+      const response = await apiFetch(`/api/staff/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const payload = await response.json();
+      if (!response.ok || !payload.success) throw new Error(payload.message || 'Could not remove staff account.');
+      setStaffList((current) => current.filter((member) => member.id !== id));
+      logAction('Admin', 'Delete', 'Staff', `Removed staff login for ${name}`);
+      showToast(`Staff account for ${name} removed.`, 'info');
+    } catch (error) {
+      showToast(error.message || 'Could not remove staff account.', 'error');
+    }
   };
 
   const deleteCategory = (id, name) => {
@@ -572,7 +596,7 @@ export default function OtherModulesView({
                       </td>
                       <td className="p-3 text-right space-x-2">
                         <button
-                          onClick={() => toggleStaffStatus(s.id)}
+                          onClick={() => toggleStaffStatus(s)}
                           className="text-[10px] font-black text-slate-700 hover:underline cursor-pointer"
                         >
                           {s.status === 'Active' ? 'Suspend' : 'Reinstate'}
@@ -620,6 +644,21 @@ export default function OtherModulesView({
               </div>
 
               <div className="space-y-1">
+                <label className="text-[10px] font-bold text-slate-500 uppercase">Initial Password</label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  placeholder="At least 8 characters"
+                  className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-white focus:outline-none focus:border-red-500"
+                  value={newStaffPassword}
+                  onChange={(e) => setNewStaffPassword(e.target.value)}
+                />
+                <p className="text-[10px] text-slate-400">The password is hashed before it is stored in the database.</p>
+              </div>
+
+              <div className="space-y-1">
                 <label className="text-[10px] font-bold text-slate-500 uppercase">Access Role Authority</label>
                 <select
                   className="w-full text-xs font-bold rounded-lg border px-3 py-2 bg-white focus:outline-none"
@@ -634,10 +673,11 @@ export default function OtherModulesView({
 
               <button
                 type="submit"
-                className="w-full py-2 bg-red-600 text-white hover:bg-red-700 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                disabled={isRegisteringStaff}
+                className="w-full py-2 bg-red-600 text-white hover:bg-red-700 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60"
               >
                 <PlusCircle size={13} />
-                Confirm Registration
+                {isRegisteringStaff ? 'Creating Database Login...' : 'Confirm Registration'}
               </button>
             </form>
           </div>

@@ -77,6 +77,15 @@ const fetchDatabaseProducts = async () => {
   return payload.products;
 };
 
+const fetchDatabaseStaff = async () => {
+  const response = await apiFetch('/api/staff');
+  const payload = await response.json();
+  if (!response.ok || !payload.success || !Array.isArray(payload.staff)) {
+    throw new Error(payload.message || `Database staff request failed (${response.status})`);
+  }
+  return payload.staff;
+};
+
 function AdminApp() {
   const productSyncQueue = useRef(Promise.resolve());
   const lastSavedProductSnapshot = useRef(null);
@@ -234,11 +243,11 @@ function AdminApp() {
       const serverState = payload.state;
       const serverProducts = Array.isArray(serverState.products) ? serverState.products : [];
       const databaseProducts = await fetchDatabaseProducts();
+      const databaseStaff = await fetchDatabaseStaff();
       const persistedProducts = databaseProducts.length ? databaseProducts : serverProducts;
       const localState = {
         products: readStoredJson('admin_products', []),
         customers: readStoredJson('admin_customers', []),
-        staff: readStoredJson('admin_staff', defaultStaff),
         categories: readStoredJson('admin_categories', defaultCategories),
         brands: readStoredJson('admin_brands', defaultBrands),
         coupons: readStoredJson('admin_coupons', defaultCoupons),
@@ -257,7 +266,6 @@ function AdminApp() {
         ...stateWithProducts,
         products: databaseProducts.length ? persistedProducts : mergeStateArrays(persistedProducts, localState.products),
         customers: mergeStateArrays(serverState.customers, localState.customers),
-        staff: mergeStateArrays(serverState.staff, localState.staff),
         categories: mergeStateArrays(serverState.categories, localState.categories),
         brands: mergeStateArrays(serverState.brands, localState.brands),
         coupons: mergeStateArrays(serverState.coupons, localState.coupons),
@@ -274,7 +282,7 @@ function AdminApp() {
 
       setProductsList(persistedState.products || []);
       setCustomers(persistedState.customers || []);
-      setStaffList(persistedState.staff || []);
+      setStaffList(databaseStaff);
       setCategoriesList(persistedState.categories || []);
       setBrandsList(persistedState.brands || []);
       setCouponsList(persistedState.coupons || []);
@@ -303,7 +311,6 @@ function AdminApp() {
     const stateToPersist = {
       products: productsList,
       customers,
-      staff: staffList,
       categories: categoriesList,
       brands: brandsList,
       coupons: couponsList,
@@ -337,7 +344,7 @@ function AdminApp() {
     }, 250);
 
     return () => clearTimeout(saveTimer);
-  }, [hasHydratedAdminState, isAuthenticated, productsList, customers, staffList, categoriesList, brandsList, couponsList, bannersList, blogsList, faqsList, testimonialsList, suppliersList, logisticsZones, appsList, systemLogs, orders, enquiries, storeSettings]);
+  }, [hasHydratedAdminState, isAuthenticated, productsList, customers, categoriesList, brandsList, couponsList, bannersList, blogsList, faqsList, testimonialsList, suppliersList, logisticsZones, appsList, systemLogs, orders, enquiries, storeSettings]);
 
   // Persistent local cache updates
   useEffect(() => {
@@ -360,9 +367,6 @@ function AdminApp() {
 
     return () => { isCurrent = false; };
   }, [hasHydratedAdminState, productsList, persistProductCatalog]);
-  useEffect(() => {
-    localStorage.setItem('admin_staff', JSON.stringify(staffList));
-  }, [staffList]);
   useEffect(() => {
     localStorage.setItem('admin_categories', JSON.stringify(categoriesList));
   }, [categoriesList]);

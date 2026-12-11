@@ -23267,6 +23267,7 @@
       "companyName": "",
       "panNumber": "",
       "gstin": "",
+      "dateOfBirth": null,
       "referralCode": "",
       "status": "Suspended",
       "cashbackBalance": 0,
@@ -23290,6 +23291,7 @@
       "companyName": "",
       "panNumber": "",
       "gstin": "",
+      "dateOfBirth": null,
       "referralCode": "",
       "status": "Suspended",
       "cashbackBalance": 0,
@@ -23313,6 +23315,7 @@
       "companyName": "",
       "panNumber": "",
       "gstin": "",
+      "dateOfBirth": null,
       "referralCode": "",
       "status": "Suspended",
       "cashbackBalance": 0,
@@ -23336,6 +23339,7 @@
       "companyName": "",
       "panNumber": "",
       "gstin": "",
+      "dateOfBirth": null,
       "referralCode": "",
       "status": "Active",
       "cashbackBalance": 0,
@@ -23351,40 +23355,7 @@
       "updatedAt": "2026-12-10T00:13:56.000Z"
     }
   ],
-  "staff": [
-    {
-      "id": "STF01",
-      "name": "Adarsh Jain",
-      "email": "adarsh@itsaathi.in",
-      "phone": "+91 80060 33345",
-      "role": "admin",
-      "status": "Active"
-    },
-    {
-      "id": "STF02",
-      "name": "Manoj Kumar",
-      "email": "manoj@itsaathi.in",
-      "phone": "+91 98765 43210",
-      "role": "manager",
-      "status": "Active"
-    },
-    {
-      "id": "STF03",
-      "name": "Amit Singh",
-      "email": "amit@itsaathi.in",
-      "phone": "+91 99112 23344",
-      "role": "staff",
-      "status": "Active"
-    },
-    {
-      "id": "STF04",
-      "name": "Rajesh Sharma",
-      "email": "rajesh@itsaathi.in",
-      "phone": "+91 98123 45678",
-      "role": "staff",
-      "status": "Suspended"
-    }
-  ],
+  "staff": [],
   "categories": [
     {
       "id": "CAT01",
@@ -23499,14 +23470,6 @@
     }
   ],
   "banners": [
-    {
-      "id": "BNR01",
-      "title": "Smart CCTV Security Systems",
-      "image": "https://images.unsplash.com/photo-1557597774-9d273605dfa9?w=800",
-      "priority": 1,
-      "status": "Active",
-      "link": "/shop?category=CCTV%20Solutions"
-    },
     {
       "id": "BNR02",
       "title": "High-Speed Networking Solutions",
@@ -23730,6 +23693,46 @@
   ],
   "systemLogs": [
     {
+      "id": "LOG-3393",
+      "user": "Admin",
+      "type": "Create",
+      "module": "Staff",
+      "details": "Created new staff profile for Sohil",
+      "date": "2026-12-11T10:34:08.751Z"
+    },
+    {
+      "id": "LOG-5870",
+      "user": "Admin",
+      "type": "Delete",
+      "module": "Staff",
+      "details": "Removed staff member Rajesh Sharma",
+      "date": "2026-12-11T10:33:09.624Z"
+    },
+    {
+      "id": "LOG-1203",
+      "user": "Admin",
+      "type": "Delete",
+      "module": "Staff",
+      "details": "Removed staff member Amit Singh",
+      "date": "2026-12-11T10:33:08.958Z"
+    },
+    {
+      "id": "LOG-3216",
+      "user": "Admin",
+      "type": "Delete",
+      "module": "Staff",
+      "details": "Removed staff member Manoj Kumar",
+      "date": "2026-12-11T10:33:07.888Z"
+    },
+    {
+      "id": "LOG-4538",
+      "user": "Admin",
+      "type": "Delete",
+      "module": "CMS",
+      "details": "Deleted banner: Smart CCTV Security Systems",
+      "date": "2026-12-11T09:29:28.214Z"
+    },
+    {
       "id": "LOG-3606",
       "user": "Admin",
       "type": "Create",
@@ -23868,6 +23871,10 @@
       "whatsappOptIn": false,
       "whatsappLastMessageId": null,
       "whatsappLastSentAt": null,
+      "alternatePhone": null,
+      "nearestLandmark": null,
+      "shippingArea": null,
+      "shippingState": null,
       "_id": "a3f5458e1d480605b0dfe433"
     },
     {
@@ -23910,6 +23917,10 @@
       "whatsappOptIn": false,
       "whatsappLastMessageId": null,
       "whatsappLastSentAt": null,
+      "alternatePhone": null,
+      "nearestLandmark": null,
+      "shippingArea": null,
+      "shippingState": null,
       "_id": "c18e2468bd25f31dd177b09c"
     },
     {
@@ -23973,6 +23984,10 @@
       "whatsappOptIn": false,
       "whatsappLastMessageId": null,
       "whatsappLastSentAt": null,
+      "alternatePhone": null,
+      "nearestLandmark": null,
+      "shippingArea": null,
+      "shippingState": null,
       "_id": "50c4119f09b98ddc59df4019"
     },
     {
@@ -24036,6 +24051,10 @@
       "whatsappOptIn": false,
       "whatsappLastMessageId": null,
       "whatsappLastSentAt": null,
+      "alternatePhone": null,
+      "nearestLandmark": null,
+      "shippingArea": null,
+      "shippingState": null,
       "_id": "13b9a6304bcfd38b61f11d3d"
     },
     {
@@ -24106,6 +24125,10 @@
       "whatsappOptIn": false,
       "whatsappLastMessageId": null,
       "whatsappLastSentAt": null,
+      "alternatePhone": null,
+      "nearestLandmark": null,
+      "shippingArea": null,
+      "shippingState": null,
       "_id": "e5ea67550375c18b2b481290"
     }
   ],
@@ -24170,5 +24193,5 @@
     "lowStockLimit": 10,
     "globalCashbackPercent": 2
   },
-  "updatedAt": "2026-12-11T09:11:30.963Z"
+  "updatedAt": "2026-12-11T11:58:34.762Z"
 }

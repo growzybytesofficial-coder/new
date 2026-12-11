@@ -32,11 +32,12 @@ export const DEFAULT_ADMIN_INVOICE = {
   companyPan: 'AAFFJ1234F',
   companyPhone: '+91 80060 33345',
   companyEmail: 'Support@itsaathi.com',
-  bankName: 'HDFC Bank Ltd',
-  bankAccountNo: '50200084729184',
-  bankIfsc: 'HDFC0001842',
-  bankBranch: 'Sadar Bazar, Mathura',
-  upiId: '8006033345@upi',
+  bankName: 'Kotak Mahindra Bank',
+  bankAccountName: 'IT SAATHI GLOBAL IMPORTS (OPC) PVT. LTD.',
+  bankAccountNo: '6153943928',
+  bankIfsc: 'KKBK0005006',
+  bankBranch: '',
+  upiId: 'itsaathi.ltd@kotak',
 
   // Invoice Meta
   invoiceNumber: 'INV-2026-00109',
@@ -124,6 +125,14 @@ export default function TaxInvoiceView({
       return {
         ...DEFAULT_ADMIN_INVOICE,
         ...parsed,
+        // Always use the current company bank details, including in browsers
+        // that still have an older invoice draft cached in local storage.
+        bankName: DEFAULT_ADMIN_INVOICE.bankName,
+        bankAccountName: DEFAULT_ADMIN_INVOICE.bankAccountName,
+        bankAccountNo: DEFAULT_ADMIN_INVOICE.bankAccountNo,
+        bankIfsc: DEFAULT_ADMIN_INVOICE.bankIfsc,
+        bankBranch: DEFAULT_ADMIN_INVOICE.bankBranch,
+        upiId: DEFAULT_ADMIN_INVOICE.upiId,
         authorisedSignatoryFor: previousSignatory.includes('JAIN IT SOLUTIONS')
           ? DEFAULT_ADMIN_INVOICE.authorisedSignatoryFor
           : previousSignatory || DEFAULT_ADMIN_INVOICE.authorisedSignatoryFor
@@ -1080,11 +1089,11 @@ export default function TaxInvoiceView({
 
                   {/* Bank info */}
                   <div className="border border-slate-200 p-3 rounded-xl space-y-1 text-[11px]">
-                    <div className="font-black text-slate-800 uppercase text-[10px] tracking-wider">Bank Details for Direct NEFT / RTGS:</div>
+                    <div className="font-black text-slate-800 uppercase text-[10px] tracking-wider">Bank &amp; UPI Payment Details:</div>
                     <div><span className="text-slate-500">Bank Name:</span> <span className="font-bold text-slate-900">{invoiceData.bankName}</span></div>
+                    <div><span className="text-slate-500">Account Name:</span> <span className="font-bold text-slate-900">{invoiceData.bankAccountName}</span></div>
                     <div><span className="text-slate-500">Account No:</span> <span className="font-mono font-bold text-slate-900">{invoiceData.bankAccountNo}</span></div>
                     <div><span className="text-slate-500">IFSC Code:</span> <span className="font-mono font-bold text-slate-900">{invoiceData.bankIfsc}</span></div>
-                    <div><span className="text-slate-500">Branch:</span> <span className="font-medium text-slate-900">{invoiceData.bankBranch}</span></div>
                     <div><span className="text-slate-500">UPI VPA:</span> <span className="font-mono font-bold text-slate-900">{invoiceData.upiId}</span></div>
                   </div>
                 </div>

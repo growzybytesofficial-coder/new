@@ -225,6 +225,7 @@ const initializeSchema = async () => {
       companyName VARCHAR(255) NOT NULL DEFAULT '',
       panNumber VARCHAR(10) NOT NULL DEFAULT '',
       gstin VARCHAR(32) NOT NULL DEFAULT '',
+      dateOfBirth DATE NULL,
       referralCode VARCHAR(64) NOT NULL DEFAULT '',
       status VARCHAR(32) NOT NULL DEFAULT 'Active',
       cashbackBalance DECIMAL(12, 2) NOT NULL DEFAULT 0,
@@ -287,7 +288,11 @@ const initializeSchema = async () => {
       customerName VARCHAR(255) NOT NULL,
       customerEmail VARCHAR(254) NOT NULL,
       customerPhone VARCHAR(64) NOT NULL,
+      alternatePhone VARCHAR(32) NULL,
       shippingAddress TEXT NOT NULL,
+      nearestLandmark VARCHAR(255) NULL,
+      shippingArea VARCHAR(255) NULL,
+      shippingState VARCHAR(100) NULL,
       shippingPincode VARCHAR(6) NOT NULL DEFAULT '',
       items JSON NOT NULL,
       totalAmount DECIMAL(12, 2) NOT NULL,
@@ -349,6 +354,10 @@ const initializeSchema = async () => {
 
   // Keep upgrades additive so existing customer, order, and catalog data is preserved.
   await ensureColumns('orders', {
+    alternatePhone: 'VARCHAR(32) NULL',
+    nearestLandmark: 'VARCHAR(255) NULL',
+    shippingArea: 'VARCHAR(255) NULL',
+    shippingState: 'VARCHAR(100) NULL',
     shippingPincode: "VARCHAR(6) NOT NULL DEFAULT ''",
     couponApplied: 'VARCHAR(128) NULL',
     trackingNumber: 'VARCHAR(128) NULL',
@@ -365,6 +374,7 @@ const initializeSchema = async () => {
   await ensureColumns('users', {
     usedCashback: 'DECIMAL(12, 2) NOT NULL DEFAULT 0',
     panNumber: "VARCHAR(10) NOT NULL DEFAULT ''",
+    dateOfBirth: 'DATE NULL',
     referralCode: "VARCHAR(64) NOT NULL DEFAULT ''",
   });
   await ensureColumns('saved_invoices', {

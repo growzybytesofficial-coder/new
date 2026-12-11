@@ -305,6 +305,7 @@ var initializeSchema = async () => {
       companyName VARCHAR(255) NOT NULL DEFAULT '',
       panNumber VARCHAR(10) NOT NULL DEFAULT '',
       gstin VARCHAR(32) NOT NULL DEFAULT '',
+      dateOfBirth DATE NULL,
       referralCode VARCHAR(64) NOT NULL DEFAULT '',
       status VARCHAR(32) NOT NULL DEFAULT 'Active',
       cashbackBalance DECIMAL(12, 2) NOT NULL DEFAULT 0,
@@ -367,7 +368,11 @@ var initializeSchema = async () => {
       customerName VARCHAR(255) NOT NULL,
       customerEmail VARCHAR(254) NOT NULL,
       customerPhone VARCHAR(64) NOT NULL,
+      alternatePhone VARCHAR(32) NULL,
       shippingAddress TEXT NOT NULL,
+      nearestLandmark VARCHAR(255) NULL,
+      shippingArea VARCHAR(255) NULL,
+      shippingState VARCHAR(100) NULL,
       shippingPincode VARCHAR(6) NOT NULL DEFAULT '',
       items JSON NOT NULL,
       totalAmount DECIMAL(12, 2) NOT NULL,
@@ -426,6 +431,10 @@ var initializeSchema = async () => {
     await pool.query(statement);
   }
   await ensureColumns("orders", {
+    alternatePhone: "VARCHAR(32) NULL",
+    nearestLandmark: "VARCHAR(255) NULL",
+    shippingArea: "VARCHAR(255) NULL",
+    shippingState: "VARCHAR(100) NULL",
     shippingPincode: "VARCHAR(6) NOT NULL DEFAULT ''",
     couponApplied: "VARCHAR(128) NULL",
     trackingNumber: "VARCHAR(128) NULL",
@@ -442,6 +451,7 @@ var initializeSchema = async () => {
   await ensureColumns("users", {
     usedCashback: "DECIMAL(12, 2) NOT NULL DEFAULT 0",
     panNumber: "VARCHAR(10) NOT NULL DEFAULT ''",
+    dateOfBirth: "DATE NULL",
     referralCode: "VARCHAR(64) NOT NULL DEFAULT ''"
   });
   await ensureColumns("saved_invoices", {
@@ -559,7 +569,7 @@ var connectDB = async () => {
 var db_default = connectDB;
 
 // backend/src/app.js
-var import_express11 = __toESM(require("express"), 1);
+var import_express12 = __toESM(require("express"), 1);
 var import_cors = __toESM(require("cors"), 1);
 var import_helmet = __toESM(require("helmet"), 1);
 var import_morgan = __toESM(require("morgan"), 1);
@@ -585,6 +595,7 @@ var userFields = [
   "companyName",
   "panNumber",
   "gstin",
+  "dateOfBirth",
   "referralCode",
   "status",
   "cashbackBalance",
@@ -652,6 +663,7 @@ var UserRecord = class {
       this.companyName || "",
       this.panNumber || "",
       this.gstin || "",
+      this.dateOfBirth || null,
       this.referralCode || "",
       this.status || "Active",
       Number(this.cashbackBalance) || 0,
@@ -671,7 +683,7 @@ var UserRecord = class {
     if (passwordChanged) values.splice(values.length - 1, 0, this.password);
     await query(
       `UPDATE users SET
-        name = ?, email = ?, phone = ?, role = ?, companyName = ?, panNumber = ?, gstin = ?, referralCode = ?,
+        name = ?, email = ?, phone = ?, role = ?, companyName = ?, panNumber = ?, gstin = ?, dateOfBirth = ?, referralCode = ?,
         status = ?, cashbackBalance = ?, usedCashback = ?, orderCount = ?, totalSpent = ?,
         referralCount = ?, lastActive = ?, isBlocked = ?, forcePasswordChange = ?,
         addresses = ?, resetPasswordToken = ?, resetPasswordExpire = ?${passwordUpdate}
@@ -711,10 +723,10 @@ var create = async (data) => {
   const isBlocked = data.isBlocked === void 0 ? ["suspended", "blocked", "pendingapproval", "pending approval", "inactive", "disabled"].includes(String(status).toLowerCase()) : Boolean(data.isBlocked);
   await query(
     `INSERT INTO users
-      (id, name, email, password, phone, role, companyName, panNumber, gstin, referralCode, status,
+      (id, name, email, password, phone, role, companyName, panNumber, gstin, dateOfBirth, referralCode, status,
        cashbackBalance, usedCashback, orderCount, totalSpent, referralCount, lastActive,
        isBlocked, forcePasswordChange, addresses)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       String(data.name).trim(),
@@ -725,6 +737,7 @@ var create = async (data) => {
       data.companyName || "",
       data.panNumber || "",
       data.gstin || "",
+      data.dateOfBirth || null,
       data.referralCode || "",
       status,
       Number(data.cashbackBalance) || 0,
@@ -826,6 +839,7 @@ var registerUser = asyncHandler_default(async (req, res) => {
     companyName,
     panNumber,
     gstin,
+    dateOfBirth,
     referralCode,
     address,
     city,
@@ -851,6 +865,7 @@ var registerUser = asyncHandler_default(async (req, res) => {
     companyName: companyName || "",
     panNumber: panNumber || "",
     gstin: gstin || "",
+    dateOfBirth: dateOfBirth || null,
     referralCode: referralCode || "",
     addresses: [{
       street: address,
@@ -1092,6 +1107,7 @@ var customerFields = [
   "companyName",
   "panNumber",
   "gstin",
+  "dateOfBirth",
   "referralCode",
   "status",
   "cashbackBalance",
@@ -1133,6 +1149,12 @@ var validateCustomer = (body2, { creating = false, importing = false } = {}) => 
   }
   if (body2.status !== void 0 && (!String(body2.status).trim() || String(body2.status).length > 32)) {
     return "Status must contain 1 to 32 characters";
+  }
+  if (body2.dateOfBirth !== void 0 && body2.dateOfBirth !== null && body2.dateOfBirth !== "") {
+    const value = String(body2.dateOfBirth).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)) || value > (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)) {
+      return "dateOfBirth must be a valid date that is not in the future";
+    }
   }
   for (const field of ["cashbackBalance", "usedCashback", "totalSpent", "orderCount", "referralCount"]) {
     if (body2[field] === void 0) continue;
@@ -1385,6 +1407,7 @@ var registerValidator = [
   (0, import_express_validator2.body)("companyName").if((0, import_express_validator2.body)("role").equals("wholesaler")).trim().notEmpty().withMessage("Company name is required for business accounts").isLength({ max: 255 }).withMessage("Company name cannot exceed 255 characters"),
   (0, import_express_validator2.body)("panNumber").optional({ checkFalsy: true }).trim().matches(/^[A-Z]{5}[0-9]{4}[A-Z]$/i).withMessage("Please provide a valid PAN number"),
   (0, import_express_validator2.body)("gstin").optional({ checkFalsy: true }).trim().matches(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/i).withMessage("Please provide a valid GSTIN"),
+  (0, import_express_validator2.body)("dateOfBirth").optional({ checkFalsy: true }).isISO8601({ strict: true, strictSeparator: true }).withMessage("Please provide a valid date of birth").bail().custom((value) => new Date(value) <= /* @__PURE__ */ new Date()).withMessage("Date of birth cannot be in the future"),
   (0, import_express_validator2.body)("referralCode").trim().notEmpty().withMessage("Referral code is required").bail().isLength({ max: 64 }).withMessage("Referral code cannot exceed 64 characters"),
   (0, import_express_validator2.body)("address").trim().notEmpty().withMessage("Address is required").isLength({ max: 500 }).withMessage("Address cannot exceed 500 characters"),
   (0, import_express_validator2.body)("state").trim().notEmpty().withMessage("State is required").isLength({ max: 100 }).withMessage("State cannot exceed 100 characters"),
@@ -2053,16 +2076,21 @@ var create2 = async (data) => {
   const id = (0, import_crypto5.randomBytes)(12).toString("hex");
   await query(
     `INSERT INTO orders
-      (id, orderId, customerName, customerEmail, customerPhone, shippingAddress, shippingPincode,
+      (id, orderId, customerName, customerEmail, customerPhone, alternatePhone, shippingAddress,
+       nearestLandmark, shippingArea, shippingState, shippingPincode,
        items, totalAmount, status, paymentMethod, couponApplied, trackingNumber, privateNote, whatsappOptIn)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       data.orderId,
       data.customerName,
       data.customerEmail,
       data.customerPhone,
+      data.alternatePhone || null,
       data.shippingAddress,
+      data.nearestLandmark || null,
+      data.shippingArea || null,
+      data.shippingState || null,
       data.shippingPincode,
       JSON.stringify(data.items),
       Number(data.totalAmount),
@@ -2124,14 +2152,19 @@ var upsertMany = async (orders) => {
     for (const order of orders) {
       await connection.execute(
         `INSERT INTO orders
-          (id, orderId, customerName, customerEmail, customerPhone, shippingAddress, shippingPincode,
+          (id, orderId, customerName, customerEmail, customerPhone, alternatePhone, shippingAddress,
+           nearestLandmark, shippingArea, shippingState, shippingPincode,
            items, totalAmount, status, paymentMethod, couponApplied, trackingNumber, privateNote, whatsappOptIn)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
            customerName = VALUES(customerName),
            customerEmail = VALUES(customerEmail),
            customerPhone = VALUES(customerPhone),
+           alternatePhone = VALUES(alternatePhone),
            shippingAddress = VALUES(shippingAddress),
+           nearestLandmark = VALUES(nearestLandmark),
+           shippingArea = VALUES(shippingArea),
+           shippingState = VALUES(shippingState),
            shippingPincode = VALUES(shippingPincode),
            items = VALUES(items),
            totalAmount = VALUES(totalAmount),
@@ -2147,7 +2180,11 @@ var upsertMany = async (orders) => {
           order.customerName,
           order.customerEmail,
           order.customerPhone,
+          order.alternatePhone || null,
           order.shippingAddress,
+          order.nearestLandmark || null,
+          order.shippingArea || null,
+          order.shippingState || null,
           order.shippingPincode || "",
           JSON.stringify(order.items),
           Number(order.totalAmount),
@@ -2230,7 +2267,11 @@ router3.post("/", async (req, res) => {
       customerName,
       customerEmail,
       customerPhone,
+      alternatePhone = "",
       shippingAddress,
+      nearestLandmark = "",
+      shippingArea,
+      shippingState,
       shippingPincode,
       items,
       totalAmount,
@@ -2239,7 +2280,8 @@ router3.post("/", async (req, res) => {
       whatsappOptIn = false
     } = req.body;
     const phoneDigits = String(customerPhone || "").replace(/\D/g, "");
-    if (!String(customerName || "").trim() || !String(customerEmail || "").trim() || phoneDigits.length < 10 || phoneDigits.length > 15 || !String(shippingAddress || "").trim() || !/^\d{6}$/.test(String(shippingPincode || "").trim()) || !items || !items.length || typeof whatsappOptIn !== "boolean" || !totalAmount || couponApplied !== void 0 && couponApplied !== null && (typeof couponApplied !== "string" || couponApplied.length > 128)) {
+    const alternatePhoneDigits = String(alternatePhone || "").replace(/\D/g, "");
+    if (!String(customerName || "").trim() || !String(customerEmail || "").trim() || phoneDigits.length < 10 || phoneDigits.length > 15 || alternatePhoneDigits && (alternatePhoneDigits.length < 10 || alternatePhoneDigits.length > 15) || !String(shippingAddress || "").trim() || !/^\d{6}$/.test(String(shippingPincode || "").trim()) || !String(shippingArea || "").trim() || String(shippingArea).length > 150 || !String(shippingState || "").trim() || String(shippingState).length > 100 || String(nearestLandmark || "").length > 255 || !items || !items.length || typeof whatsappOptIn !== "boolean" || !totalAmount || couponApplied !== void 0 && couponApplied !== null && (typeof couponApplied !== "string" || couponApplied.length > 128)) {
       return res.status(400).json({
         success: false,
         message: "Please provide valid checkout fields."
@@ -2251,7 +2293,11 @@ router3.post("/", async (req, res) => {
       customerName,
       customerEmail: String(customerEmail).trim().toLowerCase(),
       customerPhone,
+      alternatePhone: String(alternatePhone || "").trim() || null,
       shippingAddress: String(shippingAddress).trim(),
+      nearestLandmark: String(nearestLandmark || "").trim() || null,
+      shippingArea: String(shippingArea).trim(),
+      shippingState: String(shippingState).trim(),
       shippingPincode: String(shippingPincode).trim(),
       items,
       totalAmount,
@@ -2314,7 +2360,11 @@ router3.post("/import", protectAdminRoute, async (req, res) => {
       customerName: String(row.customerName ?? row.customer_name ?? ""),
       customerEmail: String(row.customerEmail ?? row.customer_email ?? "").trim().toLowerCase(),
       customerPhone: String(row.customerPhone ?? row.customer_phone ?? ""),
+      alternatePhone: String(row.alternatePhone ?? row.alternate_phone ?? "") || null,
       shippingAddress: String(row.shippingAddress ?? row.shipping_address ?? ""),
+      nearestLandmark: String(row.nearestLandmark ?? row.nearest_landmark ?? "") || null,
+      shippingArea: String(row.shippingArea ?? row.shipping_area ?? ""),
+      shippingState: String(row.shippingState ?? row.shipping_state ?? ""),
       shippingPincode: String(row.shippingPincode ?? row.shipping_pincode ?? ""),
       items: row.items,
       totalAmount,
@@ -3394,7 +3444,11 @@ router9.post("/orders/:orderId/push", async (req, res) => {
         consignee_name: order.customerName,
         consignee_phone: String(order.customerPhone || "").replace(/\D/g, ""),
         consignee_email: order.customerEmail,
-        consignee_address_line_one: order.shippingAddress,
+        consignee_address_line_one: [
+          order.shippingAddress,
+          order.nearestLandmark && `Landmark: ${order.nearestLandmark}`,
+          order.shippingArea
+        ].filter(Boolean).join(", "),
         consignee_pin_code: order.shippingPincode,
         consignee_city: packageInfo.city,
         consignee_state: packageInfo.state,
@@ -3632,6 +3686,83 @@ router10.post("/orders/:orderId/send", async (req, res) => {
 });
 var aisensyRoutes_default = router10;
 
+// backend/src/routes/staffRoutes.js
+var import_express11 = __toESM(require("express"), 1);
+var router11 = import_express11.default.Router();
+var staffRoles = /* @__PURE__ */ new Set(["staff", "manager", "admin"]);
+var toStaffDto = (user) => ({
+  id: user._id || user.id,
+  name: user.name,
+  email: user.email,
+  phone: user.phone || "",
+  role: user.role,
+  status: user.status || "Active"
+});
+router11.get("/", protect, adminOrManager, async (req, res) => {
+  const users = await User_default.findAll();
+  const staff = users.filter((user) => staffRoles.has(String(user.role || "").toLowerCase())).map(toStaffDto);
+  return res.status(200).json({ success: true, staff });
+});
+router11.post("/", protect, adminOnly, async (req, res) => {
+  const name = String(req.body.name || "").trim();
+  const email = String(req.body.email || "").trim().toLowerCase();
+  const password = String(req.body.password || "");
+  const role = String(req.body.role || "staff").trim().toLowerCase();
+  if (name.length < 2 || name.length > 100) {
+    return res.status(400).json({ success: false, message: "Name must be between 2 and 100 characters." });
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ success: false, message: "Enter a valid login email address." });
+  }
+  if (password.length < 8) {
+    return res.status(400).json({ success: false, message: "Password must be at least 8 characters long." });
+  }
+  if (!staffRoles.has(role)) {
+    return res.status(400).json({ success: false, message: "Choose a valid staff role." });
+  }
+  if (await User_default.findByEmail(email)) {
+    return res.status(409).json({ success: false, message: "An account already exists with this email." });
+  }
+  const user = await User_default.create({ name, email, password, role, status: "Active", isBlocked: false });
+  return res.status(201).json({ success: true, staff: toStaffDto(user) });
+});
+router11.patch("/:id/status", protect, adminOnly, async (req, res) => {
+  const status = String(req.body.status || "").trim();
+  if (!["Active", "Suspended"].includes(status)) {
+    return res.status(400).json({ success: false, message: "Status must be Active or Suspended." });
+  }
+  if (String(req.params.id) === String(req.user.id)) {
+    return res.status(400).json({ success: false, message: "You cannot suspend your own admin account." });
+  }
+  const existingUser = await User_default.findById(req.params.id);
+  if (!existingUser || !staffRoles.has(String(existingUser.role || "").toLowerCase())) {
+    return res.status(404).json({ success: false, message: "Staff account not found." });
+  }
+  const user = await User_default.updateById(req.params.id, {
+    status,
+    isBlocked: status !== "Active"
+  });
+  if (!user) {
+    return res.status(404).json({ success: false, message: "Staff account not found." });
+  }
+  return res.status(200).json({ success: true, staff: toStaffDto(user) });
+});
+router11.delete("/:id", protect, adminOnly, async (req, res) => {
+  if (String(req.params.id) === String(req.user.id)) {
+    return res.status(400).json({ success: false, message: "You cannot remove your own admin account." });
+  }
+  const user = await User_default.findById(req.params.id);
+  if (!user || !staffRoles.has(String(user.role || "").toLowerCase())) {
+    return res.status(404).json({ success: false, message: "Staff account not found." });
+  }
+  if (user.role === "admin") {
+    return res.status(400).json({ success: false, message: "Administrator accounts cannot be removed from this directory." });
+  }
+  await User_default.deleteMany([req.params.id]);
+  return res.status(200).json({ success: true, id: req.params.id });
+});
+var staffRoutes_default = router11;
+
 // backend/src/middleware/errorMiddleware.js
 var notFound = (req, res, next) => {
   const error = new Error(`Not Found - ${req.originalUrl}`);
@@ -3676,7 +3807,7 @@ var getDirname = () => {
 };
 var __dirnameResolved = getDirname();
 var repositoryRoot = import_path4.default.resolve(__dirnameResolved, "..", "..");
-var app = (0, import_express11.default)();
+var app = (0, import_express12.default)();
 app.locals.databaseReady = false;
 app.set("trust proxy", 1);
 app.use((0, import_helmet.default)({
@@ -3700,10 +3831,10 @@ app.use((0, import_cors.default)({
   },
   credentials: true
 }));
-app.use(import_express11.default.json({ limit: "10mb" }));
-app.use(import_express11.default.urlencoded({ extended: true }));
+app.use(import_express12.default.json({ limit: "10mb" }));
+app.use(import_express12.default.urlencoded({ extended: true }));
 app.use((0, import_cookie_parser.default)());
-app.use("/uploads", import_express11.default.static(import_path4.default.resolve(process.cwd(), "uploads")));
+app.use("/uploads", import_express12.default.static(import_path4.default.resolve(process.cwd(), "uploads")));
 if (process.env.NODE_ENV !== "production") {
   app.use((0, import_morgan.default)("dev"));
 } else {
@@ -3741,6 +3872,7 @@ app.use("/api/enquiries", enquiryRoutes_default);
 app.use("/api/admin/state", adminStateRoutes_default);
 app.use("/api/shipmozo", shipmozoRoutes_default);
 app.use("/api/aisensy", aisensyRoutes_default);
+app.use("/api/staff", staffRoutes_default);
 app.all("/api/*", (req, res) => {
   res.status(404).json({
     success: false,
@@ -3792,7 +3924,7 @@ var setupFrontendRouting = async (targetApp = app) => {
     console.log("\u{1F680} Setting up Vite development middleware...");
     try {
       if (import_fs4.default.existsSync(import_path4.default.join(adminDist, "index.html"))) {
-        targetApp.use("/admin", import_express11.default.static(adminDist));
+        targetApp.use("/admin", import_express12.default.static(adminDist));
         targetApp.get(["/admin", "/admin/*"], (req, res) => {
           res.sendFile(import_path4.default.join(adminDist, "index.html"));
         });
@@ -3826,8 +3958,8 @@ var setupFrontendRouting = async (targetApp = app) => {
   }
   console.log(`\u{1F4E6} Serving admin build from: ${adminDist}`);
   console.log(`\u{1F4E6} Serving production build from: ${frontendDist}`);
-  targetApp.use("/admin", import_express11.default.static(adminDist));
-  targetApp.use(import_express11.default.static(frontendDist));
+  targetApp.use("/admin", import_express12.default.static(adminDist));
+  targetApp.use(import_express12.default.static(frontendDist));
   targetApp.get(["/admin", "/admin/*"], (req, res) => {
     const adminIndex = import_path4.default.join(adminDist, "index.html");
     if (import_fs4.default.existsSync(adminIndex)) {

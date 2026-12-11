@@ -54,7 +54,11 @@ router.post('/', async (req, res) => {
       customerName,
       customerEmail,
       customerPhone,
+      alternatePhone = '',
       shippingAddress,
+      nearestLandmark = '',
+      shippingArea,
+      shippingState,
       shippingPincode,
       items,
       totalAmount,
@@ -64,9 +68,14 @@ router.post('/', async (req, res) => {
     } = req.body;
 
     const phoneDigits = String(customerPhone || '').replace(/\D/g, '');
+    const alternatePhoneDigits = String(alternatePhone || '').replace(/\D/g, '');
     if (!String(customerName || '').trim() || !String(customerEmail || '').trim() ||
       phoneDigits.length < 10 || phoneDigits.length > 15 ||
+      (alternatePhoneDigits && (alternatePhoneDigits.length < 10 || alternatePhoneDigits.length > 15)) ||
       !String(shippingAddress || '').trim() || !/^\d{6}$/.test(String(shippingPincode || '').trim()) ||
+      !String(shippingArea || '').trim() || String(shippingArea).length > 150 ||
+      !String(shippingState || '').trim() || String(shippingState).length > 100 ||
+      String(nearestLandmark || '').length > 255 ||
       !items || !items.length ||
       typeof whatsappOptIn !== 'boolean' ||
       !totalAmount || (couponApplied !== undefined && couponApplied !== null &&
@@ -85,7 +94,11 @@ router.post('/', async (req, res) => {
       customerName,
       customerEmail: String(customerEmail).trim().toLowerCase(),
       customerPhone,
+      alternatePhone: String(alternatePhone || '').trim() || null,
       shippingAddress: String(shippingAddress).trim(),
+      nearestLandmark: String(nearestLandmark || '').trim() || null,
+      shippingArea: String(shippingArea).trim(),
+      shippingState: String(shippingState).trim(),
       shippingPincode: String(shippingPincode).trim(),
       items,
       totalAmount,
@@ -165,7 +178,11 @@ router.post('/import', protectAdminRoute, async (req, res) => {
       customerName: String(row.customerName ?? row.customer_name ?? ''),
       customerEmail: String(row.customerEmail ?? row.customer_email ?? '').trim().toLowerCase(),
       customerPhone: String(row.customerPhone ?? row.customer_phone ?? ''),
+      alternatePhone: String(row.alternatePhone ?? row.alternate_phone ?? '') || null,
       shippingAddress: String(row.shippingAddress ?? row.shipping_address ?? ''),
+      nearestLandmark: String(row.nearestLandmark ?? row.nearest_landmark ?? '') || null,
+      shippingArea: String(row.shippingArea ?? row.shipping_area ?? ''),
+      shippingState: String(row.shippingState ?? row.shipping_state ?? ''),
       shippingPincode: String(row.shippingPincode ?? row.shipping_pincode ?? ''),
       items: row.items,
       totalAmount,

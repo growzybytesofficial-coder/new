@@ -454,14 +454,10 @@ export default function CustomersView({
                       {/* Business and registration details */}
                       <td className="px-5 py-4">
                         <div className="space-y-1.5">
-                          {c.companyName && (
-                            <div className="font-bold text-slate-800 flex items-center gap-1">
-                              <Building size={11} className="text-red-500" />
-                              <span>{c.companyName}</span>
-                            </div>
-                          )}
-                          {c.panNumber && <div className="text-[10px] text-slate-500">PAN: <span className="font-mono font-bold">{c.panNumber}</span></div>}
-                          {c.gstin && <div className="text-[10px] text-slate-500">GSTIN: <span className="font-mono font-bold">{c.gstin}</span></div>}
+                          <div className="text-[10px] text-slate-500">Company: <span className="font-bold text-slate-700">{c.companyName || 'Not provided'}</span></div>
+                          <div className="text-[10px] text-slate-500">PAN: <span className="font-mono font-bold">{c.panNumber || 'Not provided'}</span></div>
+                          <div className="text-[10px] text-slate-500">GSTIN: <span className="font-mono font-bold">{c.gstin || 'Not provided'}</span></div>
+                          <div className="text-[10px] text-slate-500">Date of birth (gifting): <span className="font-medium text-slate-700">{c.dateOfBirth ? String(c.dateOfBirth).slice(0, 10) : 'Not provided'}</span></div>
                           {(c.addresses || []).slice(0, 1).map((address, index) => (
                             <div key={index} className="text-[10px] text-slate-500 leading-relaxed">
                               <div className="flex items-start gap-1">
@@ -474,10 +470,8 @@ export default function CustomersView({
                               </div>
                             </div>
                           ))}
-                          {c.referralCode && <div className="text-[10px] text-slate-500">Referral: <span className="font-bold">{c.referralCode}</span></div>}
-                          {!c.companyName && !c.panNumber && !c.gstin && !(c.addresses || []).length && !c.referralCode && (
-                            <span className="text-slate-400 italic">No business or address details</span>
-                          )}
+                          {!(c.addresses || []).length && <div className="text-[10px] text-slate-500">Address: <span className="text-slate-700">Not provided</span></div>}
+                          <div className="text-[10px] text-slate-500">Referral: <span className="font-bold">{c.referralCode || 'Not provided'}</span></div>
                         </div>
                       </td>
 

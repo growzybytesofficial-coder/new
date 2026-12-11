@@ -89,6 +89,21 @@ export default function ImportModal({
 
       // Normalize rows depending on entity type
       const normalized = rows.map((r, idx) => {
+        if (type === 'vyapar_stock') {
+          const headerKey = (key) => String(key || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+          const valueFor = (aliases) => {
+            const entry = Object.entries(r).find(([key, value]) => aliases.includes(headerKey(key)) && value !== '' && value != null)
+            return entry?.[1]
+          }
+          const rawStock = valueFor(['stock', 'quantity', 'qty', 'stockqty', 'stockinqty', 'stockinquantity', 'stockonhand', 'quantityinstock', 'currentstock', 'closingstock', 'closingstockqty', 'closingqty', 'closingbalance', 'availableqty', 'availablequantity', 'physicalstock', 'closingquantity', 'stockquantity'])
+          const stockText = String(rawStock ?? '').replace(/,/g, '').replace(/[^\d.-]/g, '')
+          const stock = stockText ? Number(stockText) : Number.NaN
+          return {
+            sku: String(valueFor(['sku', 'skucode', 'itemcode', 'productcode', 'itemsku', 'code', 'barcode']) || '').trim(),
+            name: String(valueFor(['itemname', 'productname', 'item', 'product', 'name', 'particulars']) || '').trim(),
+            stock,
+          }
+        }
         if (type === 'products') {
           return {
             id: r.id || r.product_id || r.productid || `prod-import-${Date.now()}-${idx}`,
@@ -142,7 +157,15 @@ export default function ImportModal({
         return r;
       });
 
-      setParsedRows(normalized);
+      if (type === 'vyapar_stock') {
+        const stockRows = normalized.filter((row) => row.sku || row.name)
+        if (stockRows.length === 0 || stockRows.some((row) => !Number.isInteger(row.stock) || row.stock < 0)) {
+          throw new Error('Could not find valid item names/SKUs and whole-number stock quantities. Use a Vyapar item stock report with columns such as Item Name, Item Code and Stock Qty.')
+        }
+        setParsedRows(stockRows)
+      } else {
+        setParsedRows(normalized)
+      }
       setIsLoadingFile(false);
       setStep(2);
     } catch (err) {
@@ -188,10 +211,10 @@ export default function ImportModal({
     if (!parsedRows || parsedRows.length === 0) return;
     setIsProcessing(true);
 
-    setTimeout(() => {
+    setTimeout(async () => {
       try {
-        onImportSuccess(parsedRows, importMode);
-        showToast && showToast(`Successfully imported ${parsedRows.length} ${type} records!`);
+        const result = await onImportSuccess(parsedRows, importMode);
+        if (!result?.handled) showToast && showToast(`Successfully imported ${parsedRows.length} ${type} records!`);
         setIsProcessing(false);
         onClose();
       } catch (err) {
@@ -227,10 +250,12 @@ export default function ImportModal({
               </div>
               <div>
                 <h3 className="text-base font-black capitalize">
-                  Universal Import {type} Data
+                  {type === 'vyapar_stock' ? 'Import Vyapar Stock Report' : `Universal Import ${type} Data`}
                 </h3>
                 <p className="text-[11px] text-slate-400">
-                  Accepts Excel, CSV, TSV, XML, JSON, JSONL, YAML, SQL, or HTML tables
+                  {type === 'vyapar_stock'
+                    ? 'Upload an Excel or CSV stock report. Match products by SKU/Item Code, then exact item name.'
+                    : 'Accepts Excel, CSV, TSV, XML, JSON, JSONL, YAML, SQL, or HTML tables'}
                 </p>
               </div>
             </div>
@@ -315,6 +340,7 @@ export default function ImportModal({
                 </div>
 
                 {/* Sample Template Shortcuts */}
+                {type !== 'vyapar_stock' && <>
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 rounded-2xl bg-slate-50 border border-slate-200/80 p-4">
                   <div className="flex items-center gap-3">
                     <div className="p-2 rounded-xl bg-red-100 text-red-800 shrink-0">
@@ -361,6 +387,7 @@ export default function ImportModal({
                     </button>
                   </div>
                 </div>
+                </>}
               </div>
             )}
 
@@ -393,7 +420,7 @@ export default function ImportModal({
                 </div>
 
                 {/* Import Strategy */}
-                <div className="space-y-2">
+                {type !== 'vyapar_stock' && <div className="space-y-2">
                   <label className="text-xs font-black uppercase tracking-wider text-slate-500">
                     Import Action Strategy
                   </label>
@@ -444,7 +471,7 @@ export default function ImportModal({
                       </div>
                     </label>
                   </div>
-                </div>
+                </div>}
 
                 {/* Data Preview Table */}
                 <div className="space-y-2">
@@ -481,6 +508,13 @@ export default function ImportModal({
                               <th className="p-2.5">Status</th>
                             </>
                           )}
+                          {type === 'vyapar_stock' && (
+                            <>
+                              <th className="p-2.5">Item Name</th>
+                              <th className="p-2.5">SKU / Item Code</th>
+                              <th className="p-2.5 text-right">New Quantity</th>
+                            </>
+                          )}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -508,6 +542,13 @@ export default function ImportModal({
                                 <td className="p-2.5 text-slate-900">{row.customerName}</td>
                                 <td className="p-2.5 font-black text-slate-900">₹{row.totalAmount}</td>
                                 <td className="p-2.5">{row.status}</td>
+                              </>
+                            )}
+                            {type === 'vyapar_stock' && (
+                              <>
+                                <td className="p-2.5 font-bold text-slate-900">{row.name || '—'}</td>
+                                <td className="p-2.5 font-mono text-slate-500">{row.sku || '—'}</td>
+                                <td className="p-2.5 text-right font-black text-emerald-700">{row.stock.toLocaleString('en-IN')}</td>
                               </>
                             )}
                           </tr>
@@ -543,7 +584,7 @@ export default function ImportModal({
                 ) : (
                   <>
                     <Upload size={14} />
-                    Confirm & Import {parsedRows.length} Records
+                    {type === 'vyapar_stock' ? `Confirm & Update ${parsedRows.length} Stock Rows` : `Confirm & Import ${parsedRows.length} Records`}
                   </>
                 )}
               </button>

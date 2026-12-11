@@ -28,6 +28,7 @@ export default function EditCustomerModal({
     companyName: '',
     panNumber: '',
     gstin: '',
+    dateOfBirth: '',
     referralCode: '',
     street: '',
     addressPhone: '',
@@ -53,6 +54,7 @@ export default function EditCustomerModal({
         companyName: customer.companyName || '',
         panNumber: customer.panNumber || '',
         gstin: customer.gstin || '',
+        dateOfBirth: customer.dateOfBirth ? String(customer.dateOfBirth).slice(0, 10) : '',
         referralCode: customer.referralCode || '',
         street: customer.addresses?.[0]?.street || '',
         addressPhone: customer.addresses?.[0]?.phone || '',
@@ -108,6 +110,7 @@ export default function EditCustomerModal({
       companyName: formData.companyName.trim(),
       panNumber: formData.panNumber.trim().toUpperCase(),
       gstin: formData.gstin.trim().toUpperCase(),
+      dateOfBirth: formData.dateOfBirth || null,
       referralCode: formData.referralCode.trim(),
       addresses: (customer.addresses || []).length || hasAddress
         ? [
@@ -295,6 +298,19 @@ export default function EditCustomerModal({
                   onChange={(e) => setFormData({ ...formData, gstin: e.target.value })}
                   placeholder="07AAAAA0000A1Z5"
                   className="w-full rounded-xl border border-slate-200 p-2.5 font-mono font-bold text-xs focus:border-red-600 focus:ring-1 focus:ring-red-600 outline-none text-slate-900 uppercase"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                  Date of Birth (Gifting)
+                </label>
+                <input
+                  type="date"
+                  value={formData.dateOfBirth}
+                  max={new Date().toISOString().slice(0, 10)}
+                  onChange={(e) => setFormData({ ...formData, dateOfBirth: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 p-2.5 font-bold text-xs focus:border-red-600 focus:ring-1 focus:ring-red-600 outline-none text-slate-900"
                 />
               </div>
 

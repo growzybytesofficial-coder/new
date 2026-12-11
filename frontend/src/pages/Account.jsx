@@ -21,7 +21,8 @@ import {
   Sparkles,
   HelpCircle,
   Truck,
-  Printer
+  Printer,
+  Gift
 } from 'lucide-react'
 
 export default function Account() {
@@ -47,6 +48,7 @@ export default function Account() {
   const [regPanNumber, setRegPanNumber] = useState('')
   const [regGstin, setRegGstin] = useState('')
   const [regReferralCode, setRegReferralCode] = useState('')
+  const [regDateOfBirth, setRegDateOfBirth] = useState('')
   const [regAddress, setRegAddress] = useState('')
   const [regCity, setRegCity] = useState('')
   const [regState, setRegState] = useState('')
@@ -186,6 +188,7 @@ export default function Account() {
       panNumber: regPanNumber,
       gstin: regGstin,
       referralCode: regReferralCode.trim(),
+      dateOfBirth: regDateOfBirth,
       address: regAddress,
       city: regCity,
       state: regState,
@@ -229,6 +232,7 @@ export default function Account() {
         setRegPanNumber('')
         setRegGstin('')
         setRegReferralCode('')
+        setRegDateOfBirth('')
         setRegAddress('')
         setRegCity('')
         setRegState('')
@@ -576,6 +580,22 @@ export default function Account() {
                         title="Enter a valid 10-character PAN number"
                         className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 pl-10 pr-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
                       />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Date of Birth <span className="normal-case tracking-normal text-slate-400">(Optional · gifting purpose)</span></label>
+                    <div className="relative">
+                      <Gift className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                      <input
+                        type="date"
+                        value={regDateOfBirth}
+                        onChange={(e) => setRegDateOfBirth(e.target.value)}
+                        max={new Date().toISOString().slice(0, 10)}
+                        autoComplete="bday"
+                        className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 pl-10 pr-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
+                      />
+                      <p className="mt-1.5 text-xs text-slate-400">Share your birthday so we can send you a little surprise.</p>
                     </div>
                   </div>
 

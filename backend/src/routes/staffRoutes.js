@@ -1,0 +1,86 @@
+import express from 'express';
+import User from '../models/User.js';
+import { protect } from '../middleware/authMiddleware.js';
+import { adminOnly, adminOrManager } from '../middleware/adminMiddleware.js';
+
+const router = express.Router();
+const staffRoles = new Set(['staff', 'manager', 'admin']);
+const toStaffDto = (user) => ({
+  id: user._id || user.id,
+  name: user.name,
+  email: user.email,
+  phone: user.phone || '',
+  role: user.role,
+  status: user.status || 'Active',
+});
+
+router.get('/', protect, adminOrManager, async (req, res) => {
+  const users = await User.findAll();
+  const staff = users.filter((user) => staffRoles.has(String(user.role || '').toLowerCase())).map(toStaffDto);
+  return res.status(200).json({ success: true, staff });
+});
+
+router.post('/', protect, adminOnly, async (req, res) => {
+  const name = String(req.body.name || '').trim();
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  const role = String(req.body.role || 'staff').trim().toLowerCase();
+
+  if (name.length < 2 || name.length > 100) {
+    return res.status(400).json({ success: false, message: 'Name must be between 2 and 100 characters.' });
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ success: false, message: 'Enter a valid login email address.' });
+  }
+  if (password.length < 8) {
+    return res.status(400).json({ success: false, message: 'Password must be at least 8 characters long.' });
+  }
+  if (!staffRoles.has(role)) {
+    return res.status(400).json({ success: false, message: 'Choose a valid staff role.' });
+  }
+  if (await User.findByEmail(email)) {
+    return res.status(409).json({ success: false, message: 'An account already exists with this email.' });
+  }
+
+  const user = await User.create({ name, email, password, role, status: 'Active', isBlocked: false });
+  return res.status(201).json({ success: true, staff: toStaffDto(user) });
+});
+
+router.patch('/:id/status', protect, adminOnly, async (req, res) => {
+  const status = String(req.body.status || '').trim();
+  if (!['Active', 'Suspended'].includes(status)) {
+    return res.status(400).json({ success: false, message: 'Status must be Active or Suspended.' });
+  }
+  if (String(req.params.id) === String(req.user.id)) {
+    return res.status(400).json({ success: false, message: 'You cannot suspend your own admin account.' });
+  }
+  const existingUser = await User.findById(req.params.id);
+  if (!existingUser || !staffRoles.has(String(existingUser.role || '').toLowerCase())) {
+    return res.status(404).json({ success: false, message: 'Staff account not found.' });
+  }
+  const user = await User.updateById(req.params.id, {
+    status,
+    isBlocked: status !== 'Active',
+  });
+  if (!user) {
+    return res.status(404).json({ success: false, message: 'Staff account not found.' });
+  }
+  return res.status(200).json({ success: true, staff: toStaffDto(user) });
+});
+
+router.delete('/:id', protect, adminOnly, async (req, res) => {
+  if (String(req.params.id) === String(req.user.id)) {
+    return res.status(400).json({ success: false, message: 'You cannot remove your own admin account.' });
+  }
+  const user = await User.findById(req.params.id);
+  if (!user || !staffRoles.has(String(user.role || '').toLowerCase())) {
+    return res.status(404).json({ success: false, message: 'Staff account not found.' });
+  }
+  if (user.role === 'admin') {
+    return res.status(400).json({ success: false, message: 'Administrator accounts cannot be removed from this directory.' });
+  }
+  await User.deleteMany([req.params.id]);
+  return res.status(200).json({ success: true, id: req.params.id });
+});
+
+export default router;
