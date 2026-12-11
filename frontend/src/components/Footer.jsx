@@ -18,8 +18,11 @@ import {
   Building2,
   ChevronRight,
   Send,
-  Sparkles
+  Sparkles,
+  Instagram,
+  ExternalLink,
 } from 'lucide-react'
+import { useStoreContent } from '../context/StoreContentContext.jsx'
 
 const trustPillars = [
   {
@@ -75,6 +78,9 @@ const quickCompanyLinks = [
 export default function Footer() {
   const [newsletterEmail, setNewsletterEmail] = useState('')
   const [newsletterSubscribed, setNewsletterSubscribed] = useState(false)
+  const { content } = useStoreContent()
+  const instagram = content?.instagram || {}
+  const instagramPosts = Array.isArray(instagram.postUrls) ? instagram.postUrls : []
 
   const handleNewsletterSubmit = (e) => {
     e.preventDefault()
@@ -94,6 +100,42 @@ export default function Footer() {
         <div className="absolute top-1/2 right-[-5%] h-96 w-96 rounded-full bg-blue-100/40 blur-[140px]" />
         <div className="absolute bottom-0 left-[-5%] h-64 w-64 rounded-full bg-red-100/40 blur-[120px]" />
       </div>
+
+      {(instagram.profileUrl || instagramPosts.length > 0) && (
+        <section className="relative border-b border-slate-200 bg-white py-10 sm:py-12">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-fuchsia-700">Instagram</p>
+                <h3 className="mt-1 text-xl font-black text-slate-900">Follow IT SAATHI</h3>
+              </div>
+              {instagram.profileUrl && (
+                <a href={instagram.profileUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-full border border-fuchsia-200 bg-fuchsia-50 px-4 py-2 text-xs font-bold text-fuchsia-800 hover:bg-fuchsia-100">
+                  <Instagram size={15} /> Visit Instagram <ExternalLink size={13} />
+                </a>
+              )}
+            </div>
+            {instagramPosts.length > 0 && (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {instagramPosts.slice(0, 6).map((postUrl) => {
+                  const postPath = new URL(postUrl).pathname.replace(/\/+$/, '')
+                  return (
+                    <iframe
+                      key={postUrl}
+                      src={`https://www.instagram.com${postPath}/embed`}
+                      title="IT SAATHI Instagram post"
+                      loading="lazy"
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      className="h-[440px] w-full rounded-2xl border border-slate-200 bg-slate-50"
+                      allow="clipboard-write; encrypted-media; picture-in-picture; web-share"
+                    />
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* TOP TRUST PILLARS SECTION */}
       <div className="relative border-b border-slate-200 bg-white/70 backdrop-blur-sm">

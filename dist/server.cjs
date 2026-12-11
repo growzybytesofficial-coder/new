@@ -2755,6 +2755,15 @@ router6.get("/content", async (req, res) => {
     const state = storedState && typeof storedState === "object" ? storedState : {};
     const activeItems = (items) => (Array.isArray(items) ? items : []).filter((item) => item && typeof item === "object" && (!item.status || String(item.status).toLowerCase() === "active"));
     const publishedPosts = (items) => (Array.isArray(items) ? items : []).filter((item) => item && typeof item === "object" && (!item.status || ["active", "published"].includes(String(item.status).toLowerCase())));
+    const validInstagramUrl = (value) => {
+      try {
+        const url = new URL(String(value || ""));
+        return ["instagram.com", "www.instagram.com"].includes(url.hostname.toLowerCase()) ? `https://www.instagram.com${url.pathname.replace(/\/+$/, "")}` : "";
+      } catch {
+        return "";
+      }
+    };
+    const storeSettings = state.storeSettings && typeof state.storeSettings === "object" ? state.storeSettings : {};
     return res.status(200).json({
       success: true,
       content: {
@@ -2765,7 +2774,11 @@ router6.get("/content", async (req, res) => {
         faqs: activeItems(state.faqs),
         testimonials: (Array.isArray(state.testimonials) ? state.testimonials : []).filter(
           (item) => item && typeof item === "object" && String(item.status || "").toLowerCase() === "approved"
-        )
+        ),
+        instagram: {
+          profileUrl: validInstagramUrl(storeSettings.instagramProfileUrl),
+          postUrls: (Array.isArray(storeSettings.instagramPostUrls) ? storeSettings.instagramPostUrls : []).map(validInstagramUrl).filter((url) => url && /\/(p|reel|tv)\//i.test(new URL(url).pathname))
+        }
       }
     });
   } catch (error) {

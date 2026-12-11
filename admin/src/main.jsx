@@ -152,7 +152,9 @@ function AdminApp() {
     storePhone: '+91 80060 33345',
     storeEmail: 'Support@itsaathi.com',
     lowStockLimit: 10,
-    globalCashbackPercent: 2
+    globalCashbackPercent: 2,
+    instagramProfileUrl: '',
+    instagramPostUrls: [],
   }));
 
   // DB Sync collections

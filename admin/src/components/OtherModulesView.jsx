@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { apiFetch } from '../utils/api.js';
 import ShipmozoIntegration from './ShipmozoIntegration.jsx';
 import AiSensyIntegration from './AiSensyIntegration.jsx';
+import InstagramIntegration from './InstagramIntegration.jsx';
 import {
   Users,
   ShieldAlert,
@@ -1675,6 +1676,7 @@ export default function OtherModulesView({
 
           <ShipmozoIntegration showToast={showToast} />
           <AiSensyIntegration showToast={showToast} />
+          <InstagramIntegration storeSettings={storeSettings} setStoreSettings={setStoreSettings} showToast={showToast} />
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {appsList.map(app => (
