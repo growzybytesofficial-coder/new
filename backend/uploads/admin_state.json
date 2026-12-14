@@ -96,7 +96,7 @@
       "id": "prod-100",
       "name": "CAT 6E LAN CABLE 2MTR { ORIGINAL }",
       "sku": "ITS-NET-100",
-      "category": "CCTV Accessories",
+      "category": "Networking Accessories",
       "price": 31,
       "old_price": 299,
       "badge": "In Stock",
@@ -113,7 +113,7 @@
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-14T03:34:43.000Z",
+      "updatedAt": "2026-12-14T04:25:20.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
@@ -130,21 +130,19 @@
       "mrp": 299,
       "short": "CAT6E LAN CABLE 2 MTR {ORIGINAL}",
       "categoryIds": [
-        "CAT01",
         "CAT02",
-        "CAT03"
+        "CAT06"
       ],
       "categories": [
-        "CCTV Accessories",
         "Networking Accessories",
-        "Computer Accessories"
+        "Cables Range"
       ]
     },
     {
       "id": "prod-101",
       "name": "CAT6E LAN CABLE 5 MTR",
       "sku": "ITS-NET-101",
-      "category": "Networking",
+      "category": "CCTV Accessories",
       "price": 65,
       "old_price": 99,
       "badge": "In Stock",
@@ -161,7 +159,7 @@
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-14T03:36:36.000Z",
+      "updatedAt": "2026-12-14T04:25:20.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
@@ -178,12 +176,16 @@
       "mrp": 99,
       "short": "CAT6E LAN CABLE 5 MTR",
       "categoryIds": [
-        "LEGACY-networking",
-        "CAT01"
+        "CAT01",
+        "CAT02",
+        "CAT03",
+        "CAT06"
       ],
       "categories": [
-        "Networking",
-        "CCTV Accessories"
+        "CCTV Accessories",
+        "Networking Accessories",
+        "Computer Accessories",
+        "Cables Range"
       ]
     },
     {
@@ -372,7 +374,7 @@
       "id": "prod-106",
       "name": "CCTV WIRE 3+1 (60 MTR CCA)",
       "sku": "ITS-CCTV-106",
-      "category": "CCTV & Surveillance",
+      "category": "CCTV Accessories",
       "price": 390,
       "old_price": 449,
       "badge": "In Stock",
@@ -389,12 +391,12 @@
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-11T02:06:43.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -406,17 +408,19 @@
       "mrp": 449,
       "short": "CCTV WIRE 3+1 (60 MTR CCA)",
       "categoryIds": [
-        "LEGACY-cctv-surveillance"
+        "CAT01",
+        "CAT02"
       ],
       "categories": [
-        "CCTV & Surveillance"
+        "CCTV Accessories",
+        "Networking Accessories"
       ]
     },
     {
       "id": "prod-108",
       "name": "CCTV WIRE 3+1 80 MTR {BOX PACK}",
       "sku": "ITS-CCTV-108",
-      "category": "CCTV & Surveillance",
+      "category": "CCTV Accessories",
       "price": 850,
       "old_price": 999,
       "badge": "In Stock",
@@ -433,7 +437,7 @@
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-14T03:37:00.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
@@ -450,10 +454,12 @@
       "mrp": 999,
       "short": "CCTV WIRE 3+1 80 MTR {BOX PACK}",
       "categoryIds": [
-        "LEGACY-cctv-surveillance"
+        "CAT01",
+        "CAT02"
       ],
       "categories": [
-        "CCTV & Surveillance"
+        "CCTV Accessories",
+        "Networking Accessories"
       ]
     },
     {
@@ -550,7 +556,7 @@
       "id": "prod-112",
       "name": "CLEANER 100ML GEL (SPRAY)",
       "sku": "ITS-TOOL-112",
-      "category": "Tools & Testers",
+      "category": "Computer Accessories",
       "price": 16,
       "old_price": 25,
       "badge": "In Stock",
@@ -561,18 +567,18 @@
         "CLEANER 100ML GEL (SPRAY)"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e1fdda43737.webp",
-      "stock": 0,
+      "stock": 10000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:30:03.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -584,17 +590,19 @@
       "mrp": 25,
       "short": "CLEANER 100ML GEL (SPRAY)",
       "categoryIds": [
-        "LEGACY-tools-testers"
+        "CAT03",
+        "CAT05"
       ],
       "categories": [
-        "Tools & Testers"
+        "Computer Accessories",
+        "Laptop Accessories"
       ]
     },
     {
       "id": "prod-113",
       "name": "CLEANER 100ML GEL {FLIP TOP}",
       "sku": "ITS-TOOL-113",
-      "category": "Tools & Testers",
+      "category": "Laptop Accessories",
       "price": 12,
       "old_price": 20,
       "badge": "In Stock",
@@ -605,18 +613,18 @@
         "CLEANER 100ML GEL {FLIP TOP}"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e1fdda43737.webp",
-      "stock": 0,
+      "stock": 10000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:31:09.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -628,17 +636,17 @@
       "mrp": 20,
       "short": "CLEANER 100ML GEL {FLIP TOP}",
       "categoryIds": [
-        "LEGACY-tools-testers"
+        "CAT05"
       ],
       "categories": [
-        "Tools & Testers"
+        "Laptop Accessories"
       ]
     },
     {
       "id": "prod-114",
       "name": "CLEANER 650ML {FOAM TYPE}",
       "sku": "ITS-TOOL-114",
-      "category": "Tools & Testers",
+      "category": "Laptop Accessories",
       "price": 130,
       "old_price": 149,
       "badge": "In Stock",
@@ -649,18 +657,18 @@
         "CLEANER 650ML {FOAM TYPE}"
       ],
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRKmF1T-NTVs1ZKvgEZFukeE69lpWSVm934xqUwx3mThw&s=10",
-      "stock": 0,
+      "stock": 10000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:31:55.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -672,17 +680,17 @@
       "mrp": 149,
       "short": "CLEANER 650ML {FOAM TYPE}",
       "categoryIds": [
-        "LEGACY-tools-testers"
+        "CAT05"
       ],
       "categories": [
-        "Tools & Testers"
+        "Laptop Accessories"
       ]
     },
     {
       "id": "prod-115",
       "name": "CLEANER GEL {200ML SPRAY}",
       "sku": "ITS-TOOL-115",
-      "category": "Tools & Testers",
+      "category": "Laptop Accessories",
       "price": 30,
       "old_price": 35,
       "badge": "In Stock",
@@ -693,18 +701,18 @@
         "CLEANER GEL {200ML SPRAY}"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69d3533ab8603.webp",
-      "stock": 0,
+      "stock": 10000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:33:57.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -716,17 +724,17 @@
       "mrp": 35,
       "short": "CLEANER GEL {200ML SPRAY}",
       "categoryIds": [
-        "LEGACY-tools-testers"
+        "CAT05"
       ],
       "categories": [
-        "Tools & Testers"
+        "Laptop Accessories"
       ]
     },
     {
       "id": "prod-116",
       "name": "CLEANING KIT {WITH BRUSH}",
       "sku": "ITS-TOOL-116",
-      "category": "Tools & Testers",
+      "category": "Laptop Accessories",
       "price": 35,
       "old_price": 49,
       "badge": "In Stock",
@@ -737,18 +745,18 @@
         "CLEANING KIT {WITH BRUSH}"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69d353fb9a740.webp",
-      "stock": 0,
+      "stock": 10000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:35:36.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -760,17 +768,17 @@
       "mrp": 49,
       "short": "CLEANING KIT {WITH BRUSH}",
       "categoryIds": [
-        "LEGACY-tools-testers"
+        "CAT05"
       ],
       "categories": [
-        "Tools & Testers"
+        "Laptop Accessories"
       ]
     },
     {
       "id": "prod-117",
       "name": "CMOS 2032 (LOOSE)",
       "sku": "ITS-PWR-117",
-      "category": "Laptop Accessories",
+      "category": "Computer Accessories",
       "price": 5,
       "old_price": 10,
       "badge": "In Stock",
@@ -781,18 +789,18 @@
         "CMOS 2032 (LOOSE)"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e28605cafa3.webp",
-      "stock": 0,
+      "stock": 10000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-12T06:54:08.000Z",
+      "updatedAt": "2026-12-14T04:25:20.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -804,9 +812,11 @@
       "mrp": 10,
       "short": "CMOS 2032 (LOOSE)",
       "categoryIds": [
+        "CAT03",
         "CAT05"
       ],
       "categories": [
+        "Computer Accessories",
         "Laptop Accessories"
       ]
     },
@@ -825,18 +835,18 @@
         "CMOS LEG PIN (SOLDERING)"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69d35681575f5.webp",
-      "stock": 0,
+      "stock": 10000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:36:33.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -848,10 +858,12 @@
       "mrp": 20,
       "short": "CMOS LEG PIN (SOLDERING)",
       "categoryIds": [
-        "CAT03"
+        "CAT03",
+        "CAT05"
       ],
       "categories": [
-        "Computer Accessories"
+        "Computer Accessories",
+        "Laptop Accessories"
       ]
     },
     {
@@ -869,18 +881,18 @@
         "CMOS WIRE (\"2 PIN\")"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e238fdf2186.webp",
-      "stock": 0,
+      "stock": 10000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:37:25.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -892,17 +904,19 @@
       "mrp": 25,
       "short": "CMOS WIRE (\"2 PIN\")",
       "categoryIds": [
-        "CAT03"
+        "CAT03",
+        "CAT05"
       ],
       "categories": [
-        "Computer Accessories"
+        "Computer Accessories",
+        "Laptop Accessories"
       ]
     },
     {
       "id": "prod-12",
       "name": "ADAPTOR 54VOLT 2AMP",
       "sku": "ITS-PWR-012",
-      "category": "Laptop Accessories",
+      "category": "CCTV Accessories",
       "price": 425,
       "old_price": 499,
       "badge": "In Stock",
@@ -913,18 +927,18 @@
         "ADAPTOR 54VOLT 2AMP"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e365628d63c.webp",
-      "stock": 0,
+      "stock": 10000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-12T06:54:08.000Z",
+      "updatedAt": "2026-12-14T04:25:20.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -936,10 +950,12 @@
       "mrp": 499,
       "short": "ADAPTOR 54VOLT 2AMP",
       "categoryIds": [
-        "CAT05"
+        "CAT01",
+        "CAT03"
       ],
       "categories": [
-        "Laptop Accessories"
+        "CCTV Accessories",
+        "Computer Accessories"
       ]
     },
     {
@@ -957,18 +973,18 @@
         "CMOS WIRE {3 PIN}"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e239e51bf4d.webp",
-      "stock": 0,
+      "stock": 10000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:39:16.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -980,10 +996,12 @@
       "mrp": 25,
       "short": "CMOS WIRE {3 PIN}",
       "categoryIds": [
-        "CAT03"
+        "CAT03",
+        "CAT05"
       ],
       "categories": [
-        "Computer Accessories"
+        "Computer Accessories",
+        "Laptop Accessories"
       ]
     },
     {
@@ -1001,18 +1019,18 @@
         "COLLER MIC (BOYA 1.5 MTR)"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69d4a7f9aec27.webp",
-      "stock": 0,
+      "stock": 500,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:40:01.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -1024,10 +1042,12 @@
       "mrp": 299,
       "short": "COLLER MIC (BOYA 1.5 MTR)",
       "categoryIds": [
-        "CAT03"
+        "CAT03",
+        "CAT05"
       ],
       "categories": [
-        "Computer Accessories"
+        "Computer Accessories",
+        "Laptop Accessories"
       ]
     },
     {
@@ -1045,18 +1065,18 @@
         "COLLER MIC WIRE {NORMAL}"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e1fec205753.webp",
-      "stock": 0,
+      "stock": 500,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:40:32.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -1068,10 +1088,12 @@
       "mrp": 99,
       "short": "COLLER MIC WIRE {NORMAL}",
       "categoryIds": [
-        "CAT03"
+        "CAT03",
+        "CAT05"
       ],
       "categories": [
-        "Computer Accessories"
+        "Computer Accessories",
+        "Laptop Accessories"
       ]
     },
     {
@@ -1089,18 +1111,18 @@
         "COLLER MIC WIRELESS (K8)"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69d3588cb8159.webp",
-      "stock": 0,
+      "stock": 497,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:41:04.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -1112,17 +1134,19 @@
       "mrp": 249,
       "short": "COLLER MIC WIRELESS (K8)",
       "categoryIds": [
-        "CAT03"
+        "CAT03",
+        "CAT05"
       ],
       "categories": [
-        "Computer Accessories"
+        "Computer Accessories",
+        "Laptop Accessories"
       ]
     },
     {
       "id": "prod-124",
       "name": "CONSOLE CABLE {9 PIN TO RJ45}",
       "sku": "ITS-NET-124",
-      "category": "Networking",
+      "category": "CCTV Accessories",
       "price": 88,
       "old_price": 99,
       "badge": "In Stock",
@@ -1133,18 +1157,18 @@
         "CONSOLE CABLE {9 PIN TO RJ45}"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e3402d151a0.webp",
-      "stock": 0,
+      "stock": 500,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:41:59.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -1156,17 +1180,19 @@
       "mrp": 99,
       "short": "CONSOLE CABLE {9 PIN TO RJ45}",
       "categoryIds": [
-        "LEGACY-networking"
+        "CAT01",
+        "CAT06"
       ],
       "categories": [
-        "Networking"
+        "CCTV Accessories",
+        "Cables Range"
       ]
     },
     {
       "id": "prod-125",
       "name": "CONSOLE SCANNER CABLE (USB TO RJ45)",
       "sku": "ITS-NET-125",
-      "category": "Networking",
+      "category": "Computer Accessories",
       "price": 140,
       "old_price": 199,
       "badge": "In Stock",
@@ -1177,18 +1203,18 @@
         "CONSOLE SCANNER CABLE (USB TO RJ45)"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69de18db79e76.webp",
-      "stock": 0,
+      "stock": 500,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:42:12.000Z",
+      "updatedAt": "2026-12-14T04:25:20.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -1200,10 +1226,12 @@
       "mrp": 199,
       "short": "CONSOLE SCANNER CABLE (USB TO RJ45)",
       "categoryIds": [
-        "LEGACY-networking"
+        "CAT03",
+        "CAT06"
       ],
       "categories": [
-        "Networking"
+        "Computer Accessories",
+        "Cables Range"
       ]
     },
     {
@@ -1221,18 +1249,18 @@
         "COOLING PAD DOUBLE FAN {DIER}"
       ],
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRr-jBPWXM1B2pDM8vczMcEgP_jK1csguNHP3PJ0czzLQ&s=10",
-      "stock": 0,
+      "stock": 500,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:43:05.000Z",
+      "updatedAt": "2026-12-14T04:22:33.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -1244,17 +1272,19 @@
       "mrp": 749,
       "short": "COOLING PAD DOUBLE FAN {DIER}",
       "categoryIds": [
-        "CAT03"
+        "CAT03",
+        "CAT05"
       ],
       "categories": [
-        "Computer Accessories"
+        "Computer Accessories",
+        "Laptop Accessories"
       ]
     },
     {
       "id": "prod-127",
       "name": "CPU FAN (DUAL CORE)",
       "sku": "ITS-ACC-127",
-      "category": "Computer Accessories",
+      "category": "CCTV Accessories",
       "price": 170,
       "old_price": 199,
       "badge": "In Stock",
@@ -1265,18 +1295,18 @@
         "CPU FAN (DUAL CORE)"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e53136f1260.webp",
-      "stock": 0,
+      "stock": 500,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:43:41.000Z",
+      "updatedAt": "2026-12-14T04:25:20.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -1288,9 +1318,11 @@
       "mrp": 199,
       "short": "CPU FAN (DUAL CORE)",
       "categoryIds": [
+        "CAT01",
         "CAT03"
       ],
       "categories": [
+        "CCTV Accessories",
         "Computer Accessories"
       ]
     },
@@ -1298,7 +1330,7 @@
       "id": "prod-128",
       "name": "CPU FAN {AMD}",
       "sku": "ITS-ACC-128",
-      "category": "Computer Accessories",
+      "category": "CCTV Accessories",
       "price": 212,
       "old_price": 16.5,
       "badge": "In Stock",
@@ -1309,18 +1341,18 @@
         "CPU FAN {AMD}"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e33fb8d2513.webp",
-      "stock": 0,
+      "stock": 500,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:43:56.000Z",
+      "updatedAt": "2026-12-14T04:25:20.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -1332,9 +1364,11 @@
       "mrp": 16.5,
       "short": "CPU FAN {AMD}",
       "categoryIds": [
+        "CAT01",
         "CAT03"
       ],
       "categories": [
+        "CCTV Accessories",
         "Computer Accessories"
       ]
     },
@@ -1342,7 +1376,7 @@
       "id": "prod-129",
       "name": "CPU TROLLEY",
       "sku": "ITS-ACC-129",
-      "category": "Computer Accessories",
+      "category": "CCTV Accessories",
       "price": 315,
       "old_price": 349,
       "badge": "In Stock",
@@ -1353,18 +1387,18 @@
         "CPU TROLLEY"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69de19f2bbbf6.webp",
-      "stock": 0,
+      "stock": 500,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:45:23.000Z",
+      "updatedAt": "2026-12-14T04:25:20.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -1376,9 +1410,11 @@
       "mrp": 349,
       "short": "CPU TROLLEY",
       "categoryIds": [
+        "CAT01",
         "CAT03"
       ],
       "categories": [
+        "CCTV Accessories",
         "Computer Accessories"
       ]
     },
@@ -1397,18 +1433,18 @@
         "ANDROID TV BOX ( 2 + 16 GB )"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e1dc3fb92c5.webp",
-      "stock": 0,
+      "stock": 500,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:45:56.000Z",
+      "updatedAt": "2026-12-14T04:25:38.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -1430,7 +1466,7 @@
       "id": "prod-130",
       "name": "CRIMPING KE (CUTTER YELLOW WALE)",
       "sku": "ITS-TOOL-130",
-      "category": "Tools & Testers",
+      "category": "CCTV Accessories",
       "price": 15,
       "old_price": 49,
       "badge": "In Stock",
@@ -1441,18 +1477,18 @@
         "CRIMPING KE (CUTTER YELLOW WALE)"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e33f24574a3.webp",
-      "stock": 0,
+      "stock": 1000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:47:01.000Z",
+      "updatedAt": "2026-12-14T04:25:52.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -1464,17 +1500,19 @@
       "mrp": 49,
       "short": "CRIMPING KE (CUTTER YELLOW WALE)",
       "categoryIds": [
-        "LEGACY-tools-testers"
+        "CAT01",
+        "CAT03"
       ],
       "categories": [
-        "Tools & Testers"
+        "CCTV Accessories",
+        "Computer Accessories"
       ]
     },
     {
       "id": "prod-131",
       "name": "CRIMPING TOOL {LINK}",
       "sku": "ITS-TOOL-131",
-      "category": "Tools & Testers",
+      "category": "CCTV Accessories",
       "price": 300,
       "old_price": 399,
       "badge": "In Stock",
@@ -1485,18 +1523,18 @@
         "CRIMPING TOOL {LINK}"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69d4a8555ab93.webp",
-      "stock": 0,
+      "stock": 10000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:48:11.000Z",
+      "updatedAt": "2026-12-14T04:26:15.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -1508,17 +1546,21 @@
       "mrp": 399,
       "short": "CRIMPING TOOL {LINK}",
       "categoryIds": [
-        "LEGACY-tools-testers"
+        "CAT01",
+        "CAT02",
+        "CAT03"
       ],
       "categories": [
-        "Tools & Testers"
+        "CCTV Accessories",
+        "Networking Accessories",
+        "Computer Accessories"
       ]
     },
     {
       "id": "prod-132",
       "name": "CRIMPING TOOL {NORMAL}",
       "sku": "ITS-TOOL-132",
-      "category": "Tools & Testers",
+      "category": "CCTV Accessories",
       "price": 170,
       "old_price": 210,
       "badge": "In Stock",
@@ -1529,18 +1571,18 @@
         "CRIMPING TOOL {NORMAL}"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69d4a8be1a44e.webp",
-      "stock": 0,
+      "stock": 1000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T23:44:20.000Z",
+      "updatedAt": "2026-12-14T04:26:44.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -1552,17 +1594,19 @@
       "mrp": 210,
       "short": "CRIMPING TOOL {NORMAL}",
       "categoryIds": [
-        "LEGACY-tools-testers"
+        "CAT01",
+        "CAT02"
       ],
       "categories": [
-        "Tools & Testers"
+        "CCTV Accessories",
+        "Networking Accessories"
       ]
     },
     {
       "id": "prod-133",
       "name": "CRIMPING TOOL + LAN TESTER",
       "sku": "ITS-TOOL-133",
-      "category": "Tools & Testers",
+      "category": "CCTV Accessories",
       "price": 779,
       "old_price": 849,
       "badge": "In Stock",
@@ -1573,18 +1617,18 @@
         "CRIMPING TOOL + LAN TESTER"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69de1a93c0eff.webp",
-      "stock": 0,
+      "stock": 500,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T23:44:34.000Z",
+      "updatedAt": "2026-12-14T04:27:07.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -1596,17 +1640,19 @@
       "mrp": 849,
       "short": "CRIMPING TOOL + LAN TESTER",
       "categoryIds": [
-        "LEGACY-tools-testers"
+        "CAT01",
+        "CAT02"
       ],
       "categories": [
-        "Tools & Testers"
+        "CCTV Accessories",
+        "Networking Accessories"
       ]
     },
     {
       "id": "prod-134",
       "name": "CRIMPING TOOL [CAT7]",
       "sku": "ITS-TOOL-134",
-      "category": "Tools & Testers",
+      "category": "CCTV Accessories",
       "price": 445,
       "old_price": 499,
       "badge": "In Stock",
@@ -1617,18 +1663,18 @@
         "CRIMPING TOOL [CAT7]"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69d4aa77624ca.webp",
-      "stock": 0,
+      "stock": 500,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T23:44:55.000Z",
+      "updatedAt": "2026-12-14T04:27:31.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -1640,17 +1686,19 @@
       "mrp": 499,
       "short": "CRIMPING TOOL [CAT7]",
       "categoryIds": [
-        "LEGACY-tools-testers"
+        "CAT01",
+        "CAT02"
       ],
       "categories": [
-        "Tools & Testers"
+        "CCTV Accessories",
+        "Networking Accessories"
       ]
     },
     {
       "id": "prod-135",
       "name": "CRIMPING TOOL BOSI (2 WAY)",
       "sku": "ITS-TOOL-135",
-      "category": "Tools & Testers",
+      "category": "CCTV Accessories",
       "price": 280,
       "old_price": 299,
       "badge": "In Stock",
@@ -1661,18 +1709,18 @@
         "CRIMPING TOOL BOSI (2 WAY)"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e2f7cb32931.webp",
-      "stock": 0,
+      "stock": 500,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T23:45:17.000Z",
+      "updatedAt": "2026-12-14T04:27:57.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -1684,17 +1732,19 @@
       "mrp": 299,
       "short": "CRIMPING TOOL BOSI (2 WAY)",
       "categoryIds": [
-        "LEGACY-tools-testers"
+        "CAT01",
+        "CAT02"
       ],
       "categories": [
-        "Tools & Testers"
+        "CCTV Accessories",
+        "Networking Accessories"
       ]
     },
     {
       "id": "prod-136",
       "name": "CRIMPING TOOL {3 WAY BOSI }",
       "sku": "ITS-TOOL-136",
-      "category": "Tools & Testers",
+      "category": "CCTV Accessories",
       "price": 280,
       "old_price": 299,
       "badge": "In Stock",
@@ -1705,18 +1755,18 @@
         "CRIMPING TOOL {3 WAY BOSI }"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69d362c4dac98.webp",
-      "stock": 0,
+      "stock": 1000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T23:45:43.000Z",
+      "updatedAt": "2026-12-14T04:28:11.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -1728,17 +1778,19 @@
       "mrp": 299,
       "short": "CRIMPING TOOL {3 WAY BOSI }",
       "categoryIds": [
-        "LEGACY-tools-testers"
+        "CAT01",
+        "CAT02"
       ],
       "categories": [
-        "Tools & Testers"
+        "CCTV Accessories",
+        "Networking Accessories"
       ]
     },
     {
       "id": "prod-137",
       "name": "CRIMPING TOOL {HT210C CHINESE}",
       "sku": "ITS-TOOL-137",
-      "category": "Tools & Testers",
+      "category": "CCTV Accessories",
       "price": 275,
       "old_price": 299,
       "badge": "In Stock",
@@ -1749,18 +1801,18 @@
         "CRIMPING TOOL {HT210C CHINESE}"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69d3635b6037d.webp",
-      "stock": 0,
+      "stock": 500,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T23:45:58.000Z",
+      "updatedAt": "2026-12-14T04:34:57.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -1772,17 +1824,19 @@
       "mrp": 299,
       "short": "CRIMPING TOOL {HT210C CHINESE}",
       "categoryIds": [
-        "LEGACY-tools-testers"
+        "CAT01",
+        "CAT02"
       ],
       "categories": [
-        "Tools & Testers"
+        "CCTV Accessories",
+        "Networking Accessories"
       ]
     },
     {
       "id": "prod-138",
       "name": "CRIMPING TOOL {MEDIUM CUT}",
       "sku": "ITS-TOOL-138",
-      "category": "Tools & Testers",
+      "category": "CCTV Accessories",
       "price": 280,
       "old_price": 299,
       "badge": "In Stock",
@@ -1793,18 +1847,18 @@
         "CRIMPING TOOL {MEDIUM CUT}"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69d3656e55395.webp",
-      "stock": 0,
+      "stock": 1000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T23:46:20.000Z",
+      "updatedAt": "2026-12-14T04:34:57.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -1816,17 +1870,19 @@
       "mrp": 299,
       "short": "CRIMPING TOOL {MEDIUM CUT}",
       "categoryIds": [
-        "LEGACY-tools-testers"
+        "CAT01",
+        "CAT02"
       ],
       "categories": [
-        "Tools & Testers"
+        "CCTV Accessories",
+        "Networking Accessories"
       ]
     },
     {
       "id": "prod-139",
       "name": "CRIMPING TOOL {PASS THROUGH}",
       "sku": "ITS-TOOL-139",
-      "category": "Tools & Testers",
+      "category": "CCTV Accessories",
       "price": 385,
       "old_price": 29,
       "badge": "In Stock",
@@ -1837,18 +1893,18 @@
         "CRIMPING TOOL {PASS THROUGH}"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69d3671e2c43c.webp",
-      "stock": 0,
+      "stock": 500,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T23:50:26.000Z",
+      "updatedAt": "2026-12-14T04:34:57.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -1860,10 +1916,12 @@
       "mrp": 29,
       "short": "CRIMPING TOOL {PASS THROUGH}",
       "categoryIds": [
-        "LEGACY-tools-testers"
+        "CAT01",
+        "CAT02"
       ],
       "categories": [
-        "Tools & Testers"
+        "CCTV Accessories",
+        "Networking Accessories"
       ]
     },
     {
@@ -1881,18 +1939,18 @@
         "ANDROID TV BOX ( 4 + 32 GB )"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e1daf774182.webp",
-      "stock": 0,
-      "isActive": true,
+      "stock": 500,
+      "isActive": false,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T23:58:28.000Z",
+      "updatedAt": "2026-12-14T04:34:57.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -1914,7 +1972,7 @@
       "id": "prod-140",
       "name": "CROWN TOOL",
       "sku": "ITS-TOOL-140",
-      "category": "Tools & Testers",
+      "category": "CCTV Accessories",
       "price": 85,
       "old_price": 99,
       "badge": "In Stock",
@@ -1925,18 +1983,18 @@
         "CROWN TOOL"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69ad0f9376126.webp",
-      "stock": 0,
+      "stock": 500,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-11T00:00:11.000Z",
+      "updatedAt": "2026-12-14T04:34:57.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -1948,17 +2006,19 @@
       "mrp": 99,
       "short": "CROWN TOOL",
       "categoryIds": [
-        "LEGACY-tools-testers"
+        "CAT01",
+        "CAT02"
       ],
       "categories": [
-        "Tools & Testers"
+        "CCTV Accessories",
+        "Networking Accessories"
       ]
     },
     {
       "id": "prod-141",
       "name": "DATA CABLE (TYPEC-TYPEC)",
       "sku": "ITS-CAB-141",
-      "category": "Cables Range",
+      "category": "Computer Accessories",
       "price": 65,
       "old_price": 99,
       "badge": "In Stock",
@@ -1969,18 +2029,18 @@
         "DATA CABLE (TYPEC-TYPEC)"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69de1b747cffa.webp",
-      "stock": 0,
+      "stock": 500,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-11T00:01:20.000Z",
+      "updatedAt": "2026-12-14T04:34:57.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -1992,9 +2052,11 @@
       "mrp": 99,
       "short": "DATA CABLE (TYPEC-TYPEC)",
       "categoryIds": [
+        "CAT03",
         "CAT06"
       ],
       "categories": [
+        "Computer Accessories",
         "Cables Range"
       ]
     },
@@ -2002,7 +2064,7 @@
       "id": "prod-142",
       "name": "DATA CABLE TYPEC (NORMAL)",
       "sku": "ITS-CAB-142",
-      "category": "Cables Range",
+      "category": "Computer Accessories",
       "price": 60,
       "old_price": 99,
       "badge": "In Stock",
@@ -2013,18 +2075,18 @@
         "DATA CABLE TYPEC (NORMAL)"
       ],
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ7NcUhGVPtZiG6U2148LwXrqV6xgLwQ68HbtzbKLKzAg&s=10",
-      "stock": 0,
+      "stock": 500,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-11T00:08:22.000Z",
+      "updatedAt": "2026-12-14T04:34:57.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -2036,9 +2098,11 @@
       "mrp": 99,
       "short": "DATA CABLE TYPEC (NORMAL)",
       "categoryIds": [
+        "CAT03",
         "CAT06"
       ],
       "categories": [
+        "Computer Accessories",
         "Cables Range"
       ]
     },
@@ -2046,7 +2110,7 @@
       "id": "prod-143",
       "name": "DATA CABLE TYPEC (W-65 ELECTROLINE)",
       "sku": "ITS-CAB-143",
-      "category": "Cables Range",
+      "category": "Computer Accessories",
       "price": 65,
       "old_price": 99,
       "badge": "In Stock",
@@ -2057,18 +2121,18 @@
         "DATA CABLE TYPEC (W-65 ELECTROLINE)"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69de1ec477f7c.webp",
-      "stock": 0,
+      "stock": 500,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-11T00:10:23.000Z",
+      "updatedAt": "2026-12-14T04:34:57.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -2080,9 +2144,11 @@
       "mrp": 99,
       "short": "DATA CABLE TYPEC (W-65 ELECTROLINE)",
       "categoryIds": [
+        "CAT03",
         "CAT06"
       ],
       "categories": [
+        "Computer Accessories",
         "Cables Range"
       ]
     },
@@ -2090,7 +2156,7 @@
       "id": "prod-144",
       "name": "DC CABLE (HEAVY)",
       "sku": "ITS-CAB-144",
-      "category": "Cables Range",
+      "category": "CCTV Accessories",
       "price": 5,
       "old_price": 12,
       "badge": "In Stock",
@@ -2101,18 +2167,18 @@
         "DC CABLE (HEAVY)"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69de208a47b8a.webp",
-      "stock": 0,
+      "stock": 10000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-11T00:11:02.000Z",
+      "updatedAt": "2026-12-14T04:34:57.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -2124,17 +2190,19 @@
       "mrp": 12,
       "short": "DC CABLE (HEAVY)",
       "categoryIds": [
-        "CAT06"
+        "CAT01",
+        "CAT02"
       ],
       "categories": [
-        "Cables Range"
+        "CCTV Accessories",
+        "Networking Accessories"
       ]
     },
     {
       "id": "prod-145",
       "name": "DC CABLE (NORMAL)",
       "sku": "ITS-CAB-145",
-      "category": "Cables Range",
+      "category": "CCTV Accessories",
       "price": 5,
       "old_price": 10,
       "badge": "In Stock",
@@ -2145,18 +2213,18 @@
         "DC CABLE (NORMAL)"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69f078a6a5ad8.webp",
-      "stock": 0,
+      "stock": 10000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-11T00:11:09.000Z",
+      "updatedAt": "2026-12-14T04:34:57.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -2168,17 +2236,19 @@
       "mrp": 10,
       "short": "DC CABLE (NORMAL)",
       "categoryIds": [
-        "CAT06"
+        "CAT01",
+        "CAT02"
       ],
       "categories": [
-        "Cables Range"
+        "CCTV Accessories",
+        "Networking Accessories"
       ]
     },
     {
       "id": "prod-146",
       "name": "DC SCREW {GREEN}",
       "sku": "ITS-ACC-146",
-      "category": "Computer Accessories",
+      "category": "CCTV Accessories",
       "price": 5,
       "old_price": 10,
       "badge": "In Stock",
@@ -2189,18 +2259,18 @@
         "DC SCREW {GREEN}"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e33e27eb3d8.webp",
-      "stock": 0,
+      "stock": 10000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-11T00:11:24.000Z",
+      "updatedAt": "2026-12-14T04:34:57.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -2212,17 +2282,19 @@
       "mrp": 10,
       "short": "DC SCREW {GREEN}",
       "categoryIds": [
-        "CAT03"
+        "CAT01",
+        "CAT02"
       ],
       "categories": [
-        "Computer Accessories"
+        "CCTV Accessories",
+        "Networking Accessories"
       ]
     },
     {
       "id": "prod-147",
       "name": "DESKTOP ON/OFF SWITCH",
       "sku": "ITS-CAB-147",
-      "category": "Cables Range",
+      "category": "CCTV Accessories",
       "price": 10,
       "old_price": 20,
       "badge": "In Stock",
@@ -2233,18 +2305,18 @@
         "DESKTOP ON/OFF SWITCH"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69de1cffa14e5.webp",
-      "stock": 0,
+      "stock": 10000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-11T02:00:07.000Z",
+      "updatedAt": "2026-12-14T04:34:57.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -2256,17 +2328,19 @@
       "mrp": 20,
       "short": "DESKTOP ON/OFF SWITCH",
       "categoryIds": [
-        "CAT06"
+        "CAT01",
+        "CAT03"
       ],
       "categories": [
-        "Cables Range"
+        "CCTV Accessories",
+        "Computer Accessories"
       ]
     },
     {
       "id": "prod-149",
       "name": "DP CABLE (3 MTR)",
       "sku": "ITS-CAB-149",
-      "category": "Cables Range",
+      "category": "Computer Accessories",
       "price": 200,
       "old_price": 249,
       "badge": "In Stock",
@@ -2277,18 +2351,18 @@
         "DP CABLE (3 MTR)"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69d36e5a8ed26.webp",
-      "stock": 0,
-      "isActive": true,
+      "stock": 500,
+      "isActive": false,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-11T02:01:07.000Z",
+      "updatedAt": "2026-12-14T04:34:57.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -2300,9 +2374,11 @@
       "mrp": 249,
       "short": "DP CABLE (3 MTR)",
       "categoryIds": [
+        "CAT03",
         "CAT06"
       ],
       "categories": [
+        "Computer Accessories",
         "Cables Range"
       ]
     },
@@ -2321,18 +2397,18 @@
         "ANDROID TV BOX ( 4 + 64 GB )"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e1daf774182.webp",
-      "stock": 0,
-      "isActive": true,
+      "stock": 500,
+      "isActive": false,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-11T02:01:19.000Z",
+      "updatedAt": "2026-12-14T04:34:57.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -2354,7 +2430,7 @@
       "id": "prod-150",
       "name": "DP CABLE (10 MTR)",
       "sku": "ITS-CAB-150",
-      "category": "Cables Range",
+      "category": "Computer Accessories",
       "price": 566,
       "old_price": 599,
       "badge": "In Stock",
@@ -2365,18 +2441,18 @@
         "DP CABLE (10 MTR)"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69d36f1152ec8.webp",
-      "stock": 0,
-      "isActive": true,
+      "stock": 500,
+      "isActive": false,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-11T02:01:37.000Z",
+      "updatedAt": "2026-12-14T04:34:57.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -2388,9 +2464,11 @@
       "mrp": 599,
       "short": "DP CABLE (10 MTR)",
       "categoryIds": [
+        "CAT03",
         "CAT06"
       ],
       "categories": [
+        "Computer Accessories",
         "Cables Range"
       ]
     },
@@ -2398,7 +2476,7 @@
       "id": "prod-151",
       "name": "DP TO DP CABLE (5 MTR)",
       "sku": "ITS-CAB-151",
-      "category": "Cables Range",
+      "category": "Computer Accessories",
       "price": 270,
       "old_price": 399,
       "badge": "In Stock",
@@ -2409,18 +2487,18 @@
         "DP TO DP CABLE (5 MTR)"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e33d50aa2ce.webp",
-      "stock": 0,
-      "isActive": true,
+      "stock": 500,
+      "isActive": false,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-11T02:01:55.000Z",
+      "updatedAt": "2026-12-14T04:34:57.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -2432,9 +2510,11 @@
       "mrp": 399,
       "short": "DP TO DP CABLE (5 MTR)",
       "categoryIds": [
+        "CAT03",
         "CAT06"
       ],
       "categories": [
+        "Computer Accessories",
         "Cables Range"
       ]
     },
@@ -2442,7 +2522,7 @@
       "id": "prod-152",
       "name": "DP TO DP CABLE {1.5 MTR}",
       "sku": "ITS-CAB-152",
-      "category": "Cables Range",
+      "category": "Computer Accessories",
       "price": 76,
       "old_price": 99,
       "badge": "In Stock",
@@ -2453,18 +2533,18 @@
         "DP TO DP CABLE {1.5 MTR}"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69de2407adb45.webp",
-      "stock": 0,
+      "stock": 1000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-11T02:02:12.000Z",
+      "updatedAt": "2026-12-14T04:34:57.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -2476,9 +2556,11 @@
       "mrp": 99,
       "short": "DP TO DP CABLE {1.5 MTR}",
       "categoryIds": [
+        "CAT03",
         "CAT06"
       ],
       "categories": [
+        "Computer Accessories",
         "Cables Range"
       ]
     },
@@ -2486,7 +2568,7 @@
       "id": "prod-153",
       "name": "DP TO DVI {CABLE TYPE}",
       "sku": "ITS-CAB-153",
-      "category": "Cables Range",
+      "category": "CCTV Accessories",
       "price": 135,
       "old_price": 199,
       "badge": "In Stock",
@@ -2497,18 +2579,18 @@
         "DP TO DVI {CABLE TYPE}"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69d3785c87b6d.webp",
-      "stock": 0,
+      "stock": 500,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-11T02:02:41.000Z",
+      "updatedAt": "2026-12-14T04:34:57.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -2520,17 +2602,19 @@
       "mrp": 199,
       "short": "DP TO DVI {CABLE TYPE}",
       "categoryIds": [
-        "CAT06"
+        "CAT01",
+        "CAT03"
       ],
       "categories": [
-        "Cables Range"
+        "CCTV Accessories",
+        "Computer Accessories"
       ]
     },
     {
       "id": "prod-154",
       "name": "DP TO HDMI CABLE (3 MTR)",
       "sku": "ITS-CAB-154",
-      "category": "Cables Range",
+      "category": "CCTV Accessories",
       "price": 180,
       "old_price": 299,
       "badge": "In Stock",
@@ -2541,18 +2625,18 @@
         "DP TO HDMI CABLE (3 MTR)"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e33cd99ee99.webp",
-      "stock": 0,
-      "isActive": true,
+      "stock": 500,
+      "isActive": false,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-11T02:03:27.000Z",
+      "updatedAt": "2026-12-14T04:35:54.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -2564,17 +2648,19 @@
       "mrp": 299,
       "short": "DP TO HDMI CABLE (3 MTR)",
       "categoryIds": [
-        "CAT06"
+        "CAT01",
+        "CAT03"
       ],
       "categories": [
-        "Cables Range"
+        "CCTV Accessories",
+        "Computer Accessories"
       ]
     },
     {
       "id": "prod-155",
       "name": "DP TO HDMI {CONVERTER}",
       "sku": "ITS-CAB-155",
-      "category": "Cables Range",
+      "category": "CCTV Accessories",
       "price": 65,
       "old_price": 99,
       "badge": "In Stock",
@@ -2585,18 +2671,18 @@
         "DP TO HDMI {CONVERTER}"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69d381caa6992.webp",
-      "stock": 0,
+      "stock": 1000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-11T02:06:43.000Z",
+      "updatedAt": "2026-12-14T04:35:45.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -2608,17 +2694,19 @@
       "mrp": 99,
       "short": "DP TO HDMI {CONVERTER}",
       "categoryIds": [
-        "CAT06"
+        "CAT01",
+        "CAT03"
       ],
       "categories": [
-        "Cables Range"
+        "CCTV Accessories",
+        "Computer Accessories"
       ]
     },
     {
       "id": "prod-156",
       "name": "DP TO HDMI “CABLE“ (1.8 MTR)",
       "sku": "ITS-CAB-156",
-      "category": "Cables Range",
+      "category": "CCTV Accessories",
       "price": 90,
       "old_price": 149,
       "badge": "In Stock",
@@ -2629,18 +2717,18 @@
         "DP TO HDMI “CABLE“ (1.8 MTR)"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69d4a9922adf1.webp",
-      "stock": 0,
+      "stock": 1000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-11T02:06:58.000Z",
+      "updatedAt": "2026-12-14T04:36:08.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -2652,17 +2740,19 @@
       "mrp": 149,
       "short": "DP TO HDMI “CABLE“ (1.8 MTR)",
       "categoryIds": [
-        "CAT06"
+        "CAT01",
+        "CAT03"
       ],
       "categories": [
-        "Cables Range"
+        "CCTV Accessories",
+        "Computer Accessories"
       ]
     },
     {
       "id": "prod-157",
       "name": "DP TO VGA (CABLE 1.8 MTR)",
       "sku": "ITS-CAB-157",
-      "category": "Cables Range",
+      "category": "CCTV Accessories",
       "price": 160,
       "old_price": 199,
       "badge": "In Stock",
@@ -2673,18 +2763,18 @@
         "DP TO VGA (CABLE 1.8 MTR)"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e35d648ade4.webp",
-      "stock": 0,
+      "stock": 1000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-11T02:08:08.000Z",
+      "updatedAt": "2026-12-14T04:36:34.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -2696,17 +2786,19 @@
       "mrp": 199,
       "short": "DP TO VGA (CABLE 1.8 MTR)",
       "categoryIds": [
-        "CAT06"
+        "CAT01",
+        "CAT03"
       ],
       "categories": [
-        "Cables Range"
+        "CCTV Accessories",
+        "Computer Accessories"
       ]
     },
     {
       "id": "prod-158",
       "name": "DP TO VGA {CONVERTER}",
       "sku": "ITS-CAB-158",
-      "category": "Cables Range",
+      "category": "CCTV Accessories",
       "price": 92,
       "old_price": 99,
       "badge": "In Stock",
@@ -2717,18 +2809,18 @@
         "DP TO VGA {CONVERTER}"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69d384cf10f6f.webp",
-      "stock": 0,
+      "stock": 1000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-11T02:07:57.000Z",
+      "updatedAt": "2026-12-14T04:36:50.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -2740,10 +2832,12 @@
       "mrp": 99,
       "short": "DP TO VGA {CONVERTER}",
       "categoryIds": [
-        "CAT06"
+        "CAT01",
+        "CAT03"
       ],
       "categories": [
-        "Cables Range"
+        "CCTV Accessories",
+        "Computer Accessories"
       ]
     },
     {
@@ -5851,7 +5945,7 @@
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-09T06:17:43.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
@@ -5895,7 +5989,7 @@
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-09T06:17:43.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
@@ -5939,7 +6033,7 @@
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-09T06:17:43.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
@@ -5983,7 +6077,7 @@
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-09T06:17:43.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
@@ -6027,7 +6121,7 @@
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-09T06:17:43.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
@@ -6071,7 +6165,7 @@
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-09T06:17:43.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
@@ -6115,7 +6209,7 @@
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-09T06:17:43.000Z",
+      "updatedAt": "2026-12-14T04:34:57.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
@@ -6159,7 +6253,7 @@
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-09T06:17:43.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
@@ -6203,7 +6297,7 @@
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-09T06:17:43.000Z",
+      "updatedAt": "2026-12-14T04:34:57.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
@@ -6247,7 +6341,7 @@
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-09T06:17:43.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
@@ -6291,7 +6385,7 @@
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-09T06:17:43.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
@@ -6335,7 +6429,7 @@
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-09T06:17:43.000Z",
+      "updatedAt": "2026-12-14T04:22:14.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
@@ -27598,5 +27692,5 @@
     "lowStockLimit": 10,
     "globalCashbackPercent": 2
   },
-  "updatedAt": "2026-12-14T09:34:49.617Z"
+  "updatedAt": "2026-12-14T10:17:36.331Z"
 }

@@ -76,10 +76,15 @@ export default function CustomersView({
     setCustomers?.(nextCustomers);
   };
 
+  const getCustomerApiHeaders = () => ({
+    Authorization: `Bearer ${localStorage.getItem('admin_token') || ''}`,
+    'Content-Type': 'application/json',
+  });
+
   const updateCustomerRecord = async (id, changes) => {
     const response = await apiFetch(`/api/auth/users/${encodeURIComponent(id)}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getCustomerApiHeaders(),
       body: JSON.stringify(changes),
     });
     const payload = await response.json();
@@ -150,7 +155,10 @@ export default function CustomersView({
     const custId = deletingCustomer._id;
     const custName = deletingCustomer.name;
     try {
-      const response = await apiFetch(`/api/auth/users/${encodeURIComponent(custId)}`, { method: 'DELETE' });
+      const response = await apiFetch(`/api/auth/users/${encodeURIComponent(custId)}`, {
+        method: 'DELETE',
+        headers: getCustomerApiHeaders(),
+      });
       const payload = await response.json();
       if (!response.ok || !payload.success) {
         throw new Error(payload.message || `Customer deletion failed (${response.status})`);
@@ -182,7 +190,7 @@ export default function CustomersView({
     try {
       const response = await apiFetch('/api/auth/users', {
         method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getCustomerApiHeaders(),
         body: JSON.stringify({ ids: selectedCustomerIds }),
       });
       const payload = await response.json();
@@ -221,7 +229,7 @@ export default function CustomersView({
     try {
       const response = await apiFetch('/api/auth/users/import', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getCustomerApiHeaders(),
         body: JSON.stringify({ users: updates }),
       });
       const payload = await response.json();
@@ -636,30 +644,27 @@ export default function CustomersView({
           onClose={() => setShowImportModal(false)}
           type="customers"
           onImportSuccess={async (importedRows) => {
-            try {
-              const response = await apiFetch('/api/auth/users/import', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ users: importedRows }),
-              });
-              const payload = await response.json();
-              if (!response.ok || !payload.success || !Array.isArray(payload.users)) {
-                throw new Error(payload.message || `Customer import failed (${response.status})`);
-              }
-              const next = [...localCustomers];
-              payload.users.forEach((user) => {
-                const index = next.findIndex(customer =>
-                  customer._id === user._id ||
-                  (customer.email && user.email && customer.email.toLowerCase() === user.email.toLowerCase())
-                );
-                if (index < 0) next.push(user);
-                else next[index] = { ...next[index], ...user };
-              });
-              persistCustomers(next);
-              showToast(`${payload.users.length} customer(s) imported to the database.`);
-            } catch (error) {
-              showToast(error.message || 'Customer import failed.', 'error');
+            const response = await apiFetch('/api/auth/users/import', {
+              method: 'POST',
+              headers: getCustomerApiHeaders(),
+              body: JSON.stringify({ users: importedRows }),
+            });
+            const payload = await response.json();
+            if (!response.ok || !payload.success || !Array.isArray(payload.users)) {
+              throw new Error(payload.message || `Customer import failed (${response.status})`);
             }
+            const next = [...localCustomers];
+            payload.users.forEach((user) => {
+              const index = next.findIndex(customer =>
+                customer._id === user._id ||
+                (customer.email && user.email && customer.email.toLowerCase() === user.email.toLowerCase())
+              );
+              if (index < 0) next.push(user);
+              else next[index] = { ...next[index], ...user };
+            });
+            persistCustomers(next);
+            showToast(`${payload.users.length} customer(s) saved to the database.`);
+            return { handled: true };
           }}
           sampleTemplate={sampleCustomerTemplate}
           sampleColumns={customerExportColumns}
