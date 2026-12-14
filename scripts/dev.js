@@ -15,14 +15,14 @@ const DEFAULT_BACKEND_PORT = 3005
 const FRONTEND_PORT = 5173
 const ADMIN_PORT = 4173
 
-const waitForBackend = async (port, backend, timeoutMs = 25000) => {
+const waitForBackend = async (port, backend, timeoutMs = 120000) => {
   const startedAt = Date.now()
 
   while (Date.now() - startedAt < timeoutMs) {
     if (backend.exitCode !== null || backend.signalCode !== null) return false
 
     try {
-      const response = await fetch(`http://localhost:${port}/api/health`)
+      const response = await fetch(`http://127.0.0.1:${port}/api/health`)
       if (response.ok) return true
     } catch {
       // backend is still starting up; keep waiting
@@ -68,7 +68,7 @@ const startDevServers = async () => {
 
   const backendReady = await waitForBackend(backendPort, backend)
   if (!backendReady) {
-    console.error(`[dev] Backend did not become healthy on ${backendTarget}`)
+    console.error(`[dev] Backend did not become healthy on ${backendTarget} within 120 seconds`)
     if (backend.exitCode === null && backend.signalCode === null) backend.kill('SIGTERM')
     process.exit(1)
   }

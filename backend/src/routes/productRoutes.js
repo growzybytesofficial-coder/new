@@ -4,7 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import { v2 as cloudinary } from 'cloudinary';
 import ProductImage from '../models/ProductImage.js';
-import { getPool, query } from '../config/db.js';
+import { getPool, query, withCatalogWriteLock } from '../config/db.js';
 import { protect } from '../middleware/authMiddleware.js';
 import { adminOrManager } from '../middleware/adminMiddleware.js';
 
@@ -115,7 +115,28 @@ const isProductActive = (product) => ![false, 0, '0', 'false'].includes(
 
 const readSharedCatalog = async () => {
   const [rows] = await query('SELECT * FROM products ORDER BY id');
-  if (rows.length) return rows.map(normalizeDatabaseProduct);
+  if (rows.length) {
+    const [assignments] = await query(
+      `SELECT pc.productId, c.id, c.name FROM product_categories pc
+       JOIN categories c ON c.id = pc.categoryId ORDER BY c.displayOrder, c.name`
+    );
+    const byProduct = new Map();
+    for (const assignment of assignments) {
+      const items = byProduct.get(String(assignment.productId)) || [];
+      items.push({ id: assignment.id, name: assignment.name });
+      byProduct.set(String(assignment.productId), items);
+    }
+    return rows.map((row) => {
+      const product = normalizeDatabaseProduct(row);
+      const assigned = byProduct.get(String(product.id)) || [];
+      return {
+        ...product,
+        categoryIds: assigned.map((category) => category.id),
+        categories: assigned.length ? assigned.map((category) => category.name) : (product.category ? [product.category] : []),
+        category: assigned[0]?.name || product.category || '',
+      };
+    });
+  }
 
   return readFileCatalog();
 };
@@ -145,6 +166,39 @@ const syncDatabaseCatalog = async (products) => {
       const stock = stockProvided ? Number(product.stock) : 0;
       if (stockProvided && (!Number.isInteger(stock) || stock < 0)) {
         throw new Error(`Product ${product.id} has an invalid stock value`);
+      }
+
+      const hasCategoryIds = Object.prototype.hasOwnProperty.call(product, 'categoryIds');
+      let categoryIds = [];
+      let primaryCategory = String(product.category || '');
+      if (hasCategoryIds) {
+        if (!Array.isArray(product.categoryIds) || product.categoryIds.some((id) => typeof id !== 'string' || !id.trim())) {
+          const error = new Error(`Product ${product.id} has invalid category IDs`);
+          error.statusCode = 400;
+          throw error;
+        }
+        categoryIds = [...new Set(product.categoryIds.map((id) => id.trim()))];
+        if (!categoryIds.length) primaryCategory = '';
+        if (categoryIds.length) {
+          const [categoryRows] = await connection.execute(
+            `SELECT id, name FROM categories WHERE id IN (${categoryIds.map(() => '?').join(',')})`,
+            categoryIds
+          );
+          if (categoryRows.length !== categoryIds.length) {
+            const error = new Error(`Product ${product.id} includes an unknown category`);
+            error.statusCode = 400;
+            throw error;
+          }
+          const categoryById = new Map(categoryRows.map((category) => [category.id, category]));
+          const seenCategoryNames = new Set();
+          categoryIds = categoryIds.filter((id) => {
+            const key = categoryById.get(id)?.name.trim().toLowerCase();
+            if (!key || seenCategoryNames.has(key)) return false;
+            seenCategoryNames.add(key);
+            return true;
+          });
+          primaryCategory = categoryById.get(categoryIds[0])?.name || primaryCategory;
+        }
       }
 
       await connection.execute(
@@ -187,7 +241,7 @@ const syncDatabaseCatalog = async (products) => {
           product.id,
           String(product.name || ''),
           String(product.sku || ''),
-          String(product.category || ''),
+          primaryCategory,
           price,
           product.oldPrice ?? product.old_price ?? null,
           product.purchaseRate ?? null,
@@ -220,6 +274,13 @@ const syncDatabaseCatalog = async (products) => {
           Object.prototype.hasOwnProperty.call(product, 'seoKeywords') || Object.prototype.hasOwnProperty.call(product, 'seo_keywords') ? 1 : 0,
         ]
       );
+
+      if (hasCategoryIds) {
+        await connection.execute('DELETE FROM product_categories WHERE productId = ?', [String(product.id)]);
+        for (const categoryId of categoryIds) {
+          await connection.execute('INSERT INTO product_categories (productId, categoryId) VALUES (?, ?)', [String(product.id), categoryId]);
+        }
+      }
     }
 
     const productIds = products.map((product) => String(product.id));
@@ -321,12 +382,8 @@ router.get('/images', async (req, res) => {
 // GET /api/products/categories - Get unique list of product categories
 router.get('/categories', async (req, res) => {
   try {
-    const liveProducts = await readSharedCatalog();
-    const categoriesSet = new Set();
-    liveProducts.filter(isProductActive).forEach((p) => {
-      if (p.category) categoriesSet.add(p.category);
-    });
-    const categories = ['All', ...Array.from(categoriesSet).sort()];
+    const [rows] = await query("SELECT MIN(id) AS id, name, status, MIN(displayOrder) AS displayOrder FROM categories WHERE status = 'Active' GROUP BY LOWER(TRIM(name)), name, status ORDER BY MIN(displayOrder), name");
+    const categories = ['All', ...rows.map((category) => category.name)];
     res.status(200).json({
       success: true,
       categories,
@@ -454,7 +511,7 @@ router.post('/sync', protect, adminOrManager, async (req, res) => {
       });
     }
 
-    await syncDatabaseCatalog(incomingProducts);
+    await withCatalogWriteLock(() => syncDatabaseCatalog(incomingProducts));
     const syncedProducts = await readSharedCatalog();
     if (!writeSharedCatalog(syncedProducts)) {
       console.warn('Product catalog synced to MySQL but its JSON snapshot could not be updated');
@@ -468,7 +525,7 @@ router.post('/sync', protect, adminOrManager, async (req, res) => {
     });
   } catch (error) {
     console.error('Unable to sync product catalog:', error.message);
-    res.status(500).json({ success: false, message: 'Failed to sync products', error: error.message });
+    res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Failed to sync products', error: error.message });
   }
 });
 
@@ -482,7 +539,7 @@ router.get('/', async (req, res) => {
 
     if (category && category.toLowerCase() !== 'all') {
       const targetCat = category.toLowerCase();
-      filtered = filtered.filter((p) => p.category && p.category.toLowerCase() === targetCat);
+      filtered = filtered.filter((p) => (p.categories || [p.category]).some((name) => String(name).toLowerCase() === targetCat));
     }
 
     if (section) {
@@ -499,7 +556,7 @@ router.get('/', async (req, res) => {
         (p) =>
           (p.name && p.name.toLowerCase().includes(q)) ||
           (p.sku && p.sku.toLowerCase().includes(q)) ||
-          (p.category && p.category.toLowerCase().includes(q)) ||
+          ((p.categories || [p.category]).some((name) => String(name).toLowerCase().includes(q))) ||
           (p.description && p.description.toLowerCase().includes(q))
       );
     }

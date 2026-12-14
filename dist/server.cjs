@@ -362,6 +362,13 @@ var initializeSchema = async () => {
       updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       INDEX products_sku (sku)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS categories (
+      id VARCHAR(191) PRIMARY KEY,
+      name VARCHAR(255) NOT NULL,
+      status VARCHAR(32) NOT NULL DEFAULT 'Active',
+      displayOrder INT NOT NULL DEFAULT 0,
+      INDEX categories_name (name)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
     `CREATE TABLE IF NOT EXISTS orders (
       id VARCHAR(64) PRIMARY KEY,
       orderId VARCHAR(64) NOT NULL UNIQUE,
@@ -522,6 +529,15 @@ var initializeSchema = async () => {
   if (!idIsUnique) {
     await pool.query("ALTER TABLE products ADD UNIQUE INDEX products_id_unique (id)");
   }
+  await pool.query(`CREATE TABLE IF NOT EXISTS product_categories (
+    productId VARCHAR(191) NOT NULL,
+    categoryId VARCHAR(191) NOT NULL,
+    createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (productId, categoryId),
+    INDEX product_categories_category (categoryId),
+    CONSTRAINT fk_product_categories_product FOREIGN KEY (productId) REFERENCES products(id) ON DELETE CASCADE,
+    CONSTRAINT fk_product_categories_category FOREIGN KEY (categoryId) REFERENCES categories(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
   const legacyColumnMappings = [
     ["name", "product_name"],
     ["sku", "sku_code"],
@@ -536,6 +552,91 @@ var initializeSchema = async () => {
          WHERE (\`${target}\` IS NULL OR \`${target}\` = '') AND \`${source}\` IS NOT NULL`
       );
     }
+  }
+};
+var migrateProductCategories = async () => {
+  const [stateRows] = await pool.execute("SELECT state FROM admin_state WHERE id = 1 LIMIT 1");
+  let stateCategories = [];
+  if (stateRows.length) {
+    const state = typeof stateRows[0].state === "string" ? JSON.parse(stateRows[0].state) : stateRows[0].state;
+    stateCategories = Array.isArray(state?.categories) ? state.categories : [];
+  }
+  for (const category of stateCategories) {
+    const id = String(category?.id || "").trim();
+    const name = String(category?.name || "").trim();
+    if (!id || !name) continue;
+    await pool.execute(
+      `INSERT INTO categories (id, name, status, displayOrder) VALUES (?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE name = VALUES(name), status = VALUES(status), displayOrder = VALUES(displayOrder)`,
+      [id, name, category.status || "Active", Number(category.displayOrder) || 0]
+    );
+  }
+  const [products] = await pool.execute("SELECT id, category FROM products WHERE TRIM(category) <> ''");
+  for (const product of products) {
+    const name = String(product.category).trim();
+    const [matches] = await pool.execute("SELECT id FROM categories WHERE LOWER(name) = LOWER(?) LIMIT 1", [name]);
+    let categoryId = matches[0]?.id;
+    if (!categoryId) {
+      categoryId = `LEGACY-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "").slice(0, 180) || "category"}`;
+      await pool.execute("INSERT IGNORE INTO categories (id, name, status) VALUES (?, ?, 'Active')", [categoryId, name]);
+    }
+    await pool.execute("INSERT IGNORE INTO product_categories (productId, categoryId) VALUES (?, ?)", [product.id, categoryId]);
+  }
+};
+var syncCategoryCatalog = async (categories) => {
+  if (!Array.isArray(categories)) throw new Error("Categories must be an array");
+  const connection = await getPool().getConnection();
+  try {
+    await connection.beginTransaction();
+    const incomingIds = [];
+    for (const category of categories) {
+      const id = String(category?.id || "").trim();
+      const name = String(category?.name || "").trim();
+      if (!id || !name) continue;
+      incomingIds.push(id);
+      const [existing] = await connection.execute("SELECT name FROM categories WHERE id = ? LIMIT 1", [id]);
+      const oldName = String(existing[0]?.name || "").trim();
+      if (oldName && oldName.toLowerCase() !== name.toLowerCase()) {
+        await connection.execute("UPDATE products SET category = ? WHERE category = ?", [name, oldName]);
+      }
+      await connection.execute(
+        `INSERT INTO categories (id, name, status, displayOrder) VALUES (?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE name = VALUES(name), status = VALUES(status), displayOrder = VALUES(displayOrder)`,
+        [id, name, category.status || "Active", Number(category.displayOrder) || 0]
+      );
+    }
+    const canonicalByName = /* @__PURE__ */ new Map();
+    for (const category of categories) {
+      const id = String(category?.id || "").trim();
+      const name = String(category?.name || "").trim();
+      const key = name.toLowerCase();
+      if (id && key && !canonicalByName.has(key)) canonicalByName.set(key, id);
+    }
+    const [storedCategories] = await connection.execute("SELECT id, name FROM categories");
+    for (const stored of storedCategories) {
+      const canonicalId = canonicalByName.get(String(stored.name || "").trim().toLowerCase());
+      if (!canonicalId || canonicalId === stored.id) continue;
+      await connection.execute(
+        `INSERT IGNORE INTO product_categories (productId, categoryId)
+         SELECT productId, ? FROM product_categories WHERE categoryId = ?`,
+        [canonicalId, stored.id]
+      );
+      await connection.execute("DELETE FROM product_categories WHERE categoryId = ?", [stored.id]);
+    }
+    if (incomingIds.length) {
+      await connection.execute(
+        `UPDATE categories c SET status = 'Inactive'
+         WHERE c.id NOT IN (${incomingIds.map(() => "?").join(",")})
+           AND NOT EXISTS (SELECT 1 FROM product_categories pc WHERE pc.categoryId = c.id)`,
+        incomingIds
+      );
+    }
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
   }
 };
 var connectDB = async () => {
@@ -560,6 +661,7 @@ var connectDB = async () => {
     await pool.query("SELECT 1");
     await initializeSchema();
     await migrateLegacyData();
+    await migrateProductCategories();
     console.log(`MySQL Connected: ${DB_HOST}:${DB_PORT}/${DB_NAME}`);
   } catch (error) {
     await closeDB();
@@ -1626,7 +1728,28 @@ var isProductActive = (product) => ![false, 0, "0", "false"].includes(
 );
 var readSharedCatalog = async () => {
   const [rows] = await query("SELECT * FROM products ORDER BY id");
-  if (rows.length) return rows.map(normalizeDatabaseProduct);
+  if (rows.length) {
+    const [assignments] = await query(
+      `SELECT pc.productId, c.id, c.name FROM product_categories pc
+       JOIN categories c ON c.id = pc.categoryId ORDER BY c.displayOrder, c.name`
+    );
+    const byProduct = /* @__PURE__ */ new Map();
+    for (const assignment of assignments) {
+      const items = byProduct.get(String(assignment.productId)) || [];
+      items.push({ id: assignment.id, name: assignment.name });
+      byProduct.set(String(assignment.productId), items);
+    }
+    return rows.map((row) => {
+      const product = normalizeDatabaseProduct(row);
+      const assigned = byProduct.get(String(product.id)) || [];
+      return {
+        ...product,
+        categoryIds: assigned.map((category) => category.id),
+        categories: assigned.length ? assigned.map((category) => category.name) : product.category ? [product.category] : [],
+        category: assigned[0]?.name || product.category || ""
+      };
+    });
+  }
   return readFileCatalog();
 };
 var writeSharedCatalog = (products) => {
@@ -1652,6 +1775,38 @@ var syncDatabaseCatalog = async (products) => {
       const stock = stockProvided ? Number(product.stock) : 0;
       if (stockProvided && (!Number.isInteger(stock) || stock < 0)) {
         throw new Error(`Product ${product.id} has an invalid stock value`);
+      }
+      const hasCategoryIds = Object.prototype.hasOwnProperty.call(product, "categoryIds");
+      let categoryIds = [];
+      let primaryCategory = String(product.category || "");
+      if (hasCategoryIds) {
+        if (!Array.isArray(product.categoryIds) || product.categoryIds.some((id) => typeof id !== "string" || !id.trim())) {
+          const error = new Error(`Product ${product.id} has invalid category IDs`);
+          error.statusCode = 400;
+          throw error;
+        }
+        categoryIds = [...new Set(product.categoryIds.map((id) => id.trim()))];
+        if (!categoryIds.length) primaryCategory = "";
+        if (categoryIds.length) {
+          const [categoryRows] = await connection.execute(
+            `SELECT id, name FROM categories WHERE id IN (${categoryIds.map(() => "?").join(",")})`,
+            categoryIds
+          );
+          if (categoryRows.length !== categoryIds.length) {
+            const error = new Error(`Product ${product.id} includes an unknown category`);
+            error.statusCode = 400;
+            throw error;
+          }
+          const categoryById = new Map(categoryRows.map((category) => [category.id, category]));
+          const seenCategoryNames = /* @__PURE__ */ new Set();
+          categoryIds = categoryIds.filter((id) => {
+            const key = categoryById.get(id)?.name.trim().toLowerCase();
+            if (!key || seenCategoryNames.has(key)) return false;
+            seenCategoryNames.add(key);
+            return true;
+          });
+          primaryCategory = categoryById.get(categoryIds[0])?.name || primaryCategory;
+        }
       }
       await connection.execute(
         `INSERT INTO products
@@ -1693,7 +1848,7 @@ var syncDatabaseCatalog = async (products) => {
           product.id,
           String(product.name || ""),
           String(product.sku || ""),
-          String(product.category || ""),
+          primaryCategory,
           price,
           product.oldPrice ?? product.old_price ?? null,
           product.purchaseRate ?? null,
@@ -1726,6 +1881,12 @@ var syncDatabaseCatalog = async (products) => {
           Object.prototype.hasOwnProperty.call(product, "seoKeywords") || Object.prototype.hasOwnProperty.call(product, "seo_keywords") ? 1 : 0
         ]
       );
+      if (hasCategoryIds) {
+        await connection.execute("DELETE FROM product_categories WHERE productId = ?", [String(product.id)]);
+        for (const categoryId of categoryIds) {
+          await connection.execute("INSERT INTO product_categories (productId, categoryId) VALUES (?, ?)", [String(product.id), categoryId]);
+        }
+      }
     }
     const productIds = products.map((product) => String(product.id));
     if (productIds.length) {
@@ -1813,12 +1974,8 @@ router2.get("/images", async (req, res) => {
 });
 router2.get("/categories", async (req, res) => {
   try {
-    const liveProducts = await readSharedCatalog();
-    const categoriesSet = /* @__PURE__ */ new Set();
-    liveProducts.filter(isProductActive).forEach((p) => {
-      if (p.category) categoriesSet.add(p.category);
-    });
-    const categories = ["All", ...Array.from(categoriesSet).sort()];
+    const [rows] = await query("SELECT MIN(id) AS id, name, status, MIN(displayOrder) AS displayOrder FROM categories WHERE status = 'Active' GROUP BY LOWER(TRIM(name)), name, status ORDER BY MIN(displayOrder), name");
+    const categories = ["All", ...rows.map((category) => category.name)];
     res.status(200).json({
       success: true,
       categories
@@ -1922,7 +2079,7 @@ router2.post("/sync", protect, adminOrManager, async (req, res) => {
     });
   } catch (error) {
     console.error("Unable to sync product catalog:", error.message);
-    res.status(500).json({ success: false, message: "Failed to sync products", error: error.message });
+    res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : "Failed to sync products", error: error.message });
   }
 });
 router2.get("/", async (req, res) => {
@@ -1933,7 +2090,7 @@ router2.get("/", async (req, res) => {
     let filtered = liveProducts.filter(isProductActive);
     if (category && category.toLowerCase() !== "all") {
       const targetCat = category.toLowerCase();
-      filtered = filtered.filter((p) => p.category && p.category.toLowerCase() === targetCat);
+      filtered = filtered.filter((p) => (p.categories || [p.category]).some((name) => String(name).toLowerCase() === targetCat));
     }
     if (section) {
       filtered = filtered.filter((p) => p.section === section);
@@ -1944,7 +2101,7 @@ router2.get("/", async (req, res) => {
     if (search) {
       const q = search.toLowerCase().trim();
       filtered = filtered.filter(
-        (p) => p.name && p.name.toLowerCase().includes(q) || p.sku && p.sku.toLowerCase().includes(q) || p.category && p.category.toLowerCase().includes(q) || p.description && p.description.toLowerCase().includes(q)
+        (p) => p.name && p.name.toLowerCase().includes(q) || p.sku && p.sku.toLowerCase().includes(q) || (p.categories || [p.category]).some((name) => String(name).toLowerCase().includes(q)) || p.description && p.description.toLowerCase().includes(q)
       );
     }
     const total = filtered.length;
@@ -3210,6 +3367,7 @@ router8.put("/", async (req, res) => {
   }
   try {
     const nextState = { ...defaultState, ...incomingState, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
+    if (Array.isArray(nextState.categories)) await syncCategoryCatalog(nextState.categories);
     await query(
       `INSERT INTO admin_state (id, state) VALUES (1, ?)
        ON DUPLICATE KEY UPDATE state = VALUES(state)`,

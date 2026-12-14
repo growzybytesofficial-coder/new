@@ -60,14 +60,18 @@ export default function Navbar() {
   }, [content?.banners])
   const navItems = baseNavItems
   const productCategories = useMemo(() => {
-    const categories = products
-      .map((product) => String(product.category || '').trim())
-      .filter(Boolean)
-      .filter((category, index, values) => values.indexOf(category) === index)
-      .slice(0, 6)
+    const configuredCategories = Array.isArray(content?.categories)
+      ? [...content.categories]
+        .filter((category) => category?.name)
+        .sort((a, b) => (Number(a.displayOrder) || 0) - (Number(b.displayOrder) || 0))
+        .map((category) => String(category.name).trim())
+      : products.flatMap((product) => product.categories || [product.category])
+        .map((category) => String(category || '').trim())
+        .filter(Boolean)
+    const categories = [...new Set(configuredCategories)].slice(0, 6)
 
     return categories.length ? categories : ['CCTV Range', 'Power Solutions', 'Networking']
-  }, [products])
+  }, [content?.categories, products])
 
   // Rotate live promotions from the CMS, with store announcements as fallback.
   useEffect(() => {

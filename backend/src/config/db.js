@@ -4,6 +4,54 @@ import mysql from 'mysql2/promise';
 import { randomBytes } from 'crypto';
 
 let pool;
+let catalogWriteQueue = Promise.resolve();
+
+export const withCatalogWriteLock = async (operation) => {
+  const previousWrite = catalogWriteQueue;
+  let releaseWrite;
+  catalogWriteQueue = new Promise((resolve) => { releaseWrite = resolve; });
+  await previousWrite;
+
+  let lockConnection;
+  let databaseLockAcquired = false;
+  try {
+    lockConnection = await getPool().getConnection();
+    const [lockRows] = await lockConnection.query(
+      'SELECT GET_LOCK(?, 60) AS acquired',
+      ['itsaathi_catalog_write']
+    );
+    if (Number(lockRows[0]?.acquired) !== 1) {
+      const error = new Error('Timed out waiting for another catalog update');
+      error.code = 'CATALOG_WRITE_LOCK_TIMEOUT';
+      throw error;
+    }
+    databaseLockAcquired = true;
+
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await operation();
+      } catch (error) {
+        const isDeadlock = error.code === 'ER_LOCK_DEADLOCK' || error.errno === 1213;
+        if (!isDeadlock || attempt >= 2) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 50 * (attempt + 1)));
+      }
+    }
+  } finally {
+    try {
+      if (lockConnection) {
+        try {
+          if (databaseLockAcquired) {
+            await lockConnection.query('SELECT RELEASE_LOCK(?)', ['itsaathi_catalog_write']);
+          }
+        } finally {
+          lockConnection.release();
+        }
+      }
+    } finally {
+      releaseWrite();
+    }
+  }
+};
 
 const findDatabaseRoot = () => {
   let directory = process.cwd();
@@ -282,6 +330,13 @@ const initializeSchema = async () => {
       updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       INDEX products_sku (sku)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS categories (
+      id VARCHAR(191) PRIMARY KEY,
+      name VARCHAR(255) NOT NULL,
+      status VARCHAR(32) NOT NULL DEFAULT 'Active',
+      displayOrder INT NOT NULL DEFAULT 0,
+      INDEX categories_name (name)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
     `CREATE TABLE IF NOT EXISTS orders (
       id VARCHAR(64) PRIMARY KEY,
       orderId VARCHAR(64) NOT NULL UNIQUE,
@@ -450,6 +505,16 @@ const initializeSchema = async () => {
     await pool.query('ALTER TABLE products ADD UNIQUE INDEX products_id_unique (id)');
   }
 
+  await pool.query(`CREATE TABLE IF NOT EXISTS product_categories (
+    productId VARCHAR(191) NOT NULL,
+    categoryId VARCHAR(191) NOT NULL,
+    createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (productId, categoryId),
+    INDEX product_categories_category (categoryId),
+    CONSTRAINT fk_product_categories_product FOREIGN KEY (productId) REFERENCES products(id) ON DELETE CASCADE,
+    CONSTRAINT fk_product_categories_category FOREIGN KEY (categoryId) REFERENCES categories(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+
   const legacyColumnMappings = [
     ['name', 'product_name'],
     ['sku', 'sku_code'],
@@ -464,6 +529,94 @@ const initializeSchema = async () => {
          WHERE (\`${target}\` IS NULL OR \`${target}\` = '') AND \`${source}\` IS NOT NULL`
       );
     }
+  }
+};
+
+const migrateProductCategories = async () => {
+  const [stateRows] = await pool.execute('SELECT state FROM admin_state WHERE id = 1 LIMIT 1');
+  let stateCategories = [];
+  if (stateRows.length) {
+    const state = typeof stateRows[0].state === 'string' ? JSON.parse(stateRows[0].state) : stateRows[0].state;
+    stateCategories = Array.isArray(state?.categories) ? state.categories : [];
+  }
+  for (const category of stateCategories) {
+    const id = String(category?.id || '').trim();
+    const name = String(category?.name || '').trim();
+    if (!id || !name) continue;
+    await pool.execute(
+      `INSERT INTO categories (id, name, status, displayOrder) VALUES (?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE name = VALUES(name), status = VALUES(status), displayOrder = VALUES(displayOrder)`,
+      [id, name, category.status || 'Active', Number(category.displayOrder) || 0]
+    );
+  }
+
+  const [products] = await pool.execute("SELECT id, category FROM products WHERE TRIM(category) <> ''");
+  for (const product of products) {
+    const name = String(product.category).trim();
+    const [matches] = await pool.execute('SELECT id FROM categories WHERE LOWER(name) = LOWER(?) LIMIT 1', [name]);
+    let categoryId = matches[0]?.id;
+    if (!categoryId) {
+      categoryId = `LEGACY-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 180) || 'category'}`;
+      await pool.execute('INSERT IGNORE INTO categories (id, name, status) VALUES (?, ?, \'Active\')', [categoryId, name]);
+    }
+    await pool.execute('INSERT IGNORE INTO product_categories (productId, categoryId) VALUES (?, ?)', [product.id, categoryId]);
+  }
+};
+
+export const syncCategoryCatalog = async (categories) => {
+  if (!Array.isArray(categories)) throw new Error('Categories must be an array');
+  const connection = await getPool().getConnection();
+  try {
+    await connection.beginTransaction();
+    const incomingIds = [];
+    for (const category of categories) {
+      const id = String(category?.id || '').trim();
+      const name = String(category?.name || '').trim();
+      if (!id || !name) continue;
+      incomingIds.push(id);
+      const [existing] = await connection.execute('SELECT name FROM categories WHERE id = ? LIMIT 1', [id]);
+      const oldName = String(existing[0]?.name || '').trim();
+      if (oldName && oldName.toLowerCase() !== name.toLowerCase()) {
+        await connection.execute('UPDATE products SET category = ? WHERE category = ?', [name, oldName]);
+      }
+      await connection.execute(
+        `INSERT INTO categories (id, name, status, displayOrder) VALUES (?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE name = VALUES(name), status = VALUES(status), displayOrder = VALUES(displayOrder)`,
+        [id, name, category.status || 'Active', Number(category.displayOrder) || 0]
+      );
+    }
+    const canonicalByName = new Map();
+    for (const category of categories) {
+      const id = String(category?.id || '').trim();
+      const name = String(category?.name || '').trim();
+      const key = name.toLowerCase();
+      if (id && key && !canonicalByName.has(key)) canonicalByName.set(key, id);
+    }
+    const [storedCategories] = await connection.execute('SELECT id, name FROM categories');
+    for (const stored of storedCategories) {
+      const canonicalId = canonicalByName.get(String(stored.name || '').trim().toLowerCase());
+      if (!canonicalId || canonicalId === stored.id) continue;
+      await connection.execute(
+        `INSERT IGNORE INTO product_categories (productId, categoryId)
+         SELECT productId, ? FROM product_categories WHERE categoryId = ?`,
+        [canonicalId, stored.id]
+      );
+      await connection.execute('DELETE FROM product_categories WHERE categoryId = ?', [stored.id]);
+    }
+    if (incomingIds.length) {
+      await connection.execute(
+        `UPDATE categories c SET status = 'Inactive'
+         WHERE c.id NOT IN (${incomingIds.map(() => '?').join(',')})
+           AND NOT EXISTS (SELECT 1 FROM product_categories pc WHERE pc.categoryId = c.id)`,
+        incomingIds
+      );
+    }
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
   }
 };
 
@@ -499,6 +652,7 @@ const connectDB = async () => {
     await pool.query('SELECT 1');
     await initializeSchema();
     await migrateLegacyData();
+    await migrateProductCategories();
     console.log(`MySQL Connected: ${DB_HOST}:${DB_PORT}/${DB_NAME}`);
   } catch (error) {
     await closeDB();

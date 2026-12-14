@@ -100,6 +100,11 @@ async function startServer() {
   const srv = http.createServer(app);
 
   srv.on('error', (err) => {
+    console.error(`Server could not listen on port ${port}:`, err.message);
+    process.exit(1);
+  });
+
+  srv.on('error', (err) => {
     console.error(`⚠️ Server listener notice on port ${port}:`, err.message);
   });
 

@@ -10,6 +10,7 @@ import {
   Plus,
   Trash2,
   Pencil,
+  X,
   Calendar,
   Truck,
   Database,
@@ -31,6 +32,7 @@ export default function OtherModulesView({
   activeTab,
   staffList, setStaffList,
   customers = [], setCustomers,
+  productsList = [], setProductsList,
   categoriesList, setCategoriesList,
   brandsList, setBrandsList,
   couponsList, setCouponsList,
@@ -55,6 +57,8 @@ export default function OtherModulesView({
   const [isRegisteringStaff, setIsRegisteringStaff] = useState(false);
 
   const [newCategoryName, setNewCategoryName] = useState('');
+  const [editingCategoryId, setEditingCategoryId] = useState(null);
+  const [categoryNameDraft, setCategoryNameDraft] = useState('');
   const [newBrandName, setNewBrandName] = useState('');
   const [newBrandDesc, setNewBrandDesc] = useState('');
 
@@ -162,18 +166,53 @@ export default function OtherModulesView({
   // Categories & Brands
   const handleAddCategory = (e) => {
     e.preventDefault();
-    if (!newCategoryName.trim()) return;
+    const categoryName = newCategoryName.trim();
+    if (!categoryName) return;
+    if (categoriesList.some((category) => category.name.trim().toLowerCase() === categoryName.toLowerCase())) {
+      showToast(`Category "${categoryName}" already exists.`, 'error');
+      return;
+    }
     const newCat = {
-      id: `CAT0${categoriesList.length + 1}`,
-      name: newCategoryName,
+      id: `CAT-${Date.now()}`,
+      name: categoryName,
       displayOrder: categoriesList.length + 1,
       status: 'Active',
       count: 0
     };
     setCategoriesList(prev => [...prev, newCat]);
     logAction('Admin', 'Create', 'Catalog', `Added new product category: ${newCategoryName}`);
-    showToast(`Category "${newCategoryName}" registered successfully`);
+    showToast(`Category "${categoryName}" registered successfully`);
     setNewCategoryName('');
+  };
+
+  const handleRenameCategory = (category) => {
+    const name = categoryNameDraft.trim();
+    if (!name) {
+      showToast('Category name is required.', 'error');
+      return;
+    }
+    if (categoriesList.some((item) => item.id !== category.id && item.name.trim().toLowerCase() === name.toLowerCase())) {
+      showToast(`Category "${name}" already exists.`, 'error');
+      return;
+    }
+    const oldName = category.name;
+    setCategoriesList((current) => current.map((item) => item.id === category.id ? { ...item, name } : item));
+    setProductsList?.((current) => current.map((product) => {
+      const ids = product.categoryIds || [];
+      const oldNames = product.categories || [product.category];
+      const matchesId = ids.includes(category.id);
+      const nextCategories = matchesId
+        ? ids.map((id, index) => id === category.id ? name : oldNames[index]).filter(Boolean)
+        : oldNames.map((item) => item === oldName ? name : item).filter(Boolean);
+      const nextPrimary = ids.length
+        ? (ids[0] === category.id ? name : oldNames[0] || product.category)
+        : (product.category === oldName ? name : product.category);
+      return { ...product, category: nextPrimary, categories: nextCategories };
+    }));
+    logAction('Admin', 'Edit', 'Catalog', `Renamed category "${oldName}" to "${name}"`);
+    showToast(`Category renamed to "${name}". Saving to database…`);
+    setEditingCategoryId(null);
+    setCategoryNameDraft('');
   };
 
   const handleAddBrand = (e) => {
@@ -712,16 +751,28 @@ export default function OtherModulesView({
                       </tr>
                     </thead>
                     <tbody className="divide-y font-semibold text-slate-700">
-                      {categoriesList.map(cat => (
+                      {categoriesList.map(cat => {
+                        const itemCount = productsList.filter((product) => (
+                          (product.categoryIds || []).includes(cat.id) ||
+                          (product.categories || [product.category]).includes(cat.name)
+                        )).length;
+                        const isEditing = editingCategoryId === cat.id;
+                        return (
                         <tr key={cat.id} className="hover:bg-slate-50/50">
-                          <td className="p-3 font-bold text-slate-900">{cat.name}</td>
+                          <td className="p-3 font-bold text-slate-900">
+                            {isEditing ? <input autoFocus value={categoryNameDraft} onChange={(event) => setCategoryNameDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') handleRenameCategory(cat); if (event.key === 'Escape') setEditingCategoryId(null); }} className="w-full rounded-md border border-slate-300 px-2 py-1 outline-none focus:border-red-500" aria-label={`Edit ${cat.name}`} /> : cat.name}
+                          </td>
                           <td className="p-3 text-center font-mono">{cat.displayOrder}</td>
                           <td className="p-3">
                             <span className="inline-block h-2 w-2 rounded-full mr-1.5 bg-emerald-500" />
                             {cat.status}
                           </td>
-                          <td className="p-3 text-right font-mono text-slate-400">{cat.count || 0}</td>
+                          <td className="p-3 text-right font-mono text-slate-400">{itemCount}</td>
                           <td className="p-3 text-right">
+                            {isEditing ? <>
+                              <button onClick={() => handleRenameCategory(cat)} className="mr-2 text-emerald-600 hover:text-emerald-700" title="Save category name" aria-label="Save category name"><CheckCircle size={14} /></button>
+                              <button onClick={() => { setEditingCategoryId(null); setCategoryNameDraft(''); }} className="mr-2 text-slate-400 hover:text-slate-700" title="Cancel rename" aria-label="Cancel rename"><X size={14} /></button>
+                            </> : <button onClick={() => { setEditingCategoryId(cat.id); setCategoryNameDraft(cat.name); }} className="mr-2 text-slate-400 hover:text-red-600" title="Edit category name" aria-label={`Edit ${cat.name}`}><Pencil size={13} /></button>}
                             <button
                               onClick={() => deleteCategory(cat.id, cat.name)}
                               className="text-slate-400 hover:text-red-600 transition p-1 cursor-pointer"
@@ -731,7 +782,7 @@ export default function OtherModulesView({
                             </button>
                           </td>
                         </tr>
-                      ))}
+                      );})}
                     </tbody>
                   </table>
                 </div>

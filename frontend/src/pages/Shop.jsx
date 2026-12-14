@@ -28,6 +28,7 @@ import { useCart } from '../context/CartContext'
 import { useWishlist } from '../context/WishlistContext'
 import { useToast } from '../context/ToastContext'
 import { useProductImages } from '../context/ProductImageContext'
+import { useStoreContent } from '../context/StoreContentContext.jsx'
 
 const sortOptions = [
   { value: 'default', label: 'Featured & Popular' },
@@ -55,6 +56,7 @@ export default function Shop() {
   const { toggleWishlist, isInWishlist } = useWishlist()
   const { addToast } = useToast()
   const { productImages } = useProductImages()
+  const { content } = useStoreContent()
 
   // Sync URL search params
   useEffect(() => {
@@ -71,8 +73,16 @@ export default function Shop() {
   }, [])
 
   const categories = useMemo(
-    () => ['All', ...new Set(products.map((item) => item.category))],
-    [products]
+    () => {
+      const configured = Array.isArray(content?.categories)
+        ? [...content.categories]
+          .filter((item) => item?.name)
+          .sort((a, b) => (Number(a.displayOrder) || 0) - (Number(b.displayOrder) || 0))
+          .map((item) => String(item.name).trim())
+        : products.flatMap((item) => item.categories || [item.category]).filter(Boolean)
+      return ['All', ...new Set(configured)]
+    },
+    [content?.categories, products]
   )
 
   const maxPossiblePrice = useMemo(() => {
@@ -84,7 +94,7 @@ export default function Shop() {
     let filtered = [...products]
 
     if (category !== 'All') {
-      filtered = filtered.filter((item) => item.category === category)
+      filtered = filtered.filter((item) => (item.categories || [item.category]).includes(category))
     }
 
     if (search.trim()) {
@@ -92,7 +102,7 @@ export default function Shop() {
       filtered = filtered.filter(
         (item) =>
           item.name.toLowerCase().includes(q) ||
-          item.category.toLowerCase().includes(q) ||
+          (item.categories || [item.category]).some((name) => String(name).toLowerCase().includes(q)) ||
           item.sku?.toLowerCase().includes(q) ||
           (item.short && item.short.toLowerCase().includes(q))
       )
@@ -325,7 +335,7 @@ export default function Shop() {
                   const count =
                     cat === 'All'
                       ? products.length
-                      : products.filter((p) => p.category === cat).length
+                      : products.filter((p) => (p.categories || [p.category]).includes(cat)).length
                   return (
                     <button
                       key={cat}

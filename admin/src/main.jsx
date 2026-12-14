@@ -322,8 +322,6 @@ function AdminApp() {
       logisticsZones,
       apps: appsList,
       systemLogs,
-      orders,
-      enquiries,
       storeSettings,
     };
     const saveTimer = setTimeout(() => {
@@ -334,17 +332,18 @@ function AdminApp() {
       }).then(async (response) => {
         const payload = await response.json().catch(() => ({}));
         if (!response.ok || !payload.success) {
-          throw new Error(payload.message || `Save failed (${response.status})`);
+          const message = payload.message || `Save failed (${response.status})`;
+          throw new Error(payload.code ? `${message} (${payload.code})` : message);
         }
       }).catch((error) => {
         console.error('Admin state save failed:', error.message);
-        setToastMessage('Admin data could not be saved to the server. Check the connection and try again.');
+        setToastMessage(`Admin data could not be saved: ${error.message}`);
         setToastType('error');
       });
     }, 250);
 
     return () => clearTimeout(saveTimer);
-  }, [hasHydratedAdminState, isAuthenticated, productsList, customers, categoriesList, brandsList, couponsList, bannersList, blogsList, faqsList, testimonialsList, suppliersList, logisticsZones, appsList, systemLogs, orders, enquiries, storeSettings]);
+  }, [hasHydratedAdminState, isAuthenticated, productsList, customers, categoriesList, brandsList, couponsList, bannersList, blogsList, faqsList, testimonialsList, suppliersList, logisticsZones, appsList, systemLogs, storeSettings]);
 
   // Persistent local cache updates
   useEffect(() => {
@@ -1279,6 +1278,7 @@ function AdminApp() {
               setProductFilterMode={setProductFilterMode}
               showAddProduct={showAddProduct}
               setShowAddProduct={setShowAddProduct}
+              categoryRecords={categoriesList}
             />
           )}
 
@@ -1344,6 +1344,7 @@ function AdminApp() {
               activeTab={activeTab}
               staffList={staffList} setStaffList={setStaffList}
               customers={customers} setCustomers={setCustomers}
+              productsList={productsList} setProductsList={setProductsList}
               categoriesList={categoriesList} setCategoriesList={setCategoriesList}
               brandsList={brandsList} setBrandsList={setBrandsList}
               couponsList={couponsList} setCouponsList={setCouponsList}

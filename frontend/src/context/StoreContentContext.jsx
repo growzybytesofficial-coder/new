@@ -9,20 +9,37 @@ export function StoreContentProvider({ children }) {
 
   useEffect(() => {
     let isCurrent = true
-    apiFetch('/api/store/content')
-      .then(async (response) => {
+    let inFlight = false
+    let hasLoadedContent = false
+    const loadContent = async () => {
+      if (inFlight) return
+      inFlight = true
+      try {
+        const response = await apiFetch('/api/store/content')
         const payload = await response.json()
         if (!response.ok || !payload.success || !payload.content) {
           throw new Error(payload.message || `Store content request failed (${response.status})`)
         }
-        if (isCurrent) setContent(payload.content)
-      })
-      .catch((requestError) => {
+        if (isCurrent) {
+          setContent(payload.content)
+          setError('')
+          hasLoadedContent = true
+        }
+      } catch (requestError) {
         console.error('Unable to load public store content:', requestError)
-        if (isCurrent) setError('Store content is temporarily unavailable.')
-      })
+        if (isCurrent && !hasLoadedContent) setError('Store content is temporarily unavailable.')
+      } finally {
+        inFlight = false
+      }
+    }
 
-    return () => { isCurrent = false }
+    loadContent()
+    const refreshTimer = window.setInterval(loadContent, 5000)
+
+    return () => {
+      isCurrent = false
+      window.clearInterval(refreshTimer)
+    }
   }, [])
 
   return (

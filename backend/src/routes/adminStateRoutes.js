@@ -1,7 +1,7 @@
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import { query } from '../config/db.js';
+import { query, syncCategoryCatalog, withCatalogWriteLock } from '../config/db.js';
 import { protect } from '../middleware/authMiddleware.js';
 import { adminOrManager } from '../middleware/adminMiddleware.js';
 
@@ -96,6 +96,9 @@ router.put('/', async (req, res) => {
 
   try {
     const nextState = { ...defaultState, ...incomingState, updatedAt: new Date().toISOString() };
+    if (Array.isArray(nextState.categories)) {
+      await withCatalogWriteLock(() => syncCategoryCatalog(nextState.categories));
+    }
     await query(
       `INSERT INTO admin_state (id, state) VALUES (1, ?)
        ON DUPLICATE KEY UPDATE state = VALUES(state)`,
@@ -109,8 +112,12 @@ router.put('/', async (req, res) => {
     }
     return res.status(200).json({ success: true, state: nextState });
   } catch (error) {
-    console.error('Unable to write admin state file:', error.message);
-    return res.status(500).json({ success: false, message: 'Unable to save admin state' });
+    console.error('Unable to write admin state file:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to save admin state',
+      code: error.code || 'ADMIN_STATE_SAVE_FAILED',
+    });
   }
 });
 

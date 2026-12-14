@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Search,
   SlidersHorizontal,
@@ -29,6 +29,7 @@ import EditProductModal from './EditProductModal.jsx';
 import DeleteConfirmModal from './DeleteConfirmModal.jsx';
 import BulkActionBar from './BulkActionBar.jsx';
 import { productExportColumns, sampleProductTemplate } from '../utils/dataTransfer.js';
+import CategoryMultiSelect from './CategoryMultiSelect.jsx';
 
 export default function ProductsView({
   products = [],
@@ -50,7 +51,8 @@ export default function ProductsView({
   productFilterMode = 'all', // 'all', 'out_of_stock', 'inventory', 'seo'
   setProductFilterMode,
   showAddProduct = false,
-  setShowAddProduct
+  setShowAddProduct,
+  categoryRecords = []
 }) {
   const itemsPerPage = 12;
 
@@ -70,7 +72,7 @@ export default function ProductsView({
   // Add Product form state
   const [newProdName, setNewProdName] = useState('');
   const [newProdSku, setNewProdSku] = useState('');
-  const [newProdCategory, setNewProdCategory] = useState('CCTV Solutions');
+  const [newProdCategoryIds, setNewProdCategoryIds] = useState([]);
   const [newProdPrice, setNewProdPrice] = useState('');
   const [newProdOldPrice, setNewProdOldPrice] = useState('');
   const [newProdStock, setNewProdStock] = useState('10');
@@ -89,7 +91,14 @@ export default function ProductsView({
   }, [products]);
 
   // Unique categories
-  const categories = ['All', ...new Set(products.map((p) => p.category))];
+  const assignedCategoryRecords = useMemo(() => products.flatMap((product) => (product.categoryIds || []).map((id, index) => ({
+    id,
+    name: product.categories?.[index] || product.category || id,
+  }))), [products]);
+  const availableCategoryRecords = useMemo(() => Array.from(new Map(
+    [...categoryRecords, ...assignedCategoryRecords].map((category) => [category.id, category])
+  ).values()), [categoryRecords, assignedCategoryRecords]);
+  const categories = useMemo(() => ['All', ...new Set([...availableCategoryRecords.map((category) => category.name), ...products.flatMap((p) => p.categories || [p.category]).filter(Boolean)])], [availableCategoryRecords, products]);
 
   // Handle inline stock adjust
   const adjustStock = (productId, delta) => {
@@ -118,7 +127,7 @@ export default function ProductsView({
       product.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       product.sku.toLowerCase().includes(searchTerm.toLowerCase());
 
-    const matchesCategory = selectedCategory === 'All' || product.category === selectedCategory;
+    const matchesCategory = selectedCategory === 'All' || (product.categories || [product.category]).includes(selectedCategory);
 
     const hasImage = !!(imageMap[product.slug] || product.image);
     const matchesStatus =
@@ -155,7 +164,7 @@ export default function ProductsView({
   const imageCoveragePercent = Math.round((withImageCount / products.length) * 100) || 0;
 
   // Form submit handler
-  const handleAddProductSubmit = (e) => {
+  const handleAddProductSubmit = async (e) => {
     e.preventDefault();
     if (!newProdName.trim() || !newProdSku.trim() || !newProdPrice.trim()) {
       showToast('Please fill in all mandatory fields (Name, SKU, Trade Price).', 'error');
@@ -176,10 +185,12 @@ export default function ProductsView({
       .replace(/\s+/g, '-');
 
     const newProduct = {
-      id: `PROD-${Date.now().toString().slice(-4)}`,
+      id: `PROD-${Date.now()}`,
       name: newProdName,
       sku: newProdSku.toUpperCase(),
-      category: newProdCategory,
+      category: availableCategoryRecords.find((category) => category.id === newProdCategoryIds[0])?.name || '',
+      categoryIds: newProdCategoryIds,
+      categories: availableCategoryRecords.filter((category) => newProdCategoryIds.includes(category.id)).map((category) => category.name),
       price: priceNum,
       oldPrice: newProdOldPrice ? parseFloat(newProdOldPrice) : null,
       stock: stockNum,
@@ -189,11 +200,13 @@ export default function ProductsView({
       badge: stockNum === 0 ? 'Out of Stock' : 'New'
     };
 
-    if (setProducts) {
-      setProducts(prev => {
-        const next = [newProduct, ...prev];
-        return next;
-      });
+    const nextProducts = [newProduct, ...products];
+    try {
+      if (persistProducts) await persistProducts(nextProducts);
+      setProducts?.(nextProducts);
+    } catch (error) {
+      showToast(`Product could not be saved: ${error.message}`, 'error');
+      return;
     }
 
     // Set initial stock and status in our local state
@@ -209,6 +222,7 @@ export default function ProductsView({
     setNewProdOldPrice('');
     setNewProdStock('10');
     setNewProdSpec('');
+    setNewProdCategoryIds([]);
     setShowAddProduct(false);
   };
 
@@ -299,9 +313,14 @@ export default function ProductsView({
     } else if (normalizedField === 'category') {
       const value = window.prompt('Enter the new category');
       if (!value?.trim()) return;
+      const category = availableCategoryRecords.find((item) => item.name.trim().toLowerCase() === value.trim().toLowerCase());
+      if (!category) {
+        showToast('Category not found. Add it in Catalog Categories first.', 'error');
+        return;
+      }
       const ids = new Set(selectedProductIds);
       setProducts?.(prev => {
-        const next = prev.map(product => ids.has(product.id) ? { ...product, category: value.trim() } : product);
+        const next = prev.map(product => ids.has(product.id) ? { ...product, category: category.name, categories: [category.name], categoryIds: [category.id] } : product);
         return next;
       });
       showToast(`${ids.size} product(s) category updated.`);
@@ -334,7 +353,7 @@ export default function ProductsView({
     setEditingSeoId(product.id);
     setSeoTitle(product.seoTitle || `${product.name} | IT SAATHI`);
     setSeoDescription(product.seoDescription || `Buy ${product.name} at wholesale price. Genuine tech accessories and installation tools in India.`);
-    setSeoKeywords(product.seoKeywords || `${product.name}, ${product.category}, IT SAATHI, India`);
+    setSeoKeywords(product.seoKeywords || `${product.name}, ${(product.categories || [product.category]).filter(Boolean).join(', ')}, IT SAATHI, India`);
   };
 
   return (
@@ -536,7 +555,7 @@ export default function ProductsView({
                         <div className="font-bold text-slate-900 text-sm">{p.name}</div>
                         <div className="text-[10px] text-slate-400 font-mono mt-0.5">SKU: {p.sku}</div>
                         <div className="text-[10px] text-slate-500 font-semibold bg-slate-100 border rounded px-1.5 py-0.5 inline-block mt-2">
-                          {p.category}
+                          {(p.categories || [p.category]).filter(Boolean).join(', ')}
                         </div>
                       </td>
                       
@@ -694,7 +713,7 @@ export default function ProductsView({
                         <div className="font-bold text-slate-900 leading-tight">{product.name}</div>
                         <div className="text-[10px] text-slate-400 flex items-center gap-1.5 font-bold mt-1">
                           <Tag size={10} className="text-red-500" />
-                          <span>{product.category}</span>
+                          <span>{(product.categories || [product.category]).filter(Boolean).join(', ')}</span>
                         </div>
                       </td>
 
@@ -870,19 +889,7 @@ export default function ProductsView({
                 </div>
                 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-slate-400 uppercase">Category Category</label>
-                  <select
-                    className="w-full rounded-xl border border-slate-200 p-2.5 bg-white font-bold focus:outline-none text-slate-800 text-xs"
-                    value={newProdCategory}
-                    onChange={(e) => setNewProdCategory(e.target.value)}
-                  >
-                    <option value="CCTV Solutions">CCTV Solutions</option>
-                    <option value="Power Solutions">Power Solutions</option>
-                    <option value="Cables Range">Cables Range</option>
-                    <option value="Networking Accessories">Networking Accessories</option>
-                    <option value="Computer Essentials">Computer Essentials</option>
-                    <option value="Storage Devices">Storage Devices</option>
-                  </select>
+                  <CategoryMultiSelect categories={availableCategoryRecords} value={newProdCategoryIds} onChange={setNewProdCategoryIds} />
                 </div>
               </div>
 
@@ -1025,7 +1032,7 @@ export default function ProductsView({
           onClose={() => setEditingProduct(null)}
           product={editingProduct}
           onSave={handleSaveProduct}
-          categories={categories}
+          categories={availableCategoryRecords}
           showToast={showToast}
         />
       )}
@@ -1039,7 +1046,7 @@ export default function ProductsView({
           title="Delete Hardware Device"
           message="Are you sure you want to permanently remove this device specification from the wholesale catalog? It will no longer be visible in the catalog, cart, or inventory tables."
           itemName={deletingProduct.name}
-          itemDetail={`SKU: ${deletingProduct.sku} • Category: ${deletingProduct.category} • Price: ₹${deletingProduct.price}`}
+          itemDetail={`SKU: ${deletingProduct.sku} • Category: ${(deletingProduct.categories || [deletingProduct.category]).filter(Boolean).join(', ')} • Price: ₹${deletingProduct.price}`}
         />
       )}
 

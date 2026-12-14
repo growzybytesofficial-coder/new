@@ -247,7 +247,7 @@ export default function Home() {
           ...template,
           title: name,
           slug: name,
-          count: `${products.filter((product) => product.category?.toLowerCase() === name.toLowerCase()).length} Items`,
+          count: `${products.filter((product) => (product.categories || [product.category]).some((category) => category?.toLowerCase() === name.toLowerCase())).length} Items`,
           text: category.description || template?.text || 'Browse products in this department.',
           icon: template?.icon || LayoutGrid,
           bg: template?.bg || 'bg-slate-100 hover:bg-slate-200/80 text-slate-800',
@@ -273,8 +273,8 @@ export default function Home() {
     .filter((item) => {
       if (activeTab === 'trending') return item.section === 'featured' || item.badge === 'Best Seller'
       if (activeTab === 'deals') return item.oldPrice && item.oldPrice > item.price
-      if (activeTab === 'cctv') return item.category === 'CCTV Range' || item.category === 'Cables Range'
-      if (activeTab === 'power') return item.category === 'Power Solutions' || item.category === 'Converters'
+      if (activeTab === 'cctv') return (item.categories || [item.category]).some((category) => category === 'CCTV Range' || category === 'Cables Range')
+      if (activeTab === 'power') return (item.categories || [item.category]).some((category) => category === 'Power Solutions' || category === 'Converters')
       return true
     })
     .slice(0, 8)

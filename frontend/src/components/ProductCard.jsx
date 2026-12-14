@@ -111,7 +111,7 @@ export default function ProductCard({ product, onQuickView }) {
             ) : (
               <div className="flex h-full w-full flex-col items-center justify-center rounded-2xl bg-gradient-to-br from-slate-100 to-slate-200 border border-slate-200 p-4 text-center text-slate-800">
                 <div className="text-sm font-black uppercase tracking-wider">{product.name}</div>
-                <div className="mt-1 text-[11px] text-slate-500">{product.category}</div>
+                <div className="mt-1 text-[11px] text-slate-500">{(product.categories || [product.category]).filter(Boolean).join(', ')}</div>
               </div>
             )}
 
@@ -131,7 +131,7 @@ export default function ProductCard({ product, onQuickView }) {
             {/* Category & Rating */}
             <div className="flex items-center justify-between text-xs text-slate-400 font-bold mb-2">
               <span className="max-w-[72%] truncate uppercase tracking-wider text-[8px] sm:text-[10px] text-red-700 bg-red-50 px-1.5 sm:px-2 py-0.5 rounded-md font-black">
-                {product.category}
+                {(product.categories || [product.category]).filter(Boolean).join(', ')}
               </span>
               <div className="flex items-center gap-1 text-amber-500 text-[10px] sm:text-[11px] font-bold">
                 <Star size={12} className="fill-amber-400 text-amber-400" />

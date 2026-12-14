@@ -11,6 +11,7 @@ import {
   AlignLeft,
   CheckCircle2
 } from 'lucide-react';
+import CategoryMultiSelect from './CategoryMultiSelect.jsx';
 
 export default function EditProductModal({
   isOpen,
@@ -23,7 +24,7 @@ export default function EditProductModal({
   const [formData, setFormData] = useState({
     name: '',
     sku: '',
-    category: 'CCTV Solutions',
+    categoryIds: [],
     price: '',
     oldPrice: '',
     stock: 10,
@@ -50,7 +51,21 @@ export default function EditProductModal({
       setFormData({
         name: product.name || '',
         sku: product.sku || '',
-        category: product.category || 'CCTV Solutions',
+        categoryIds: (() => {
+          const sourceIds = Array.isArray(product.categoryIds) && product.categoryIds.length
+            ? product.categoryIds
+            : categories.filter((category) => (product.categories || [product.category]).includes(category.name)).map((category) => category.id);
+          const seenNames = new Set();
+          return sourceIds.map((id) => {
+            const current = categories.find((category) => category.id === id);
+            if (!current) return null;
+            const canonical = categories.find((category) => category.name.trim().toLowerCase() === current.name.trim().toLowerCase()) || current;
+            const key = canonical.name.trim().toLowerCase();
+            if (seenNames.has(key)) return null;
+            seenNames.add(key);
+            return canonical.id;
+          }).filter(Boolean);
+        })(),
         price: product.price !== undefined ? product.price : '',
         oldPrice: product.oldPrice !== undefined && product.oldPrice !== null ? product.oldPrice : '',
         stock: product.stock !== undefined ? product.stock : 10,
@@ -103,7 +118,9 @@ export default function EditProductModal({
       ...product,
       name: formData.name.trim(),
       sku: formData.sku.trim().toUpperCase(),
-      category: formData.category,
+      categoryIds: formData.categoryIds,
+      categories: categories.filter((category) => formData.categoryIds.includes(category.id)).map((category) => category.name),
+      category: categories.find((category) => category.id === formData.categoryIds[0])?.name || '',
       price: priceNum,
       oldPrice: formData.oldPrice ? parseFloat(formData.oldPrice) : null,
       stock: parseInt(formData.stock) >= 0 ? parseInt(formData.stock) : 0,
@@ -137,17 +154,6 @@ export default function EditProductModal({
     }
   };
 
-  const defaultCategories = [
-    'CCTV Solutions',
-    'Power Solutions',
-    'Cables Range',
-    'Networking Accessories',
-    'Computer Essentials',
-    'Storage Devices',
-    'Hardware & Tools'
-  ];
-
-  const categoryOptions = Array.from(new Set([...defaultCategories, ...categories.filter(c => c !== 'All')]));
   const purchaseRate = Number(formData.purchaseRate) || 0;
   const salePrice = Math.round(purchaseRate * (1 + (Number(formData.supplierMargin) || 0) / 100));
   const retailPrice = Math.round(purchaseRate * (1 + (Number(formData.retailPercentage) || 0) / 100));
@@ -209,23 +215,7 @@ export default function EditProductModal({
                 />
               </div>
 
-              {/* Category */}
-              <div className="space-y-1">
-                <label className="text-[10px] font-black uppercase tracking-wider text-slate-500">
-                  Category *
-                </label>
-                <select
-                  value={formData.category}
-                  onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 p-2.5 font-bold text-xs bg-white focus:border-red-600 focus:ring-1 focus:ring-red-600 outline-none text-slate-900"
-                >
-                  {categoryOptions.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <CategoryMultiSelect categories={categories} value={formData.categoryIds} onChange={(categoryIds) => setFormData({ ...formData, categoryIds })} />
             </div>
 
             {/* Product Name */}

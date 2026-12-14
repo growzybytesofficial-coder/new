@@ -158,7 +158,7 @@ export default function ProductDetails() {
   }
 
   const relatedProducts = products
-    .filter((item) => item.category === product.category && item.slug !== product.slug)
+    .filter((item) => (item.categories || [item.category]).some((category) => (product.categories || [product.category]).includes(category)) && item.slug !== product.slug)
     .slice(0, 4)
 
   // Bundle suggestions
