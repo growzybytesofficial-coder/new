@@ -104,6 +104,53 @@ var import_path = __toESM(require("path"), 1);
 var import_promise = __toESM(require("mysql2/promise"), 1);
 var import_crypto = require("crypto");
 var pool;
+var catalogWriteQueue = Promise.resolve();
+var withCatalogWriteLock = async (operation) => {
+  const previousWrite = catalogWriteQueue;
+  let releaseWrite;
+  catalogWriteQueue = new Promise((resolve) => {
+    releaseWrite = resolve;
+  });
+  await previousWrite;
+  let lockConnection;
+  let databaseLockAcquired = false;
+  try {
+    lockConnection = await getPool().getConnection();
+    const [lockRows] = await lockConnection.query(
+      "SELECT GET_LOCK(?, 60) AS acquired",
+      ["itsaathi_catalog_write"]
+    );
+    if (Number(lockRows[0]?.acquired) !== 1) {
+      const error = new Error("Timed out waiting for another catalog update");
+      error.code = "CATALOG_WRITE_LOCK_TIMEOUT";
+      throw error;
+    }
+    databaseLockAcquired = true;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await operation();
+      } catch (error) {
+        const isDeadlock = error.code === "ER_LOCK_DEADLOCK" || error.errno === 1213;
+        if (!isDeadlock || attempt >= 2) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 50 * (attempt + 1)));
+      }
+    }
+  } finally {
+    try {
+      if (lockConnection) {
+        try {
+          if (databaseLockAcquired) {
+            await lockConnection.query("SELECT RELEASE_LOCK(?)", ["itsaathi_catalog_write"]);
+          }
+        } finally {
+          lockConnection.release();
+        }
+      }
+    } finally {
+      releaseWrite();
+    }
+  }
+};
 var findDatabaseRoot = () => {
   let directory = process.cwd();
   while (directory !== import_path.default.dirname(directory)) {
@@ -2066,7 +2113,7 @@ router2.post("/sync", protect, adminOrManager, async (req, res) => {
         message: "Products require an ID, a name, a non-negative price (zero is allowed only for existing products), non-negative integer stock, boolean isActive, and string SEO fields"
       });
     }
-    await syncDatabaseCatalog(incomingProducts);
+    await withCatalogWriteLock(() => syncDatabaseCatalog(incomingProducts));
     const syncedProducts = await readSharedCatalog();
     if (!writeSharedCatalog(syncedProducts)) {
       console.warn("Product catalog synced to MySQL but its JSON snapshot could not be updated");
@@ -3367,7 +3414,9 @@ router8.put("/", async (req, res) => {
   }
   try {
     const nextState = { ...defaultState, ...incomingState, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
-    if (Array.isArray(nextState.categories)) await syncCategoryCatalog(nextState.categories);
+    if (Array.isArray(nextState.categories)) {
+      await withCatalogWriteLock(() => syncCategoryCatalog(nextState.categories));
+    }
     await query(
       `INSERT INTO admin_state (id, state) VALUES (1, ?)
        ON DUPLICATE KEY UPDATE state = VALUES(state)`,
@@ -3380,8 +3429,12 @@ router8.put("/", async (req, res) => {
     }
     return res.status(200).json({ success: true, state: nextState });
   } catch (error) {
-    console.error("Unable to write admin state file:", error.message);
-    return res.status(500).json({ success: false, message: "Unable to save admin state" });
+    console.error("Unable to write admin state file:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to save admin state",
+      code: error.code || "ADMIN_STATE_SAVE_FAILED"
+    });
   }
 });
 var adminStateRoutes_default = router8;
@@ -4215,6 +4268,10 @@ async function startServer() {
   const host = "0.0.0.0";
   const port = await resolveServerPort();
   const srv = import_http.default.createServer(app_default);
+  srv.on("error", (err) => {
+    console.error(`Server could not listen on port ${port}:`, err.message);
+    process.exit(1);
+  });
   srv.on("error", (err) => {
     console.error(`\u26A0\uFE0F Server listener notice on port ${port}:`, err.message);
   });
