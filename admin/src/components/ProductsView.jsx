@@ -91,13 +91,9 @@ export default function ProductsView({
   }, [products]);
 
   // Unique categories
-  const assignedCategoryRecords = useMemo(() => products.flatMap((product) => (product.categoryIds || []).map((id, index) => ({
-    id,
-    name: product.categories?.[index] || product.category || id,
-  }))), [products]);
-  const availableCategoryRecords = useMemo(() => Array.from(new Map(
-    [...categoryRecords, ...assignedCategoryRecords].map((category) => [category.id, category])
-  ).values()), [categoryRecords, assignedCategoryRecords]);
+  // The category catalog is the source of truth. Product records can carry
+  // legacy names, so do not merge them into the current edit options.
+  const availableCategoryRecords = categoryRecords;
   const categories = useMemo(() => ['All', ...new Set([...availableCategoryRecords.map((category) => category.name), ...products.flatMap((p) => p.categories || [p.category]).filter(Boolean)])], [availableCategoryRecords, products]);
 
   // Handle inline stock adjust

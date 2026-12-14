@@ -4,7 +4,7 @@
       "id": "prod-1",
       "name": "ADAPTOR 12 VOLT 1.5AMP ( HEAVY )",
       "sku": "ITS-PWR-001",
-      "category": "Laptop Accessories",
+      "category": "CCTV Accessories",
       "price": 130,
       "old_price": 399,
       "badge": "In Stock",
@@ -21,7 +21,7 @@
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-12T06:54:08.000Z",
+      "updatedAt": "2026-12-14T03:36:36.000Z",
       "purchaseRate": 108,
       "supplierMargin": 20,
       "retailPercentage": 20,
@@ -38,17 +38,19 @@
       "mrp": 399,
       "short": "ADAPTOR 12 VOLT 1.5AMP ( HEAVY )",
       "categoryIds": [
-        "CAT05"
+        "CAT01",
+        "CAT03"
       ],
       "categories": [
-        "Laptop Accessories"
+        "CCTV Accessories",
+        "Computer Accessories"
       ]
     },
     {
       "id": "prod-10",
       "name": "ADAPTOR 24V 3AMP ( DC )",
       "sku": "ITS-PWR-010",
-      "category": "Laptop Accessories",
+      "category": "CCTV Accessories",
       "price": 330,
       "old_price": 599,
       "badge": "In Stock",
@@ -59,18 +61,18 @@
         "ADAPTOR 24VOLT 3AMP ( DC )"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e36700cee8f.webp",
-      "stock": 10,
+      "stock": 500,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-12T06:54:08.000Z",
+      "updatedAt": "2026-12-14T03:36:36.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -82,17 +84,19 @@
       "mrp": 599,
       "short": "ADAPTOR 24VOLT 3AMP ( DC )",
       "categoryIds": [
-        "CAT05"
+        "CAT01",
+        "CAT03"
       ],
       "categories": [
-        "Laptop Accessories"
+        "CCTV Accessories",
+        "Computer Accessories"
       ]
     },
     {
       "id": "prod-100",
       "name": "CAT 6E LAN CABLE 2MTR { ORIGINAL }",
       "sku": "ITS-NET-100",
-      "category": "Networking",
+      "category": "CCTV Accessories",
       "price": 31,
       "old_price": 299,
       "badge": "In Stock",
@@ -103,18 +107,18 @@
         "CAT6E LAN CABLE 2 MTR {ORIGINAL}"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e1f9dc23149.webp",
-      "stock": 10,
+      "stock": 10000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T01:45:19.000Z",
+      "updatedAt": "2026-12-14T03:34:43.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -126,10 +130,14 @@
       "mrp": 299,
       "short": "CAT6E LAN CABLE 2 MTR {ORIGINAL}",
       "categoryIds": [
-        "LEGACY-networking"
+        "CAT01",
+        "CAT02",
+        "CAT03"
       ],
       "categories": [
-        "Networking"
+        "CCTV Accessories",
+        "Networking Accessories",
+        "Computer Accessories"
       ]
     },
     {
@@ -147,18 +155,18 @@
         "CAT6E LAN CABLE 5 MTR"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69d34f52f00b2.webp",
-      "stock": 10,
+      "stock": 1000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:21:53.000Z",
+      "updatedAt": "2026-12-14T03:36:36.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -170,10 +178,12 @@
       "mrp": 99,
       "short": "CAT6E LAN CABLE 5 MTR",
       "categoryIds": [
-        "LEGACY-networking"
+        "LEGACY-networking",
+        "CAT01"
       ],
       "categories": [
-        "Networking"
+        "Networking",
+        "CCTV Accessories"
       ]
     },
     {
@@ -191,18 +201,18 @@
         "CCTV WALL STAND (12\")"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e235870dfdb.webp",
-      "stock": 12,
+      "stock": 1000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:22:58.000Z",
+      "updatedAt": "2026-12-14T03:34:20.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -214,10 +224,12 @@
       "mrp": 149,
       "short": "CCTV WALL STAND (12\")",
       "categoryIds": [
-        "LEGACY-cctv-surveillance"
+        "LEGACY-cctv-surveillance",
+        "CAT01"
       ],
       "categories": [
-        "CCTV & Surveillance"
+        "CCTV & Surveillance",
+        "CCTV Accessories"
       ]
     },
     {
@@ -235,18 +247,18 @@
         "CCTV WALL STAND (18”)"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e233c9b33c7.webp",
-      "stock": 6,
+      "stock": 1000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:23:13.000Z",
+      "updatedAt": "2026-12-14T03:35:16.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -258,10 +270,12 @@
       "mrp": 199,
       "short": "CCTV WALL STAND (18”)",
       "categoryIds": [
-        "LEGACY-cctv-surveillance"
+        "LEGACY-cctv-surveillance",
+        "CAT01"
       ],
       "categories": [
-        "CCTV & Surveillance"
+        "CCTV & Surveillance",
+        "CCTV Accessories"
       ]
     },
     {
@@ -279,18 +293,18 @@
         "CCTV WALL STAND (24”)"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/69e35e4d1ea05.webp",
-      "stock": 0,
+      "stock": 1000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:23:29.000Z",
+      "updatedAt": "2026-12-14T03:35:48.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -302,10 +316,12 @@
       "mrp": 249,
       "short": "CCTV WALL STAND (24”)",
       "categoryIds": [
-        "LEGACY-cctv-surveillance"
+        "LEGACY-cctv-surveillance",
+        "CAT01"
       ],
       "categories": [
-        "CCTV & Surveillance"
+        "CCTV & Surveillance",
+        "CCTV Accessories"
       ]
     },
     {
@@ -411,18 +427,18 @@
         "CCTV WIRE 3+1 80 MTR {BOX PACK}"
       ],
       "image": "https://d15i11igqd4zm.cloudfront.net/itsaathi/products/6a97bf7b090e2.webp",
-      "stock": 0,
+      "stock": 1000,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:27:42.000Z",
+      "updatedAt": "2026-12-14T03:37:00.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -444,7 +460,7 @@
       "id": "prod-11",
       "name": "ADAPTOR 48VOLT 3 AMP",
       "sku": "ITS-PWR-011",
-      "category": "Laptop Accessories",
+      "category": "CCTV Accessories",
       "price": 425,
       "old_price": 449,
       "badge": "In Stock",
@@ -455,18 +471,18 @@
         "ADAPTOR 48VOLT 3 AMP"
       ],
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT673bslZHnC-sog0Tmofg-nIiydYy0CHJhgS-rG-jboA&s=10",
-      "stock": 0,
+      "stock": 10,
       "isActive": true,
       "seoTitle": "",
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-12T06:54:08.000Z",
+      "updatedAt": "2026-12-14T03:37:17.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -478,10 +494,12 @@
       "mrp": 449,
       "short": "ADAPTOR 48VOLT 3 AMP",
       "categoryIds": [
-        "CAT05"
+        "CAT01",
+        "CAT03"
       ],
       "categories": [
-        "Laptop Accessories"
+        "CCTV Accessories",
+        "Computer Accessories"
       ]
     },
     {
@@ -505,12 +523,12 @@
       "seoDescription": "",
       "seoKeywords": "",
       "createdAt": "2026-12-08T05:51:37.000Z",
-      "updatedAt": "2026-12-10T06:29:40.000Z",
+      "updatedAt": "2026-12-14T03:43:11.000Z",
       "purchaseRate": null,
       "supplierMargin": 0,
       "retailPercentage": 0,
-      "salePrice": null,
-      "retailPrice": null,
+      "salePrice": 0,
+      "retailPrice": 0,
       "minSaleQty": 1,
       "stockAlertQty": 10,
       "cashbackPercentage": 0,
@@ -26951,12 +26969,12 @@
       "orderCount": 0,
       "totalSpent": 0,
       "referralCount": 0,
-      "lastActive": "2026-12-11T07:13:45.000Z",
+      "lastActive": "2026-12-11T12:43:45.000Z",
       "isBlocked": false,
       "forcePasswordChange": false,
       "addresses": [],
-      "createdAt": "2026-12-11T07:13:45.000Z",
-      "updatedAt": "2026-12-11T07:13:45.000Z"
+      "createdAt": "2026-12-11T12:43:45.000Z",
+      "updatedAt": "2026-12-11T12:43:45.000Z"
     },
     {
       "_id": "a6c2e5a00693dd0110699525",
@@ -26975,12 +26993,12 @@
       "orderCount": 0,
       "totalSpent": 0,
       "referralCount": 0,
-      "lastActive": "2026-12-08T06:12:28.000Z",
+      "lastActive": "2026-12-08T11:42:28.000Z",
       "isBlocked": true,
       "forcePasswordChange": false,
       "addresses": [],
-      "createdAt": "2026-12-08T06:12:28.000Z",
-      "updatedAt": "2026-12-09T06:43:05.000Z"
+      "createdAt": "2026-12-08T11:42:28.000Z",
+      "updatedAt": "2026-12-09T12:13:05.000Z"
     },
     {
       "_id": "fab4ae70918752f406e49201",
@@ -26999,12 +27017,12 @@
       "orderCount": 0,
       "totalSpent": 0,
       "referralCount": 0,
-      "lastActive": "2026-12-08T06:07:15.000Z",
+      "lastActive": "2026-12-08T11:37:15.000Z",
       "isBlocked": true,
       "forcePasswordChange": false,
       "addresses": [],
-      "createdAt": "2026-12-08T06:07:15.000Z",
-      "updatedAt": "2026-12-09T06:43:07.000Z"
+      "createdAt": "2026-12-08T11:37:15.000Z",
+      "updatedAt": "2026-12-09T12:13:07.000Z"
     },
     {
       "_id": "6aa2cba43939cea8d7ba5752",
@@ -27023,12 +27041,12 @@
       "orderCount": 0,
       "totalSpent": 0,
       "referralCount": 0,
-      "lastActive": "2026-12-02T23:55:07.000Z",
+      "lastActive": "2026-12-03T05:25:07.000Z",
       "isBlocked": true,
       "forcePasswordChange": false,
       "addresses": [],
-      "createdAt": "2026-09-10T09:54:20.000Z",
-      "updatedAt": "2026-12-09T06:43:09.000Z"
+      "createdAt": "2026-09-10T15:24:20.000Z",
+      "updatedAt": "2026-12-09T12:13:09.000Z"
     },
     {
       "_id": "60c72b2f9b1d8b2e5c8b4567",
@@ -27047,12 +27065,12 @@
       "orderCount": 0,
       "totalSpent": 0,
       "referralCount": 0,
-      "lastActive": "2026-12-02T23:55:07.000Z",
+      "lastActive": "2026-12-03T05:25:07.000Z",
       "isBlocked": false,
       "forcePasswordChange": false,
       "addresses": [],
-      "createdAt": "2026-08-15T23:15:20.000Z",
-      "updatedAt": "2026-12-10T00:13:56.000Z"
+      "createdAt": "2026-08-16T04:45:20.000Z",
+      "updatedAt": "2026-12-10T05:43:56.000Z"
     }
   ],
   "staff": [],
@@ -27580,5 +27598,5 @@
     "lowStockLimit": 10,
     "globalCashbackPercent": 2
   },
-  "updatedAt": "2026-12-14T06:42:32.311Z"
+  "updatedAt": "2026-12-14T09:34:49.617Z"
 }
