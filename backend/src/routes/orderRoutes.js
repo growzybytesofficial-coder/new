@@ -302,7 +302,7 @@ router.post('/invoice/email', protectAdminRoute, async (req, res) => {
       ? items.map(it => `<li>${it.name || it.description} - Qty: ${it.quantity || it.qty || 1} - ₹${it.total || it.price}</li>`).join('')
       : '';
 
-    await sendEmail({
+    const emailResult = await sendEmail({
       to,
       subject: `IT SAATHI - Tax Invoice #${invoiceNumber || 'INV'}`,
       text: `Hello ${customerName || 'Customer'},\n\nPlease find details for Tax Invoice #${invoiceNumber || 'INV'}. Total Amount: ₹${totalAmount}.\n\nThank you for choosing IT SAATHI.`,
@@ -317,6 +317,20 @@ router.post('/invoice/email', protectAdminRoute, async (req, res) => {
         </div>
       `,
     });
+
+    if (emailResult?.disabled) {
+      return res.status(410).json({
+        success: false,
+        message: 'Email system is currently inactive.',
+      });
+    }
+    if (emailResult?.error) {
+      return res.status(500).json({
+        success: false,
+        message: 'Failed to send invoice email',
+        error: emailResult.error,
+      });
+    }
 
     res.status(200).json({
       success: true,

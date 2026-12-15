@@ -38,10 +38,11 @@ var emailService_exports = {};
 __export(emailService_exports, {
   sendEmail: () => sendEmail
 });
-var import_nodemailer, getTransporter, sendEmail;
+var import_nodemailer, EMAIL_SYSTEM_ENABLED, getTransporter, sendEmail;
 var init_emailService = __esm({
   "backend/src/services/emailService.js"() {
     import_nodemailer = __toESM(require("nodemailer"), 1);
+    EMAIL_SYSTEM_ENABLED = process.env.EMAIL_ENABLED === "true";
     getTransporter = () => {
       if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
         return import_nodemailer.default.createTransport({
@@ -59,6 +60,10 @@ var init_emailService = __esm({
       return null;
     };
     sendEmail = async ({ to, subject, text, html }) => {
+      if (!EMAIL_SYSTEM_ENABLED) {
+        console.log("Email system is inactive. No email was sent.");
+        return { disabled: true, message: "Email system is currently inactive." };
+      }
       const transporter = getTransporter();
       const mailOptions = {
         from: process.env.MAIL_FROM || '"IT SAATHI" <Support@itsaathi.com>',
@@ -1123,6 +1128,7 @@ var import_node_crypto2 = require("node:crypto");
 var import_bcryptjs3 = __toESM(require("bcryptjs"), 1);
 init_emailService();
 var CHALLENGE_TTL_MS = 10 * 60 * 1e3;
+var OTP_AUTH_ENABLED = process.env.OTP_AUTH_ENABLED === "true";
 var normalizeOtpPhone = (value) => {
   let digits = String(value || "").replace(/\D/g, "");
   if (digits.startsWith("0")) digits = digits.slice(1);
@@ -1137,6 +1143,7 @@ var getConfig = () => {
   return { authKey, templateId };
 };
 var sendOtpToBothChannels = async ({ authKey, templateId, mobile, email, otp }) => {
+  if (!OTP_AUTH_ENABLED) throw new Error("OTP verification is currently disabled.");
   if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) {
     throw new Error("Email OTP is not configured. Set SMTP_HOST, SMTP_USER, and SMTP_PASS.");
   }
@@ -1242,6 +1249,9 @@ var resendOtpChallenge = async (challengeId, purpose) => {
 
 // backend/src/controllers/authController.js
 var import_bcryptjs4 = __toESM(require("bcryptjs"), 1);
+var OTP_AUTH_ENABLED2 = process.env.OTP_AUTH_ENABLED === "true";
+var EMAIL_SYSTEM_ENABLED2 = process.env.EMAIL_ENABLED === "true";
+var otpDisabledResponse = (res) => res.status(410).json({ success: false, message: "OTP verification is currently disabled." });
 var registerUser = asyncHandler_default(async (req, res) => {
   const {
     name,
@@ -1270,10 +1280,30 @@ var registerUser = asyncHandler_default(async (req, res) => {
   const startingStatus = role === "wholesaler" ? "PendingApproval" : "Active";
   const passwordHash = await import_bcryptjs4.default.hash(password, await import_bcryptjs4.default.genSalt(10));
   const payload = { name, email, password: passwordHash, passwordIsHashed: true, phone, companyName, panNumber, gstin, dateOfBirth, referralCode, address, city, state, area, pincode, role, startingStatus };
+  if (!OTP_AUTH_ENABLED2) {
+    const user = await User_default.create({
+      name,
+      email,
+      password: passwordHash,
+      passwordIsHashed: true,
+      phone,
+      role: role || "customer",
+      companyName: companyName || "",
+      panNumber: panNumber || "",
+      gstin: gstin || "",
+      dateOfBirth: dateOfBirth || null,
+      referralCode: referralCode || "",
+      addresses: [{ street: address, phone, city, state, area, zipCode: pincode, isDefault: true }],
+      status: startingStatus
+    });
+    if (!user) return res.status(400).json({ success: false, message: "Invalid user data provided." });
+    return sendTokenResponse(user, 201, res);
+  }
   const challenge = await beginOtpChallenge({ phone, email, purpose: "register", payload });
   res.status(200).json({ success: true, otpRequired: true, ...challenge, message: "Verification code sent to your mobile number and email address." });
 });
 var verifyLoginOtp = asyncHandler_default(async (req, res) => {
+  if (!OTP_AUTH_ENABLED2) return otpDisabledResponse(res);
   const { challengeId, otp } = req.body;
   const challenge = await verifyOtpChallenge(challengeId, otp, "login");
   if (!challenge) return res.status(400).json({ success: false, message: "OTP is invalid, expired, or the request has expired." });
@@ -1293,6 +1323,7 @@ var adminLoginUser = asyncHandler_default(async (req, res) => {
   if (user.isBlocked || user.status !== "Active") {
     return res.status(403).json({ success: false, message: "This staff account is suspended." });
   }
+  if (!OTP_AUTH_ENABLED2) return sendAdminTokenResponse(user, 200, res);
   if (!user.phone) {
     return res.status(400).json({ success: false, message: "No mobile number is saved on this staff profile. Ask an administrator to add one." });
   }
@@ -1313,6 +1344,7 @@ var adminLoginUser = asyncHandler_default(async (req, res) => {
   res.status(200).json({ success: true, otpRequired: true, ...challenge, message: "Verification code sent to the mobile number and email saved on this staff profile." });
 });
 var verifyAdminLoginOtp = asyncHandler_default(async (req, res) => {
+  if (!OTP_AUTH_ENABLED2) return otpDisabledResponse(res);
   const { challengeId, otp } = req.body;
   const challenge = await verifyOtpChallenge(challengeId, otp, "admin-login");
   if (!challenge) return res.status(400).json({ success: false, message: "OTP is invalid, expired, or the request has expired." });
@@ -1328,6 +1360,7 @@ var verifyAdminLoginOtp = asyncHandler_default(async (req, res) => {
   sendAdminTokenResponse(user, 200, res);
 });
 var resendLoginOtp = asyncHandler_default(async (req, res) => {
+  if (!OTP_AUTH_ENABLED2) return otpDisabledResponse(res);
   const { challengeId, purpose } = req.body || {};
   if (!["admin-login", "login", "register"].includes(String(purpose || ""))) {
     return res.status(400).json({ success: false, message: "Invalid OTP request." });
@@ -1336,6 +1369,7 @@ var resendLoginOtp = asyncHandler_default(async (req, res) => {
   return res.status(200).json({ success: true, message: result.message });
 });
 var verifyRegistrationOtp = asyncHandler_default(async (req, res) => {
+  if (!OTP_AUTH_ENABLED2) return otpDisabledResponse(res);
   const { challengeId, otp } = req.body;
   const challenge = await verifyOtpChallenge(challengeId, otp, "register");
   if (!challenge) return res.status(400).json({ success: false, message: "OTP is invalid, expired, or the request has expired." });
@@ -1386,6 +1420,7 @@ var loginUser = asyncHandler_default(async (req, res) => {
       message: "This account has been blocked. Please contact support."
     });
   }
+  if (!OTP_AUTH_ENABLED2) return sendTokenResponse(user, 200, res);
   let challenge;
   try {
     challenge = await beginOtpChallenge({ phone: user.phone, email: user.email, purpose: "login", payload: { userId: user.id || user._id } });
@@ -1499,6 +1534,12 @@ var updateProfile = asyncHandler_default(async (req, res) => {
   });
 });
 var forgotPassword = asyncHandler_default(async (req, res) => {
+  if (!EMAIL_SYSTEM_ENABLED2) {
+    return res.status(410).json({
+      success: false,
+      message: "Email password reset is currently disabled."
+    });
+  }
   const { email } = req.body;
   const user = await User_default.findByEmail(email);
   if (!user) {
@@ -3059,7 +3100,7 @@ router3.post("/invoice/email", protectAdminRoute, async (req, res) => {
     }
     const { sendEmail: sendEmail2 } = await Promise.resolve().then(() => (init_emailService(), emailService_exports));
     const itemsListHtml = Array.isArray(items) ? items.map((it) => `<li>${it.name || it.description} - Qty: ${it.quantity || it.qty || 1} - \u20B9${it.total || it.price}</li>`).join("") : "";
-    await sendEmail2({
+    const emailResult = await sendEmail2({
       to,
       subject: `IT SAATHI - Tax Invoice #${invoiceNumber || "INV"}`,
       text: `Hello ${customerName || "Customer"},
@@ -3078,6 +3119,19 @@ Thank you for choosing IT SAATHI.`,
         </div>
       `
     });
+    if (emailResult?.disabled) {
+      return res.status(410).json({
+        success: false,
+        message: "Email system is currently inactive."
+      });
+    }
+    if (emailResult?.error) {
+      return res.status(500).json({
+        success: false,
+        message: "Failed to send invoice email",
+        error: emailResult.error
+      });
+    }
     res.status(200).json({
       success: true,
       message: `Tax invoice emailed to ${to} successfully`
