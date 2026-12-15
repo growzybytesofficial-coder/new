@@ -51,7 +51,7 @@ Copy `.env.example` to `.env` in both the **root** folder and `/backend` folder:
 cp .env.example .env
 cp .env.example backend/.env
 ```
-Fill in the MySQL connection settings (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, and `DB_NAME`) plus SMTP details, JWT secrets, Cloudinary keys, and Razorpay API keys in `.env`.
+Fill in the MySQL connection settings (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, and `DB_NAME`) plus SMTP details, JWT secrets, Cloudinary keys, and Razorpay API keys in `.env`. For account login and registration OTP, configure `MSG91_AUTH_KEY` and `MSG91_OTP_TEMPLATE_ID` from your MSG91 account. The OTP template must include `##OTP##` and be approved for delivery.
 The backend creates its MySQL tables on startup and imports existing local JSON records once.
 
 ### 2. Install Dependencies

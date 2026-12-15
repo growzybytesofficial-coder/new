@@ -30,6 +30,8 @@ export default function Account() {
   const [token, setToken] = useState('')
   const [loading, setLoading] = useState(true)
   const [authMode, setAuthMode] = useState('login') // 'login' | 'register'
+  const [otpChallenge, setOtpChallenge] = useState(null)
+  const [otpCode, setOtpCode] = useState('')
   
   // Dashboard active tab
   const [activeTab, setActiveTab] = useState('profile') // 'profile' | 'orders' | 'addresses' | 'wholesale'
@@ -146,6 +148,11 @@ export default function Account() {
       })
       const data = await res.json()
 
+      if (res.ok && data.success && data.otpRequired) {
+        setOtpChallenge({ challengeId: data.challengeId, purpose: 'login', phone: data.mobile })
+        setSuccessMsg(data.message || 'OTP sent to your registered mobile number.')
+        return
+      }
       if (res.ok && data.success && data.accessToken) {
         localStorage.setItem('user_token', data.accessToken)
         localStorage.setItem('user', JSON.stringify(data.user))
@@ -204,6 +211,11 @@ export default function Account() {
       })
       const data = await res.json()
 
+      if (res.ok && data.success && data.otpRequired) {
+        setOtpChallenge({ challengeId: data.challengeId, purpose: 'register', phone: data.mobile })
+        setSuccessMsg(data.message || 'OTP sent to your mobile number.')
+        return
+      }
       if (res.ok && data.success && data.accessToken) {
         localStorage.setItem('user_token', data.accessToken)
         localStorage.setItem('user', JSON.stringify(data.user))
@@ -243,6 +255,42 @@ export default function Account() {
       }
     } catch (err) {
       setErrorMsg('Connection error. Could not complete registration.')
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  const handleVerifyOtp = async (e) => {
+    e.preventDefault()
+    if (!otpChallenge) return
+    setErrorMsg('')
+    setSuccessMsg('')
+    setActionLoading(true)
+    try {
+      const endpoint = otpChallenge.purpose === 'login' ? 'verify-login-otp' : 'verify-registration-otp'
+      const res = await apiFetch(`/api/auth/${endpoint}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challengeId: otpChallenge.challengeId, otp: otpCode.trim() })
+      })
+      const data = await res.json()
+      if (res.ok && data.success && data.accessToken) {
+        localStorage.setItem('user_token', data.accessToken)
+        localStorage.setItem('user', JSON.stringify(data.user))
+        setToken(data.accessToken)
+        setUser(data.user)
+        setEditName(data.user.name || '')
+        setEditPhone(data.user.phone || '')
+        setEditCompanyName(data.user.companyName || '')
+        setEditGstin(data.user.gstin || '')
+        setSuccessMsg(otpChallenge.purpose === 'register' ? 'Account created and mobile verified.' : 'Mobile verified. Logged in successfully!')
+        setOtpChallenge(null)
+        setOtpCode('')
+      } else {
+        setErrorMsg(data.message || 'OTP verification failed.')
+      }
+    } catch (err) {
+      setErrorMsg('Could not verify OTP. Please try again.')
     } finally {
       setActionLoading(false)
     }
@@ -457,7 +505,34 @@ export default function Account() {
               </div>
 
               {/* LOGIN FORM */}
-              {authMode === 'login' && (
+              {otpChallenge && (
+                <form onSubmit={handleVerifyOtp} className="space-y-4 text-sm">
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-center">
+                    <Smartphone className="mx-auto mb-2 text-red-600" size={22} />
+                    <p className="font-semibold text-slate-700">Enter the OTP sent to {otpChallenge.phone}</p>
+                  </div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">6-digit OTP</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                    required
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 px-4 text-center text-lg tracking-[0.4em] outline-none focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100"
+                  />
+                  <button type="submit" disabled={actionLoading || otpCode.length !== 6} className="w-full rounded-full bg-slate-950 py-3.5 text-sm font-bold text-white transition hover:bg-red-600 disabled:opacity-50">
+                    {actionLoading ? 'Verifying OTP...' : 'Verify OTP'}
+                  </button>
+                  <button type="button" disabled={actionLoading} onClick={() => { setOtpChallenge(null); setOtpCode(''); setSuccessMsg(''); }} className="w-full py-2 text-xs font-bold text-slate-500 hover:text-slate-900">
+                    Back
+                  </button>
+                </form>
+              )}
+
+              {!otpChallenge && authMode === 'login' && (
                 <form onSubmit={handleLogin} className="space-y-4 text-sm">
                   <div>
                     <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Email Address</label>
@@ -500,7 +575,7 @@ export default function Account() {
               )}
 
               {/* REGISTER FORM */}
-              {authMode === 'register' && (
+              {!otpChallenge && authMode === 'register' && (
                 <form onSubmit={handleRegister} className="space-y-4 text-sm">
                   <div>
                     <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Account Type</label>

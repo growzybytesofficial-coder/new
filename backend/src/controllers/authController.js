@@ -4,6 +4,7 @@ import asyncHandler from '../utils/asyncHandler.js';
 import { sendTokenResponse } from '../utils/generateToken.js';
 import { sendEmail } from '../services/emailService.js';
 import jwt from 'jsonwebtoken';
+import { beginOtpChallenge, verifyOtpChallenge, normalizeOtpPhone } from '../services/msg91OtpService.js';
 
 const isConfiguredAdmin = (user) => (
   ['admin@itsaathi.in', process.env.ADMIN_EMAIL]
@@ -45,38 +46,40 @@ export const registerUser = asyncHandler(async (req, res) => {
   // Determine starting status. If they are wholesaling, they start as PendingApproval
   const startingStatus = (role === 'wholesaler') ? 'PendingApproval' : 'Active';
 
-  // Create new user
-  const user = await User.create({
-    name,
-    email,
-    password,
-    phone,
-    role: role || 'customer',
-    companyName: companyName || '',
-    panNumber: panNumber || '',
-    gstin: gstin || '',
-    dateOfBirth: dateOfBirth || null,
-    referralCode: referralCode || '',
-    addresses: [{
-      street: address,
-      phone,
-      city,
-      state,
-      area,
-      zipCode: pincode,
-      isDefault: true,
-    }],
-    status: startingStatus,
-  });
+  const payload = { name, email, password, phone, companyName, panNumber, gstin, dateOfBirth, referralCode, address, city, state, area, pincode, role, startingStatus };
+  const challenge = await beginOtpChallenge({ phone, purpose: 'register', payload });
+  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: 'OTP sent to your mobile number.' });
+});
 
-  if (user) {
-    sendTokenResponse(user, 201, res);
-  } else {
-    return res.status(400).json({
-      success: false,
-      message: 'Invalid user data provided',
-    });
+export const verifyLoginOtp = asyncHandler(async (req, res) => {
+  const { challengeId, otp } = req.body;
+  const challenge = await verifyOtpChallenge(challengeId, otp, 'login');
+  if (!challenge) return res.status(400).json({ success: false, message: 'OTP is invalid, expired, or the request has expired.' });
+  const user = await User.findById(challenge.payload.userId);
+  if (!user || user.isBlocked) return res.status(401).json({ success: false, message: 'Account could not be authenticated.' });
+  sendTokenResponse(user, 200, res);
+});
+
+export const verifyRegistrationOtp = asyncHandler(async (req, res) => {
+  const { challengeId, otp } = req.body;
+  const challenge = await verifyOtpChallenge(challengeId, otp, 'register');
+  if (!challenge) return res.status(400).json({ success: false, message: 'OTP is invalid, expired, or the request has expired.' });
+  const data = challenge.payload;
+  if (normalizeOtpPhone(data.phone) !== challenge.mobile) {
+    return res.status(400).json({ success: false, message: 'Mobile number verification did not match.' });
   }
+  if (await User.findByEmail(data.email)) {
+    return res.status(400).json({ success: false, message: 'User already exists with this email address.' });
+  }
+  const user = await User.create({
+    name: data.name, email: data.email, password: data.password, phone: data.phone,
+    role: data.role || 'customer', companyName: data.companyName || '', panNumber: data.panNumber || '',
+    gstin: data.gstin || '', dateOfBirth: data.dateOfBirth || null, referralCode: data.referralCode || '',
+    addresses: [{ street: data.address, phone: data.phone, city: data.city, state: data.state, area: data.area, zipCode: data.pincode, isDefault: true }],
+    status: data.startingStatus,
+  });
+  if (!user) return res.status(400).json({ success: false, message: 'Invalid user data provided.' });
+  sendTokenResponse(user, 201, res);
 });
 
 // @desc    Login user & get tokens
@@ -120,8 +123,16 @@ export const loginUser = asyncHandler(async (req, res) => {
     });
   }
 
-  // Generate tokens & respond
-  sendTokenResponse(user, 200, res);
+  let challenge;
+  try {
+    challenge = await beginOtpChallenge({ phone: user.phone, purpose: 'login', payload: { userId: user.id || user._id } });
+  } catch (error) {
+    if (error.message.includes('valid mobile number')) {
+      return res.status(400).json({ success: false, message: 'A valid mobile number is required for OTP login.' });
+    }
+    throw error;
+  }
+  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: 'OTP sent to your registered mobile number.' });
 });
 
 // @desc    Refresh Access Token
@@ -406,6 +417,13 @@ const customerFields = [
   'addresses',
 ];
 const blockedStatuses = new Set(['suspended', 'blocked', 'pendingapproval', 'pending approval', 'inactive', 'disabled']);
+const normalizeImportedCustomerRole = (value) => {
+  const role = String(value || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+  if (['customer', 'retailer', 'wholesaler', 'manager', 'admin'].includes(role)) return role;
+  if (['b2b', 'wholesale', 'dealer', 'distributor', 'reseller'].includes(role)) return 'wholesaler';
+  // Generic legacy labels do not grant elevated B2B or admin access.
+  return 'customer';
+};
 
 const validateCustomer = (body, { creating = false, importing = false } = {}) => {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -431,7 +449,7 @@ const validateCustomer = (body, { creating = false, importing = false } = {}) =>
       return `${field} must be a string of at most ${maxLength} characters`;
     }
   }
-  if (body.role !== undefined && !['customer', 'retailer', 'wholesaler', 'manager', 'admin'].includes(String(body.role))) {
+  if (!importing && body.role !== undefined && !['customer', 'retailer', 'wholesaler', 'manager', 'admin'].includes(String(body.role))) {
     return 'Role must be customer, retailer, wholesaler, manager, or admin';
   }
   if (body.status !== undefined && (!String(body.status).trim() || String(body.status).length > 32)) {
@@ -482,6 +500,7 @@ const customerFieldsFrom = (body, { importing = false } = {}) => {
   for (const field of customerFields) {
     if (Object.prototype.hasOwnProperty.call(body, field)) fields[field] = body[field];
   }
+  if (importing && fields.role !== undefined) fields.role = normalizeImportedCustomerRole(fields.role);
   if (fields.email !== undefined) fields.email = String(fields.email).trim().toLowerCase();
   if (fields.name !== undefined) fields.name = String(fields.name).trim();
   if (fields.status !== undefined) {

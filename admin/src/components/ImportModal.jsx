@@ -35,6 +35,14 @@ const parseCustomerAddresses = (value) => {
   }
 };
 
+const normalizeImportedCustomerRole = (value) => {
+  const role = String(value || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+  if (['customer', 'retailer', 'wholesaler', 'manager', 'admin'].includes(role)) return role;
+  if (['b2b', 'wholesale', 'dealer', 'distributor', 'reseller'].includes(role)) return 'wholesaler';
+  if (['retail', 'b2c', 'individual', 'consumer', 'business', 'user'].includes(role)) return 'customer';
+  return value ? 'customer' : 'retailer';
+};
+
 export default function ImportModal({
   isOpen,
   onClose,
@@ -120,12 +128,19 @@ export default function ImportModal({
             specs: Array.isArray(r.specs) ? r.specs : (typeof r.specs === 'string' ? r.specs.split(/[;\n]/).map(s => s.trim()).filter(Boolean) : [])
           };
         } else if (type === 'customers') {
+          const sourcePhone = r.phone || r.phone_number || r.phonenumber || '';
+          const importedId = String(r._id || r.customer_id || r.customerid || r.id || (
+            `CUST-IMP-${String(sourcePhone).replace(/\D/g, '').slice(-10) || 'ROW'}-${idx + 1}`
+          )).trim();
+          const sourceEmail = String(r.email || '').trim();
+          const validSourceEmail = sourceEmail.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sourceEmail);
+          const safeImportedId = importedId.toLowerCase().replace(/[^a-z0-9-]/g, '') || `row-${idx + 1}`;
           return {
-            _id: r._id || r.customer_id || r.customerid || r.id || `CUST-IMP-${Date.now()}-${idx}`,
+            _id: importedId,
             name: r.name || r.full_name || r.fullname || 'Customer Name',
-            email: r.email || `customer${idx + 1}@example.com`,
-            phone: r.phone || r.phone_number || r.phonenumber || '+91 80060 33345',
-            role: r.role || 'retailer',
+            email: validSourceEmail ? sourceEmail.toLowerCase() : `no-email-${safeImportedId}@customers.invalid`,
+            phone: sourcePhone || '+91 80060 33345',
+            role: normalizeImportedCustomerRole(r.role || r.customer_type || r.account_type),
             status: r.status || 'Active',
             companyName: r.companyname || r.company_firm || r.company || '',
             panNumber: r.pannumber || r.pan_number || r.pan || '',
@@ -479,6 +494,11 @@ export default function ImportModal({
                     <span>Parsed Data Preview (First 5 Rows)</span>
                     <span className="text-slate-400">Total: {parsedRows.length} Rows</span>
                   </div>
+                  {type === 'customers' && parsedRows.some((row) => row.email?.endsWith('@customers.invalid')) && (
+                    <p className="-mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-800">
+                      {parsedRows.filter((row) => row.email?.endsWith('@customers.invalid')).length} row(s) have no valid email. Unique placeholder emails will be saved; update them in the customer profile before email login is needed.
+                    </p>
+                  )}
 
                   <div className="max-h-48 overflow-auto rounded-2xl border border-slate-200 bg-white">
                     <table className="w-full text-left text-xs">

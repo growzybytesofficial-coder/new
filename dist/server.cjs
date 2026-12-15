@@ -1270,6 +1270,12 @@ var customerFields = [
   "addresses"
 ];
 var blockedStatuses = /* @__PURE__ */ new Set(["suspended", "blocked", "pendingapproval", "pending approval", "inactive", "disabled"]);
+var normalizeImportedCustomerRole = (value) => {
+  const role = String(value || "").trim().toLowerCase().replace(/[\s_-]+/g, "");
+  if (["customer", "retailer", "wholesaler", "manager", "admin"].includes(role)) return role;
+  if (["b2b", "wholesale", "dealer", "distributor", "reseller"].includes(role)) return "wholesaler";
+  return "customer";
+};
 var validateCustomer = (body2, { creating = false, importing = false } = {}) => {
   if (!body2 || typeof body2 !== "object" || Array.isArray(body2)) {
     return "Customer data must be an object";
@@ -1293,7 +1299,7 @@ var validateCustomer = (body2, { creating = false, importing = false } = {}) => 
       return `${field} must be a string of at most ${maxLength} characters`;
     }
   }
-  if (body2.role !== void 0 && !["customer", "retailer", "wholesaler", "manager", "admin"].includes(String(body2.role))) {
+  if (!importing && body2.role !== void 0 && !["customer", "retailer", "wholesaler", "manager", "admin"].includes(String(body2.role))) {
     return "Role must be customer, retailer, wholesaler, manager, or admin";
   }
   if (body2.status !== void 0 && (!String(body2.status).trim() || String(body2.status).length > 32)) {
@@ -1338,6 +1344,7 @@ var customerFieldsFrom = (body2, { importing = false } = {}) => {
   for (const field of customerFields) {
     if (Object.prototype.hasOwnProperty.call(body2, field)) fields[field] = body2[field];
   }
+  if (importing && fields.role !== void 0) fields.role = normalizeImportedCustomerRole(fields.role);
   if (fields.email !== void 0) fields.email = String(fields.email).trim().toLowerCase();
   if (fields.name !== void 0) fields.name = String(fields.name).trim();
   if (fields.status !== void 0) {

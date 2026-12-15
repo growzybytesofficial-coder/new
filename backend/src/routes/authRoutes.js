@@ -2,6 +2,8 @@ import express from 'express';
 import {
   registerUser,
   loginUser,
+  verifyLoginOtp,
+  verifyRegistrationOtp,
   refreshAccessToken,
   logoutUser,
   getMe,
@@ -31,6 +33,8 @@ const router = express.Router();
 // Public routes with rate limiting
 router.post('/register', authLimiter, registerValidator, registerUser);
 router.post('/login', authLimiter, loginValidator, loginUser);
+router.post('/verify-login-otp', authLimiter, verifyLoginOtp);
+router.post('/verify-registration-otp', authLimiter, verifyRegistrationOtp);
 router.post('/refresh', refreshAccessToken);
 router.post('/logout', logoutUser);
 router.post('/forgot-password', authLimiter, forgotPasswordValidator, forgotPassword);
