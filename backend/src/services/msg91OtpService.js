@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
-
-const challenges = new Map();
+import { query } from '../config/db.js';
 const CHALLENGE_TTL_MS = 10 * 60 * 1000;
 
 export const normalizeOtpPhone = (value) => {
@@ -32,22 +31,30 @@ export const beginOtpChallenge = async ({ phone, purpose, payload }) => {
     throw new Error(result.message || 'Could not send OTP. Please try again.');
   }
 
-  for (const [id, challenge] of challenges) {
-    if (challenge.expiresAt < Date.now()) challenges.delete(id);
-  }
-  if (challenges.size >= 5000) throw new Error('OTP service is busy. Please try again shortly.');
   const challengeId = randomUUID();
-  challenges.set(challengeId, { mobile, purpose, payload, expiresAt: Date.now() + CHALLENGE_TTL_MS });
+  const expiresAtMs = Date.now() + CHALLENGE_TTL_MS;
+  await query('DELETE FROM otp_challenges WHERE expiresAtMs < ?', [Date.now()]);
+  await query(
+    'INSERT INTO otp_challenges (id, mobile, purpose, payload, expiresAtMs) VALUES (?, ?, ?, ?, ?)',
+    [challengeId, mobile, purpose, JSON.stringify(payload), expiresAtMs]
+  );
   return { challengeId, mobile: `+${mobile}` };
 };
 
 export const verifyOtpChallenge = async (challengeId, otp, purpose) => {
   if (!/^\d{6}$/.test(String(otp || ''))) return false;
-  const challenge = challenges.get(String(challengeId || ''));
-  if (!challenge || challenge.expiresAt < Date.now() || challenge.purpose !== purpose) {
-    challenges.delete(String(challengeId || ''));
+  const id = String(challengeId || '');
+  const [rows] = await query(
+    'SELECT id, mobile, purpose, payload, expiresAtMs FROM otp_challenges WHERE id = ? LIMIT 1',
+    [id]
+  );
+  const row = rows[0];
+  if (!row || Number(row.expiresAtMs) < Date.now() || row.purpose !== purpose) {
+    if (row) await query('DELETE FROM otp_challenges WHERE id = ?', [id]);
     return null;
   }
+  const payload = typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload;
+  const challenge = { mobile: row.mobile, purpose: row.purpose, payload };
   const { authKey } = getConfig();
   const url = new URL('https://control.msg91.com/api/v5/otp/verify');
   url.searchParams.set('otp', String(otp || ''));
@@ -55,6 +62,62 @@ export const verifyOtpChallenge = async (challengeId, otp, purpose) => {
   const response = await fetch(url, { method: 'GET', headers: { authkey: authKey } });
   const result = await response.json().catch(() => ({}));
   if (!response.ok || result.type !== 'success') return false;
-  challenges.delete(String(challengeId));
+  await query('DELETE FROM otp_challenges WHERE id = ?', [id]);
   return challenge;
+};
+
+export const resendOtpChallenge = async (challengeId, purpose) => {
+  const id = String(challengeId || '');
+  const [rows] = await query(
+    'SELECT id, mobile, purpose, expiresAtMs, resendCount, lastResentAtMs FROM otp_challenges WHERE id = ? LIMIT 1',
+    [id]
+  );
+  const challenge = rows[0];
+  if (!challenge || challenge.purpose !== purpose || Number(challenge.expiresAtMs) < Date.now()) {
+    const error = new Error('OTP request expired. Please sign in again to get a new OTP.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const now = Date.now();
+  const cooldownMs = 30 * 1000;
+  const elapsedMs = challenge.lastResentAtMs == null ? cooldownMs : now - Number(challenge.lastResentAtMs);
+  if (elapsedMs < cooldownMs) {
+    const waitSeconds = Math.ceil((cooldownMs - elapsedMs) / 1000);
+    const error = new Error(`Please wait ${waitSeconds} seconds before requesting another OTP.`);
+    error.statusCode = 429;
+    throw error;
+  }
+  if (Number(challenge.resendCount) >= 2) {
+    const error = new Error('Resend limit reached. Please sign in again to request a new OTP.');
+    error.statusCode = 429;
+    throw error;
+  }
+
+  const [reservation] = await query(
+    `UPDATE otp_challenges
+     SET resendCount = resendCount + 1, lastResentAtMs = ?
+     WHERE id = ? AND purpose = ? AND expiresAtMs >= ? AND resendCount < 2
+       AND (lastResentAtMs IS NULL OR lastResentAtMs <= ?)`,
+    [now, id, purpose, now, now - cooldownMs]
+  );
+  if (reservation.affectedRows !== 1) {
+    const error = new Error('Please wait before requesting another OTP, or sign in again to start a new request.');
+    error.statusCode = 429;
+    throw error;
+  }
+
+  const { authKey } = getConfig();
+  const url = new URL('https://control.msg91.com/api/v5/otp/retry');
+  url.searchParams.set('mobile', challenge.mobile);
+  url.searchParams.set('retrytype', 'text');
+  url.searchParams.set('authkey', authKey);
+  const response = await fetch(url);
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || result.type !== 'success') {
+    const error = new Error(result.message || 'MSG91 could not resend the OTP. Please try again later.');
+    error.statusCode = response.status === 401 ? 502 : 503;
+    throw error;
+  }
+  return { message: 'A new OTP has been sent to your registered mobile number.' };
 };

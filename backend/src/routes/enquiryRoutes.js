@@ -5,19 +5,8 @@ import { adminOrManager } from '../middleware/adminMiddleware.js';
 
 const router = express.Router();
 
-// Custom bypass middleware for demo-token or admin protection
+// Protect administrative enquiry operations with an admin_users session.
 const protectAdminRoute = async (req, res, next) => {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader === 'Bearer demo-token') {
-    req.user = {
-      _id: '60c72b2f9b1d8b2e5c8b4567',
-      name: 'Demo Admin',
-      email: 'admin@itsaathi.in',
-      role: 'admin',
-    };
-    return next();
-  }
-  
   return protect(req, res, () => {
     adminOrManager(req, res, next);
   });

@@ -290,6 +290,30 @@ const initializeSchema = async () => {
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS admin_users (
+      id VARCHAR(64) PRIMARY KEY,
+      name VARCHAR(255) NOT NULL,
+      email VARCHAR(254) NOT NULL UNIQUE,
+      password VARCHAR(255) NOT NULL,
+      phone VARCHAR(64) NULL,
+      role VARCHAR(32) NOT NULL DEFAULT 'staff',
+      status VARCHAR(32) NOT NULL DEFAULT 'Active',
+      isBlocked BOOLEAN NOT NULL DEFAULT FALSE,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      INDEX admin_users_phone (phone)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS otp_challenges (
+      id VARCHAR(36) PRIMARY KEY,
+      mobile VARCHAR(16) NOT NULL,
+      purpose VARCHAR(32) NOT NULL,
+      payload JSON NOT NULL,
+      expiresAtMs BIGINT NOT NULL,
+      resendCount INT NOT NULL DEFAULT 0,
+      lastResentAtMs BIGINT NULL,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX otp_challenges_expiry (expiresAtMs)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
     `CREATE TABLE IF NOT EXISTS product_images (
       id VARCHAR(64) PRIMARY KEY,
       productSlug VARCHAR(255) NOT NULL UNIQUE,
@@ -435,6 +459,10 @@ const initializeSchema = async () => {
   await ensureColumns('saved_invoices', {
     status: "VARCHAR(16) NOT NULL DEFAULT 'saved'",
   });
+  await ensureColumns('otp_challenges', {
+    resendCount: 'INT NOT NULL DEFAULT 0',
+    lastResentAtMs: 'BIGINT NULL',
+  });
   await ensureColumns('products', {
     name: "VARCHAR(255) NOT NULL DEFAULT ''",
     sku: "VARCHAR(191) NOT NULL DEFAULT ''",
@@ -563,6 +591,20 @@ const migrateProductCategories = async () => {
   }
 };
 
+const migrateAdminUsers = async () => {
+  await pool.query(
+    `INSERT INTO admin_users (id, name, email, password, phone, role, status, isBlocked, createdAt, updatedAt)
+     SELECT id, name, email, password, phone, LOWER(role), status, isBlocked, createdAt, updatedAt
+     FROM users WHERE LOWER(role) IN ('admin', 'manager', 'staff')
+     ON DUPLICATE KEY UPDATE name = VALUES(name), password = VALUES(password), phone = VALUES(phone),
+       role = VALUES(role), status = VALUES(status), isBlocked = VALUES(isBlocked)`
+  );
+  await pool.query(
+    `DELETE users FROM users INNER JOIN admin_users ON admin_users.email = users.email
+     WHERE LOWER(users.role) IN ('admin', 'manager', 'staff')`
+  );
+};
+
 export const syncCategoryCatalog = async (categories) => {
   if (!Array.isArray(categories)) throw new Error('Categories must be an array');
   const connection = await getPool().getConnection();
@@ -652,6 +694,7 @@ const connectDB = async () => {
     await pool.query('SELECT 1');
     await initializeSchema();
     await migrateLegacyData();
+    await migrateAdminUsers();
     await migrateProductCategories();
     console.log(`MySQL Connected: ${DB_HOST}:${DB_PORT}/${DB_NAME}`);
   } catch (error) {

@@ -1,33 +1,20 @@
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import Order from '../models/Order.js';
-import { protect } from '../middleware/authMiddleware.js';
+import { protect, customerOnly } from '../middleware/authMiddleware.js';
 import { adminOrManager } from '../middleware/adminMiddleware.js';
 
 const router = express.Router();
 
-// Custom bypass middleware for demo-token
+// Protect administrative order operations with an admin_users session.
 const protectAdminRoute = async (req, res, next) => {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader === 'Bearer demo-token') {
-    // Inject fake admin user for bypass
-    req.user = {
-      _id: '60c72b2f9b1d8b2e5c8b4567',
-      name: 'Demo Admin',
-      email: 'demo@itsaathi.in',
-      role: 'admin',
-    };
-    return next();
-  }
-  
-  // Standard protect + adminOrManager middleware flow
   return protect(req, res, () => {
     adminOrManager(req, res, next);
   });
 };
 
 // GET /api/orders/my-orders - Get current logged-in customer's orders
-router.get('/my-orders', protect, async (req, res) => {
+router.get('/my-orders', protect, customerOnly, async (req, res) => {
   try {
     const email = req.user.email;
     const orders = await Order.find({ customerEmail: email });

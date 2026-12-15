@@ -1,7 +1,7 @@
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import User from '../models/User.js';
+import AdminUser from '../models/AdminUser.js';
 import connectDB, { closeDB } from '../config/db.js';
 
 const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -15,22 +15,25 @@ const seedAdmin = async () => {
 
     const adminEmail = process.env.ADMIN_EMAIL || 'admin@itsaathi.in';
     const adminPassword = process.env.ADMIN_PASSWORD || 'ChangeMe@2026';
-    const adminExists = await User.findByEmail(adminEmail);
+    const adminExists = await AdminUser.findByEmail(adminEmail);
 
     if (adminExists) {
       if (adminExists.role !== 'admin' || adminExists.isBlocked || adminExists.status !== 'Active') {
-        await User.updateById(adminExists._id, {
+        await AdminUser.updateById(adminExists.id, {
           role: 'admin',
           isBlocked: false,
           status: 'Active',
         });
         console.log(`Admin account access restored for: ${adminEmail}`);
       }
+      if (!adminExists.phone && process.env.ADMIN_PHONE) {
+        await AdminUser.updateById(adminExists.id, { phone: process.env.ADMIN_PHONE });
+      }
       console.log(`Admin user already exists with email: ${adminEmail}`);
       return;
     }
 
-    await User.create({
+    await AdminUser.create({
       name: 'IT SAATHI Admin',
       email: adminEmail,
       password: adminPassword,

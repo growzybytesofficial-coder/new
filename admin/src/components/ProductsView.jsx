@@ -35,6 +35,7 @@ export default function ProductsView({
   products = [],
   setProducts, // Optional prop to allow adding products dynamically
   persistProducts,
+  persistProductUpdate,
   imageMap = {},
   isFetchingImages = false,
   fetchProductImages,
@@ -55,6 +56,7 @@ export default function ProductsView({
   categoryRecords = []
 }) {
   const itemsPerPage = 12;
+  const [pageInput, setPageInput] = useState(String(currentPage || 1));
 
   // Import / Export Modal states
   const [showImportModal, setShowImportModal] = useState(false);
@@ -148,6 +150,19 @@ export default function ProductsView({
   const currentProducts = filteredProducts.slice(indexOfFirstItem, indexOfLastItem);
 
   useEffect(() => {
+    setPageInput(String(currentPage || 1));
+  }, [currentPage]);
+
+  const jumpToPage = (event) => {
+    event.preventDefault();
+    const requestedPage = Number.parseInt(pageInput, 10);
+    if (!Number.isFinite(requestedPage)) return;
+    const page = Math.min(totalPages, Math.max(1, requestedPage));
+    setCurrentPage(page);
+    setPageInput(String(page));
+  };
+
+  useEffect(() => {
     setCurrentPage(1);
   }, [searchTerm, selectedCategory, selectedStatus, productFilterMode]);
 
@@ -224,12 +239,16 @@ export default function ProductsView({
 
   // Product Edit Save handler
   const handleSaveProduct = async (updatedProduct) => {
-    const nextProducts = products.map((product) => (
-      product.id === updatedProduct.id ? updatedProduct : product
-    ));
     try {
-      if (persistProducts) await persistProducts(nextProducts);
+      const savedProduct = persistProductUpdate
+        ? await persistProductUpdate(updatedProduct)
+        : updatedProduct;
+      const nextProducts = products.map((product) => (
+        String(product.id) === String(savedProduct.id) ? savedProduct : product
+      ));
+      if (!persistProductUpdate && persistProducts) await persistProducts(nextProducts);
       setProducts?.(nextProducts);
+      return savedProduct;
     } catch (error) {
       showToast(`Product could not be saved: ${error.message}`, 'error');
       throw error;
@@ -834,9 +853,28 @@ export default function ProductsView({
                 <ChevronLeft size={14} />
               </button>
 
-              <span className="text-[11px] font-bold text-slate-700 px-1">
-                Page {currentPage} of {totalPages}
-              </span>
+              <form onSubmit={jumpToPage} className="flex items-center gap-1.5 px-1">
+                <label htmlFor="product-page-number" className="text-[11px] font-bold text-slate-700">Page</label>
+                <input
+                  id="product-page-number"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={totalPages}
+                  step={1}
+                  aria-label="Product page number"
+                  value={pageInput}
+                  onChange={(event) => setPageInput(event.target.value)}
+                  className="h-7 w-12 rounded-lg border border-slate-200 bg-white px-1 text-center text-[11px] font-bold text-slate-700 outline-none focus:border-red-500 focus:ring-1 focus:ring-red-100"
+                />
+                <span className="text-[11px] font-bold text-slate-500">of {totalPages}</span>
+                <button
+                  type="submit"
+                  className="h-7 rounded-lg border border-slate-200 bg-white px-2 text-[10px] font-bold text-slate-600 hover:bg-slate-100 transition"
+                >
+                  Go
+                </button>
+              </form>
 
               <button
                 disabled={currentPage === totalPages}

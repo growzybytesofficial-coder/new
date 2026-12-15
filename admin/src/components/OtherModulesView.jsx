@@ -52,9 +52,11 @@ export default function OtherModulesView({
   // Local Form state managers
   const [newStaffName, setNewStaffName] = useState('');
   const [newStaffEmail, setNewStaffEmail] = useState('');
+  const [newStaffPhone, setNewStaffPhone] = useState('');
   const [newStaffPassword, setNewStaffPassword] = useState('');
   const [newStaffRole, setNewStaffRole] = useState('staff');
   const [isRegisteringStaff, setIsRegisteringStaff] = useState(false);
+  const [staffPhoneDrafts, setStaffPhoneDrafts] = useState({});
 
   const [newCategoryName, setNewCategoryName] = useState('');
   const [editingCategoryId, setEditingCategoryId] = useState(null);
@@ -117,8 +119,8 @@ export default function OtherModulesView({
   // Staff managers
   const handleAddStaff = async (e) => {
     e.preventDefault();
-    if (!newStaffName.trim() || !newStaffEmail.trim() || newStaffPassword.length < 8) {
-      showToast('Provide a name, valid email, and password with at least 8 characters.', 'error');
+    if (!newStaffName.trim() || !newStaffEmail.trim() || !newStaffPhone.trim() || newStaffPassword.length < 8) {
+      showToast('Provide a name, valid email, mobile number, and password with at least 8 characters.', 'error');
       return;
     }
     setIsRegisteringStaff(true);
@@ -126,7 +128,7 @@ export default function OtherModulesView({
       const response = await apiFetch('/api/staff', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: newStaffName.trim(), email: newStaffEmail.trim(), password: newStaffPassword, role: newStaffRole }),
+        body: JSON.stringify({ name: newStaffName.trim(), email: newStaffEmail.trim(), phone: newStaffPhone.trim(), password: newStaffPassword, role: newStaffRole }),
       });
       const payload = await response.json();
       if (!response.ok || !payload.success || !payload.staff) {
@@ -137,11 +139,30 @@ export default function OtherModulesView({
       showToast(`Staff login created for ${payload.staff.name}`);
       setNewStaffName('');
       setNewStaffEmail('');
+      setNewStaffPhone('');
       setNewStaffPassword('');
     } catch (error) {
       showToast(error.message || 'Staff login could not be created.', 'error');
     } finally {
       setIsRegisteringStaff(false);
+    }
+  };
+
+  const saveStaffPhone = async (member) => {
+    const phone = String(staffPhoneDrafts[member.id] ?? member.phone ?? '').trim();
+    try {
+      const response = await apiFetch(`/api/staff/${encodeURIComponent(member.id)}/phone`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone }),
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success || !payload.staff) throw new Error(payload.message || 'Could not save staff mobile number.');
+      setStaffList((current) => current.map((item) => item.id === member.id ? payload.staff : item));
+      setStaffPhoneDrafts((current) => ({ ...current, [member.id]: payload.staff.phone }));
+      showToast(`Mobile number saved for ${member.name}.`);
+    } catch (error) {
+      showToast(error.message || 'Could not save staff mobile number.', 'error');
     }
   };
 
@@ -544,7 +565,7 @@ export default function OtherModulesView({
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${localStorage.getItem('admin_token') || 'demo-token'}`
+          'Authorization': `Bearer ${localStorage.getItem('admin_token') || ''}`
         },
         body: JSON.stringify({ status: 'Resolved' })
       });
@@ -567,7 +588,7 @@ export default function OtherModulesView({
       const response = await apiFetch(`/api/enquiries/${id}`, {
         method: 'DELETE',
         headers: {
-          'Authorization': `Bearer ${localStorage.getItem('admin_token') || 'demo-token'}`
+          'Authorization': `Bearer ${localStorage.getItem('admin_token') || ''}`
         }
       });
       const data = await response.json();
@@ -621,6 +642,18 @@ export default function OtherModulesView({
                       <td className="p-3">
                         <div className="font-bold text-slate-900">{s.name}</div>
                         <div className="text-[10px] text-slate-400 font-mono mt-0.5">{s.email}</div>
+                        <div className="mt-2 flex max-w-xs gap-1.5">
+                          <input
+                            type="tel"
+                            required
+                            placeholder="+91 mobile number"
+                            aria-label={`Mobile number for ${s.name}`}
+                            className="min-w-0 flex-1 rounded border px-2 py-1 text-[10px] font-semibold"
+                            value={staffPhoneDrafts[s.id] ?? s.phone ?? ''}
+                            onChange={(e) => setStaffPhoneDrafts((current) => ({ ...current, [s.id]: e.target.value }))}
+                          />
+                          <button type="button" onClick={() => saveStaffPhone(s)} className="text-[10px] font-bold text-red-600 hover:underline">Save phone</button>
+                        </div>
                       </td>
                       <td className="p-3">
                         <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-black uppercase ${
@@ -680,6 +713,20 @@ export default function OtherModulesView({
                   value={newStaffEmail}
                   onChange={(e) => setNewStaffEmail(e.target.value)}
                 />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-slate-500 uppercase">Login OTP Mobile Number</label>
+                <input
+                  type="tel"
+                  required
+                  placeholder="e.g. +91 98765 43210"
+                  autoComplete="tel"
+                  className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-white focus:outline-none focus:border-red-500"
+                  value={newStaffPhone}
+                  onChange={(e) => setNewStaffPhone(e.target.value)}
+                />
+                <p className="text-[10px] text-slate-400">Admin panel sign-in OTP will be sent to this saved number.</p>
               </div>
 
               <div className="space-y-1">

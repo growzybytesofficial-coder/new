@@ -1,16 +1,12 @@
 import crypto from 'crypto';
 import User from '../models/User.js';
+import AdminUser from '../models/AdminUser.js';
 import asyncHandler from '../utils/asyncHandler.js';
-import { sendTokenResponse } from '../utils/generateToken.js';
+import { sendTokenResponse, sendAdminTokenResponse } from '../utils/generateToken.js';
 import { sendEmail } from '../services/emailService.js';
 import jwt from 'jsonwebtoken';
-import { beginOtpChallenge, verifyOtpChallenge, normalizeOtpPhone } from '../services/msg91OtpService.js';
-
-const isConfiguredAdmin = (user) => (
-  ['admin@itsaathi.in', process.env.ADMIN_EMAIL]
-    .filter(Boolean)
-    .some((email) => String(user?.email || '').trim().toLowerCase() === String(email).trim().toLowerCase())
-);
+import { beginOtpChallenge, resendOtpChallenge, verifyOtpChallenge, normalizeOtpPhone } from '../services/msg91OtpService.js';
+import bcrypt from 'bcryptjs';
 
 // @desc    Register a new user
 // @route   POST /api/auth/register
@@ -46,7 +42,8 @@ export const registerUser = asyncHandler(async (req, res) => {
   // Determine starting status. If they are wholesaling, they start as PendingApproval
   const startingStatus = (role === 'wholesaler') ? 'PendingApproval' : 'Active';
 
-  const payload = { name, email, password, phone, companyName, panNumber, gstin, dateOfBirth, referralCode, address, city, state, area, pincode, role, startingStatus };
+  const passwordHash = await bcrypt.hash(password, await bcrypt.genSalt(10));
+  const payload = { name, email, password: passwordHash, passwordIsHashed: true, phone, companyName, panNumber, gstin, dateOfBirth, referralCode, address, city, state, area, pincode, role, startingStatus };
   const challenge = await beginOtpChallenge({ phone, purpose: 'register', payload });
   res.status(200).json({ success: true, otpRequired: true, ...challenge, message: 'OTP sent to your mobile number.' });
 });
@@ -58,6 +55,59 @@ export const verifyLoginOtp = asyncHandler(async (req, res) => {
   const user = await User.findById(challenge.payload.userId);
   if (!user || user.isBlocked) return res.status(401).json({ success: false, message: 'Account could not be authenticated.' });
   sendTokenResponse(user, 200, res);
+});
+
+export const adminLoginUser = asyncHandler(async (req, res) => {
+  const { email, password } = req.body;
+  const user = await AdminUser.findByEmail(email, { includePassword: true });
+  if (!user || !(await user.matchPassword(password))) {
+    return res.status(401).json({ success: false, message: 'Invalid administrative credentials.' });
+  }
+  if (!['admin', 'manager', 'staff'].includes(String(user.role || '').toLowerCase())) {
+    return res.status(403).json({ success: false, message: 'This account does not have admin panel access.' });
+  }
+  if (user.isBlocked || user.status !== 'Active') {
+    return res.status(403).json({ success: false, message: 'This staff account is suspended.' });
+  }
+  if (!user.phone) {
+    return res.status(400).json({ success: false, message: 'No mobile number is saved on this staff profile. Ask an administrator to add one.' });
+  }
+  let challenge;
+  try {
+    challenge = await beginOtpChallenge({
+      phone: user.phone,
+      purpose: 'admin-login',
+      payload: { userId: user.id || user._id },
+    });
+  } catch (error) {
+    if (error.message.includes('not configured')) {
+      return res.status(503).json({ success: false, message: 'Admin OTP is not configured on the server.' });
+    }
+    throw error;
+  }
+  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: 'OTP sent to the mobile number saved on this staff profile.' });
+});
+
+export const verifyAdminLoginOtp = asyncHandler(async (req, res) => {
+  const { challengeId, otp } = req.body;
+  const challenge = await verifyOtpChallenge(challengeId, otp, 'admin-login');
+  if (!challenge) return res.status(400).json({ success: false, message: 'OTP is invalid, expired, or the request has expired.' });
+  const user = await AdminUser.findById(challenge.payload.userId);
+  let phoneMatchesChallenge = false;
+  try { phoneMatchesChallenge = normalizeOtpPhone(user?.phone) === challenge.mobile; } catch { /* Missing/invalid staff phone */ }
+  if (!user || !['admin', 'manager', 'staff'].includes(String(user.role || '').toLowerCase()) || user.isBlocked || user.status !== 'Active' || !phoneMatchesChallenge) {
+    return res.status(403).json({ success: false, message: 'This staff account is no longer active.' });
+  }
+  sendAdminTokenResponse(user, 200, res);
+});
+
+export const resendLoginOtp = asyncHandler(async (req, res) => {
+  const { challengeId, purpose } = req.body || {};
+  if (!['admin-login', 'login', 'register'].includes(String(purpose || ''))) {
+    return res.status(400).json({ success: false, message: 'Invalid OTP request.' });
+  }
+  const result = await resendOtpChallenge(challengeId, purpose);
+  return res.status(200).json({ success: true, message: result.message });
 });
 
 export const verifyRegistrationOtp = asyncHandler(async (req, res) => {
@@ -72,7 +122,7 @@ export const verifyRegistrationOtp = asyncHandler(async (req, res) => {
     return res.status(400).json({ success: false, message: 'User already exists with this email address.' });
   }
   const user = await User.create({
-    name: data.name, email: data.email, password: data.password, phone: data.phone,
+    name: data.name, email: data.email, password: data.password, passwordIsHashed: true, phone: data.phone,
     role: data.role || 'customer', companyName: data.companyName || '', panNumber: data.panNumber || '',
     gstin: data.gstin || '', dateOfBirth: data.dateOfBirth || null, referralCode: data.referralCode || '',
     addresses: [{ street: data.address, phone: data.phone, city: data.city, state: data.state, area: data.area, zipCode: data.pincode, isDefault: true }],
@@ -107,16 +157,7 @@ export const loginUser = asyncHandler(async (req, res) => {
     });
   }
 
-  // Keep the configured administrator account recoverable if a customer import
-  // or stale database flag has marked it as blocked.
-  if (isConfiguredAdmin(user) && (
-    user.role !== 'admin' || user.isBlocked || user.status !== 'Active'
-  )) {
-    user.role = 'admin';
-    user.isBlocked = false;
-    user.status = 'Active';
-    await user.save();
-  } else if (user.isBlocked) {
+  if (user.isBlocked) {
     return res.status(403).json({
       success: false,
       message: 'This account has been blocked. Please contact support.',

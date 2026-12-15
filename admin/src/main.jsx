@@ -119,13 +119,51 @@ function AdminApp() {
     return request;
   }, []);
 
+  const persistProductUpdate = useCallback(async (product) => {
+    const response = await apiFetch(`/api/products/${encodeURIComponent(product.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ product }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload.success || !payload.product) {
+      throw new Error(payload.message || `Product save failed (${response.status})`);
+    }
+    try {
+      const previouslySavedProducts = JSON.parse(lastSavedProductSnapshot.current || '[]');
+      if (Array.isArray(previouslySavedProducts)) {
+        const nextSavedProducts = previouslySavedProducts.map((item) => (
+          String(item.id) === String(payload.product.id) ? payload.product : item
+        ));
+        lastSavedProductSnapshot.current = JSON.stringify(nextSavedProducts);
+      }
+    } catch {
+      // A later full sync will persist state when no saved snapshot is available.
+      lastSavedProductSnapshot.current = null;
+    }
+    return payload.product;
+  }, []);
+
   // Authentication states
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [adminUser, setAdminUser] = useState(null);
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [adminOtpChallenge, setAdminOtpChallenge] = useState(null);
+  const [adminOtpCode, setAdminOtpCode] = useState('');
+  const [adminOtpResending, setAdminOtpResending] = useState(false);
+  const [adminOtpResendSeconds, setAdminOtpResendSeconds] = useState(0);
+  const [authNotice, setAuthNotice] = useState('');
   const [authError, setAuthError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    if (adminOtpResendSeconds <= 0) return undefined;
+    const timer = window.setTimeout(() => {
+      setAdminOtpResendSeconds((seconds) => Math.max(0, seconds - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [adminOtpResendSeconds]);
 
   // Active navigation tab
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -280,7 +318,11 @@ function AdminApp() {
         storeSettings: { ...serverState.storeSettings, ...localState.storeSettings },
       };
 
-      setProductsList(persistedState.products || []);
+      const hydratedProducts = persistedState.products || [];
+      // The database response is already persisted. Do not send it back as a
+      // replace-all sync during login, which could overwrite newer catalog data.
+      lastSavedProductSnapshot.current = JSON.stringify(hydratedProducts);
+      setProductsList(hydratedProducts);
       setCustomers(persistedState.customers || []);
       setStaffList(databaseStaff);
       setCategoriesList(persistedState.categories || []);
@@ -728,6 +770,7 @@ function AdminApp() {
   const handleLogin = async (e) => {
     e.preventDefault();
     setAuthError('');
+    setAuthNotice('');
 
     const email = loginEmail.trim();
     const password = loginPassword;
@@ -739,7 +782,7 @@ function AdminApp() {
     setIsLoading(true);
 
     try {
-      const response = await apiFetch('/api/auth/login', {
+      const response = await apiFetch('/api/auth/admin-login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
@@ -747,12 +790,18 @@ function AdminApp() {
 
       const data = await response.json();
 
+      if (response.ok && data.success && data.otpRequired) {
+        setAdminOtpChallenge({ challengeId: data.challengeId, mobile: data.mobile });
+        setAdminOtpResendSeconds(30);
+        setAuthNotice(data.message || 'OTP sent to your registered mobile number.');
+        return;
+      }
       if (response.ok && data.success) {
         const token = data.accessToken || data.token;
         if (!token) throw new Error('Login response did not include an access token.');
 
-        const role = data.user?.role || 'admin';
-        if (role !== 'admin' && role !== 'manager') {
+        const role = data.user?.role || '';
+        if (!['admin', 'manager', 'staff'].includes(role.toLowerCase())) {
           throw new Error('Access denied. Administrator privileges required.');
         }
 
@@ -768,6 +817,59 @@ function AdminApp() {
       setAuthError(err.message || 'Server connection failed.');
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleAdminOtpVerification = async (e) => {
+    e.preventDefault();
+    if (!adminOtpChallenge) return;
+    setAuthError('');
+    setIsLoading(true);
+    try {
+      const response = await apiFetch('/api/auth/verify-admin-login-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challengeId: adminOtpChallenge.challengeId, otp: adminOtpCode }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success || !data.accessToken) {
+        throw new Error(data.message || 'OTP verification failed.');
+      }
+      localStorage.setItem('admin_token', data.accessToken);
+      localStorage.setItem('admin_user', JSON.stringify(data.user));
+      setAdminUser(data.user);
+      setIsAuthenticated(true);
+      setAdminOtpChallenge(null);
+      setAdminOtpCode('');
+      setAdminOtpResendSeconds(0);
+      setAuthNotice('');
+      showToast('Mobile verified. Authenticated as administrative operator!');
+    } catch (err) {
+      setAuthError(err.message || 'OTP verification failed.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleAdminOtpResend = async () => {
+    if (!adminOtpChallenge || adminOtpResending || adminOtpResendSeconds > 0) return;
+    setAuthError('');
+    setAuthNotice('');
+    setAdminOtpResending(true);
+    try {
+      const response = await apiFetch('/api/auth/resend-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challengeId: adminOtpChallenge.challengeId, purpose: 'admin-login' }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.message || 'Could not resend OTP.');
+      setAuthNotice(data.message || 'OTP resent to your registered mobile number.');
+      setAdminOtpResendSeconds(30);
+    } catch (err) {
+      setAuthError(err.message || 'Could not resend OTP.');
+    } finally {
+      setAdminOtpResending(false);
     }
   };
 
@@ -802,7 +904,45 @@ function AdminApp() {
               <span>{authError}</span>
             </div>
           )}
+          {authNotice && (
+            <div className="mt-4 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-center text-xs font-semibold text-emerald-700">
+              {authNotice}
+            </div>
+          )}
 
+          {adminOtpChallenge ? (
+            <form onSubmit={handleAdminOtpVerification} className="mt-6 space-y-4 font-semibold text-slate-700">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-600">
+                Enter the OTP sent to {adminOtpChallenge.mobile}.
+              </div>
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">6-digit OTP</label>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                required
+                value={adminOtpCode}
+                onChange={(e) => setAdminOtpCode(e.target.value.replace(/\D/g, ''))}
+                className="w-full rounded-xl border border-slate-200 px-4 py-3 text-center text-lg tracking-[0.4em] bg-white focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500"
+              />
+              <button type="submit" disabled={isLoading || adminOtpCode.length !== 6} className="w-full rounded-xl bg-red-600 py-3 text-xs font-bold text-white shadow-lg hover:bg-red-700 disabled:bg-red-400 transition cursor-pointer">
+                {isLoading ? 'Verifying OTP...' : 'Verify OTP'}
+              </button>
+              <button
+                type="button"
+                onClick={handleAdminOtpResend}
+                disabled={adminOtpResending || adminOtpResendSeconds > 0}
+                className="w-full py-2 text-xs font-bold text-red-600 hover:text-red-700 disabled:text-slate-400 disabled:cursor-not-allowed"
+              >
+                {adminOtpResending ? 'Resending OTP...' : adminOtpResendSeconds > 0 ? `Resend OTP in ${adminOtpResendSeconds}s` : 'Resend OTP'}
+              </button>
+              <button type="button" disabled={isLoading || adminOtpResending} onClick={() => { setAdminOtpChallenge(null); setAdminOtpCode(''); setAdminOtpResendSeconds(0); setAuthError(''); setAuthNotice(''); }} className="w-full py-2 text-xs font-bold text-slate-500 hover:text-slate-900">
+                Back to login
+              </button>
+            </form>
+          ) : (
           <form onSubmit={handleLogin} className="mt-6 space-y-4 font-semibold text-slate-700">
             <div className="space-y-1.5">
               <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
@@ -838,6 +978,7 @@ function AdminApp() {
               {isLoading ? 'Verifying Credentials...' : 'Authenticate Access'}
             </button>
           </form>
+          )}
 
         </div>
       </div>
@@ -1261,6 +1402,7 @@ function AdminApp() {
               products={productsList}
               setProducts={setProductsList}
               persistProducts={persistProductCatalog}
+              persistProductUpdate={persistProductUpdate}
               imageMap={imageMap}
               isFetchingImages={isFetchingImages}
               fetchProductImages={fetchProductImages}

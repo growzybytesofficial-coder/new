@@ -529,6 +529,53 @@ router.post('/sync', protect, adminOrManager, async (req, res) => {
   }
 });
 
+// Update one product against a fresh database snapshot so an old browser catalog
+// cannot erase other product changes while saving this edit.
+router.put('/:id', protect, adminOrManager, async (req, res) => {
+  try {
+    const product = req.body?.product;
+    const productId = String(req.params.id);
+    if (!product || typeof product !== 'object' || Array.isArray(product) || String(product.id) !== productId) {
+      return res.status(400).json({ success: false, message: 'A matching product record is required.' });
+    }
+
+    const [existingRows] = await query('SELECT id, price FROM products WHERE id = ? LIMIT 1', [productId]);
+    if (!existingRows.length) return res.status(404).json({ success: false, message: 'Product was not found in the database.' });
+
+    const price = Number(product.price);
+    const stock = product.stock === undefined ? null : Number(product.stock);
+    if (!String(product.name || '').trim() || !Number.isFinite(price) || price < 0 ||
+        (price === 0 && Number(existingRows[0].price) !== 0) ||
+        (stock !== null && (!Number.isInteger(stock) || stock < 0)) ||
+        (product.isActive !== undefined && typeof product.isActive !== 'boolean') ||
+        ['seoTitle', 'seoDescription', 'seoKeywords'].some((field) => product[field] !== undefined && typeof product[field] !== 'string')) {
+      return res.status(400).json({ success: false, message: 'Product fields contain an invalid price, stock, status, or SEO value.' });
+    }
+
+    let savedProduct;
+    await withCatalogWriteLock(async () => {
+      const currentProducts = await readSharedCatalog();
+      const currentIndex = currentProducts.findIndex((item) => String(item.id) === productId);
+      if (currentIndex === -1) return;
+      const nextProducts = currentProducts.map((item, index) => index === currentIndex ? product : item);
+      await syncDatabaseCatalog(nextProducts);
+      const syncedProducts = await readSharedCatalog();
+      writeSharedCatalog(syncedProducts);
+      savedProduct = syncedProducts.find((item) => String(item.id) === productId);
+    });
+
+    if (!savedProduct) return res.status(404).json({ success: false, message: 'Product was not found in the database.' });
+    return res.status(200).json({ success: true, product: savedProduct });
+  } catch (error) {
+    console.error(`Unable to save product ${req.params.id}:`, error.message);
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.statusCode ? error.message : 'Failed to save product changes.',
+      error: error.message,
+    });
+  }
+});
+
 router.get('/', async (req, res) => {
   try {
     const { search, category, section, badge, limit = 50, page = 1 } = req.query;

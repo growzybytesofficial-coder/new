@@ -1,7 +1,7 @@
 import asyncHandler from '../utils/asyncHandler.js';
 
 export const adminOnly = asyncHandler(async (req, res, next) => {
-  if (req.user && req.user.role === 'admin') {
+  if (req.authType === 'admin' && req.user && String(req.user.role || '').toLowerCase() === 'admin') {
     next();
   } else {
     return res.status(403).json({
@@ -12,7 +12,7 @@ export const adminOnly = asyncHandler(async (req, res, next) => {
 });
 
 export const adminOrManager = asyncHandler(async (req, res, next) => {
-  if (req.user && (req.user.role === 'admin' || req.user.role === 'manager')) {
+  if (req.authType === 'admin' && req.user && ['admin', 'manager', 'staff'].includes(String(req.user.role || '').toLowerCase())) {
     next();
   } else {
     return res.status(403).json({

@@ -369,6 +369,30 @@ var initializeSchema = async () => {
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS admin_users (
+      id VARCHAR(64) PRIMARY KEY,
+      name VARCHAR(255) NOT NULL,
+      email VARCHAR(254) NOT NULL UNIQUE,
+      password VARCHAR(255) NOT NULL,
+      phone VARCHAR(64) NULL,
+      role VARCHAR(32) NOT NULL DEFAULT 'staff',
+      status VARCHAR(32) NOT NULL DEFAULT 'Active',
+      isBlocked BOOLEAN NOT NULL DEFAULT FALSE,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      INDEX admin_users_phone (phone)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS otp_challenges (
+      id VARCHAR(36) PRIMARY KEY,
+      mobile VARCHAR(16) NOT NULL,
+      purpose VARCHAR(32) NOT NULL,
+      payload JSON NOT NULL,
+      expiresAtMs BIGINT NOT NULL,
+      resendCount INT NOT NULL DEFAULT 0,
+      lastResentAtMs BIGINT NULL,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX otp_challenges_expiry (expiresAtMs)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
     `CREATE TABLE IF NOT EXISTS product_images (
       id VARCHAR(64) PRIMARY KEY,
       productSlug VARCHAR(255) NOT NULL UNIQUE,
@@ -511,6 +535,10 @@ var initializeSchema = async () => {
   await ensureColumns("saved_invoices", {
     status: "VARCHAR(16) NOT NULL DEFAULT 'saved'"
   });
+  await ensureColumns("otp_challenges", {
+    resendCount: "INT NOT NULL DEFAULT 0",
+    lastResentAtMs: "BIGINT NULL"
+  });
   await ensureColumns("products", {
     name: "VARCHAR(255) NOT NULL DEFAULT ''",
     sku: "VARCHAR(191) NOT NULL DEFAULT ''",
@@ -630,6 +658,19 @@ var migrateProductCategories = async () => {
     await pool.execute("INSERT IGNORE INTO product_categories (productId, categoryId) VALUES (?, ?)", [product.id, categoryId]);
   }
 };
+var migrateAdminUsers = async () => {
+  await pool.query(
+    `INSERT INTO admin_users (id, name, email, password, phone, role, status, isBlocked, createdAt, updatedAt)
+     SELECT id, name, email, password, phone, LOWER(role), status, isBlocked, createdAt, updatedAt
+     FROM users WHERE LOWER(role) IN ('admin', 'manager', 'staff')
+     ON DUPLICATE KEY UPDATE name = VALUES(name), password = VALUES(password), phone = VALUES(phone),
+       role = VALUES(role), status = VALUES(status), isBlocked = VALUES(isBlocked)`
+  );
+  await pool.query(
+    `DELETE users FROM users INNER JOIN admin_users ON admin_users.email = users.email
+     WHERE LOWER(users.role) IN ('admin', 'manager', 'staff')`
+  );
+};
 var syncCategoryCatalog = async (categories) => {
   if (!Array.isArray(categories)) throw new Error("Categories must be an array");
   const connection = await getPool().getConnection();
@@ -708,6 +749,7 @@ var connectDB = async () => {
     await pool.query("SELECT 1");
     await initializeSchema();
     await migrateLegacyData();
+    await migrateAdminUsers();
     await migrateProductCategories();
     console.log(`MySQL Connected: ${DB_HOST}:${DB_PORT}/${DB_NAME}`);
   } catch (error) {
@@ -866,7 +908,7 @@ var findAll = async () => {
   return rows.map((row) => toRecord(row).toObject());
 };
 var create = async (data) => {
-  const password = await import_bcryptjs.default.hash(data.password, await import_bcryptjs.default.genSalt(10));
+  const password = data.passwordIsHashed ? data.password : await import_bcryptjs.default.hash(data.password, await import_bcryptjs.default.genSalt(10));
   const id = data._id || data.id || (0, import_crypto2.randomBytes)(12).toString("hex");
   const status = data.status || "Active";
   const isBlocked = data.isBlocked === void 0 ? ["suspended", "blocked", "pendingapproval", "pending approval", "inactive", "disabled"].includes(String(status).toLowerCase()) : Boolean(data.isBlocked);
@@ -932,6 +974,87 @@ var deleteMany = async (ids) => {
 };
 var User_default = { findById, findByEmail, findByResetToken, findAll, create, updateById, deleteMany };
 
+// backend/src/models/AdminUser.js
+var import_bcryptjs2 = __toESM(require("bcryptjs"), 1);
+var import_node_crypto = require("node:crypto");
+var toRecord2 = (row, includePassword = false) => {
+  if (!row) return null;
+  const record = {
+    id: row.id,
+    _id: row.id,
+    name: row.name,
+    email: row.email,
+    phone: row.phone || "",
+    role: row.role,
+    status: row.status,
+    isBlocked: Boolean(row.isBlocked),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt
+  };
+  if (includePassword) record.password = row.password;
+  record.matchPassword = async (enteredPassword) => Boolean(record.password) && import_bcryptjs2.default.compare(enteredPassword, record.password);
+  record.toObject = () => ({
+    id: record.id,
+    _id: record._id,
+    name: record.name,
+    email: record.email,
+    phone: record.phone,
+    role: record.role,
+    status: record.status,
+    isBlocked: record.isBlocked,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt
+  });
+  return record;
+};
+var AdminUser = {
+  async findById(id, { includePassword = false } = {}) {
+    const [rows] = await query("SELECT * FROM admin_users WHERE id = ? LIMIT 1", [String(id)]);
+    return toRecord2(rows[0], includePassword);
+  },
+  async findByEmail(email, { includePassword = false } = {}) {
+    const [rows] = await query("SELECT * FROM admin_users WHERE email = ? LIMIT 1", [String(email).trim().toLowerCase()]);
+    return toRecord2(rows[0], includePassword);
+  },
+  async findAll() {
+    const [rows] = await query("SELECT * FROM admin_users ORDER BY createdAt DESC");
+    return rows.map((row) => toRecord2(row).toObject());
+  },
+  async create(data) {
+    const password = await import_bcryptjs2.default.hash(data.password, await import_bcryptjs2.default.genSalt(10));
+    const id = data.id || (0, import_node_crypto.randomBytes)(12).toString("hex");
+    await query(
+      `INSERT INTO admin_users (id, name, email, password, phone, role, status, isBlocked)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        String(data.name).trim(),
+        String(data.email).trim().toLowerCase(),
+        password,
+        data.phone || null,
+        data.role || "staff",
+        data.status || "Active",
+        data.isBlocked ? 1 : 0
+      ]
+    );
+    return this.findById(id);
+  },
+  async updateById(id, fields) {
+    const allowed = ["name", "email", "phone", "role", "status", "isBlocked"];
+    const entries = Object.entries(fields).filter(([key]) => allowed.includes(key));
+    if (!entries.length) return this.findById(id);
+    const assignments = entries.map(([key]) => `\`${key}\` = ?`).join(", ");
+    const values = entries.map(([key, value]) => key === "isBlocked" ? value ? 1 : 0 : value);
+    await query(`UPDATE admin_users SET ${assignments}, updatedAt = CURRENT_TIMESTAMP WHERE id = ?`, [...values, String(id)]);
+    return this.findById(id);
+  },
+  async deleteById(id) {
+    const [result] = await query("DELETE FROM admin_users WHERE id = ?", [String(id)]);
+    return result.affectedRows > 0;
+  }
+};
+var AdminUser_default = AdminUser;
+
 // backend/src/utils/asyncHandler.js
 var asyncHandler = (fn) => (req, res, next) => {
   Promise.resolve(fn(req, res, next)).catch(next);
@@ -947,6 +1070,11 @@ var generateAccessToken = (userId) => {
     { expiresIn: "15m" }
   );
 };
+var generateAdminAccessToken = (adminId) => import_jsonwebtoken.default.sign(
+  { id: adminId, tokenType: "admin" },
+  process.env.JWT_ACCESS_SECRET || "fallback_access_secret_1234567890",
+  { expiresIn: "15m" }
+);
 var generateRefreshToken = (userId) => {
   return import_jsonwebtoken.default.sign(
     { id: userId },
@@ -974,11 +1102,137 @@ var sendTokenResponse = (user, statusCode, res) => {
     user: userObj
   });
 };
+var sendAdminTokenResponse = (admin2, statusCode, res) => {
+  const user = admin2.toObject();
+  delete user.password;
+  res.status(statusCode).json({
+    success: true,
+    accessToken: generateAdminAccessToken(admin2.id),
+    user
+  });
+};
 
 // backend/src/controllers/authController.js
 init_emailService();
 var import_jsonwebtoken2 = __toESM(require("jsonwebtoken"), 1);
-var isConfiguredAdmin = (user) => ["admin@itsaathi.in", process.env.ADMIN_EMAIL].filter(Boolean).some((email) => String(user?.email || "").trim().toLowerCase() === String(email).trim().toLowerCase());
+
+// backend/src/services/msg91OtpService.js
+var import_node_crypto2 = require("node:crypto");
+var CHALLENGE_TTL_MS = 10 * 60 * 1e3;
+var normalizeOtpPhone = (value) => {
+  let digits = String(value || "").replace(/\D/g, "");
+  if (digits.startsWith("0")) digits = digits.slice(1);
+  if (digits.length === 10) digits = `91${digits}`;
+  if (digits.length < 11 || digits.length > 15) throw new Error("Enter a valid mobile number with country code.");
+  return digits;
+};
+var getConfig = () => {
+  const authKey = process.env.MSG91_AUTH_KEY;
+  const templateId = process.env.MSG91_OTP_TEMPLATE_ID;
+  if (!authKey || !templateId) throw new Error("MSG91 OTP is not configured. Set MSG91_AUTH_KEY and MSG91_OTP_TEMPLATE_ID.");
+  return { authKey, templateId };
+};
+var beginOtpChallenge = async ({ phone, purpose, payload }) => {
+  const { authKey, templateId } = getConfig();
+  const mobile = normalizeOtpPhone(phone);
+  const url = new URL("https://control.msg91.com/api/v5/otp");
+  url.searchParams.set("template_id", templateId);
+  url.searchParams.set("mobile", mobile);
+  url.searchParams.set("otp_expiry", "10");
+  url.searchParams.set("otp_length", "6");
+  const response = await fetch(url, { method: "POST", headers: { authkey: authKey, "content-type": "application/json" } });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || result.type === "error") {
+    throw new Error(result.message || "Could not send OTP. Please try again.");
+  }
+  const challengeId = (0, import_node_crypto2.randomUUID)();
+  const expiresAtMs = Date.now() + CHALLENGE_TTL_MS;
+  await query("DELETE FROM otp_challenges WHERE expiresAtMs < ?", [Date.now()]);
+  await query(
+    "INSERT INTO otp_challenges (id, mobile, purpose, payload, expiresAtMs) VALUES (?, ?, ?, ?, ?)",
+    [challengeId, mobile, purpose, JSON.stringify(payload), expiresAtMs]
+  );
+  return { challengeId, mobile: `+${mobile}` };
+};
+var verifyOtpChallenge = async (challengeId, otp, purpose) => {
+  if (!/^\d{6}$/.test(String(otp || ""))) return false;
+  const id = String(challengeId || "");
+  const [rows] = await query(
+    "SELECT id, mobile, purpose, payload, expiresAtMs FROM otp_challenges WHERE id = ? LIMIT 1",
+    [id]
+  );
+  const row = rows[0];
+  if (!row || Number(row.expiresAtMs) < Date.now() || row.purpose !== purpose) {
+    if (row) await query("DELETE FROM otp_challenges WHERE id = ?", [id]);
+    return null;
+  }
+  const payload = typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload;
+  const challenge = { mobile: row.mobile, purpose: row.purpose, payload };
+  const { authKey } = getConfig();
+  const url = new URL("https://control.msg91.com/api/v5/otp/verify");
+  url.searchParams.set("otp", String(otp || ""));
+  url.searchParams.set("mobile", challenge.mobile);
+  const response = await fetch(url, { method: "GET", headers: { authkey: authKey } });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || result.type !== "success") return false;
+  await query("DELETE FROM otp_challenges WHERE id = ?", [id]);
+  return challenge;
+};
+var resendOtpChallenge = async (challengeId, purpose) => {
+  const id = String(challengeId || "");
+  const [rows] = await query(
+    "SELECT id, mobile, purpose, expiresAtMs, resendCount, lastResentAtMs FROM otp_challenges WHERE id = ? LIMIT 1",
+    [id]
+  );
+  const challenge = rows[0];
+  if (!challenge || challenge.purpose !== purpose || Number(challenge.expiresAtMs) < Date.now()) {
+    const error = new Error("OTP request expired. Please sign in again to get a new OTP.");
+    error.statusCode = 400;
+    throw error;
+  }
+  const now = Date.now();
+  const cooldownMs = 30 * 1e3;
+  const elapsedMs = challenge.lastResentAtMs == null ? cooldownMs : now - Number(challenge.lastResentAtMs);
+  if (elapsedMs < cooldownMs) {
+    const waitSeconds = Math.ceil((cooldownMs - elapsedMs) / 1e3);
+    const error = new Error(`Please wait ${waitSeconds} seconds before requesting another OTP.`);
+    error.statusCode = 429;
+    throw error;
+  }
+  if (Number(challenge.resendCount) >= 2) {
+    const error = new Error("Resend limit reached. Please sign in again to request a new OTP.");
+    error.statusCode = 429;
+    throw error;
+  }
+  const [reservation] = await query(
+    `UPDATE otp_challenges
+     SET resendCount = resendCount + 1, lastResentAtMs = ?
+     WHERE id = ? AND purpose = ? AND expiresAtMs >= ? AND resendCount < 2
+       AND (lastResentAtMs IS NULL OR lastResentAtMs <= ?)`,
+    [now, id, purpose, now, now - cooldownMs]
+  );
+  if (reservation.affectedRows !== 1) {
+    const error = new Error("Please wait before requesting another OTP, or sign in again to start a new request.");
+    error.statusCode = 429;
+    throw error;
+  }
+  const { authKey } = getConfig();
+  const url = new URL("https://control.msg91.com/api/v5/otp/retry");
+  url.searchParams.set("mobile", challenge.mobile);
+  url.searchParams.set("retrytype", "text");
+  url.searchParams.set("authkey", authKey);
+  const response = await fetch(url);
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || result.type !== "success") {
+    const error = new Error(result.message || "MSG91 could not resend the OTP. Please try again later.");
+    error.statusCode = response.status === 401 ? 502 : 503;
+    throw error;
+  }
+  return { message: "A new OTP has been sent to your registered mobile number." };
+};
+
+// backend/src/controllers/authController.js
+var import_bcryptjs3 = __toESM(require("bcryptjs"), 1);
 var registerUser = asyncHandler_default(async (req, res) => {
   const {
     name,
@@ -1005,36 +1259,100 @@ var registerUser = asyncHandler_default(async (req, res) => {
     });
   }
   const startingStatus = role === "wholesaler" ? "PendingApproval" : "Active";
-  const user = await User_default.create({
-    name,
-    email,
-    password,
-    phone,
-    role: role || "customer",
-    companyName: companyName || "",
-    panNumber: panNumber || "",
-    gstin: gstin || "",
-    dateOfBirth: dateOfBirth || null,
-    referralCode: referralCode || "",
-    addresses: [{
-      street: address,
-      phone,
-      city,
-      state,
-      area,
-      zipCode: pincode,
-      isDefault: true
-    }],
-    status: startingStatus
-  });
-  if (user) {
-    sendTokenResponse(user, 201, res);
-  } else {
-    return res.status(400).json({
-      success: false,
-      message: "Invalid user data provided"
-    });
+  const passwordHash = await import_bcryptjs3.default.hash(password, await import_bcryptjs3.default.genSalt(10));
+  const payload = { name, email, password: passwordHash, passwordIsHashed: true, phone, companyName, panNumber, gstin, dateOfBirth, referralCode, address, city, state, area, pincode, role, startingStatus };
+  const challenge = await beginOtpChallenge({ phone, purpose: "register", payload });
+  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: "OTP sent to your mobile number." });
+});
+var verifyLoginOtp = asyncHandler_default(async (req, res) => {
+  const { challengeId, otp } = req.body;
+  const challenge = await verifyOtpChallenge(challengeId, otp, "login");
+  if (!challenge) return res.status(400).json({ success: false, message: "OTP is invalid, expired, or the request has expired." });
+  const user = await User_default.findById(challenge.payload.userId);
+  if (!user || user.isBlocked) return res.status(401).json({ success: false, message: "Account could not be authenticated." });
+  sendTokenResponse(user, 200, res);
+});
+var adminLoginUser = asyncHandler_default(async (req, res) => {
+  const { email, password } = req.body;
+  const user = await AdminUser_default.findByEmail(email, { includePassword: true });
+  if (!user || !await user.matchPassword(password)) {
+    return res.status(401).json({ success: false, message: "Invalid administrative credentials." });
   }
+  if (!["admin", "manager", "staff"].includes(String(user.role || "").toLowerCase())) {
+    return res.status(403).json({ success: false, message: "This account does not have admin panel access." });
+  }
+  if (user.isBlocked || user.status !== "Active") {
+    return res.status(403).json({ success: false, message: "This staff account is suspended." });
+  }
+  if (!user.phone) {
+    return res.status(400).json({ success: false, message: "No mobile number is saved on this staff profile. Ask an administrator to add one." });
+  }
+  let challenge;
+  try {
+    challenge = await beginOtpChallenge({
+      phone: user.phone,
+      purpose: "admin-login",
+      payload: { userId: user.id || user._id }
+    });
+  } catch (error) {
+    if (error.message.includes("not configured")) {
+      return res.status(503).json({ success: false, message: "Admin OTP is not configured on the server." });
+    }
+    throw error;
+  }
+  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: "OTP sent to the mobile number saved on this staff profile." });
+});
+var verifyAdminLoginOtp = asyncHandler_default(async (req, res) => {
+  const { challengeId, otp } = req.body;
+  const challenge = await verifyOtpChallenge(challengeId, otp, "admin-login");
+  if (!challenge) return res.status(400).json({ success: false, message: "OTP is invalid, expired, or the request has expired." });
+  const user = await AdminUser_default.findById(challenge.payload.userId);
+  let phoneMatchesChallenge = false;
+  try {
+    phoneMatchesChallenge = normalizeOtpPhone(user?.phone) === challenge.mobile;
+  } catch {
+  }
+  if (!user || !["admin", "manager", "staff"].includes(String(user.role || "").toLowerCase()) || user.isBlocked || user.status !== "Active" || !phoneMatchesChallenge) {
+    return res.status(403).json({ success: false, message: "This staff account is no longer active." });
+  }
+  sendAdminTokenResponse(user, 200, res);
+});
+var resendLoginOtp = asyncHandler_default(async (req, res) => {
+  const { challengeId, purpose } = req.body || {};
+  if (!["admin-login", "login", "register"].includes(String(purpose || ""))) {
+    return res.status(400).json({ success: false, message: "Invalid OTP request." });
+  }
+  const result = await resendOtpChallenge(challengeId, purpose);
+  return res.status(200).json({ success: true, message: result.message });
+});
+var verifyRegistrationOtp = asyncHandler_default(async (req, res) => {
+  const { challengeId, otp } = req.body;
+  const challenge = await verifyOtpChallenge(challengeId, otp, "register");
+  if (!challenge) return res.status(400).json({ success: false, message: "OTP is invalid, expired, or the request has expired." });
+  const data = challenge.payload;
+  if (normalizeOtpPhone(data.phone) !== challenge.mobile) {
+    return res.status(400).json({ success: false, message: "Mobile number verification did not match." });
+  }
+  if (await User_default.findByEmail(data.email)) {
+    return res.status(400).json({ success: false, message: "User already exists with this email address." });
+  }
+  const user = await User_default.create({
+    name: data.name,
+    email: data.email,
+    password: data.password,
+    passwordIsHashed: true,
+    phone: data.phone,
+    role: data.role || "customer",
+    companyName: data.companyName || "",
+    panNumber: data.panNumber || "",
+    gstin: data.gstin || "",
+    dateOfBirth: data.dateOfBirth || null,
+    referralCode: data.referralCode || "",
+    addresses: [{ street: data.address, phone: data.phone, city: data.city, state: data.state, area: data.area, zipCode: data.pincode, isDefault: true }],
+    status: data.startingStatus
+  });
+  if (!user) return res.status(400).json({ success: false, message: "Invalid user data provided." });
+  sendTokenResponse(user, 201, res);
 });
 var loginUser = asyncHandler_default(async (req, res) => {
   const { email, password } = req.body;
@@ -1052,18 +1370,22 @@ var loginUser = asyncHandler_default(async (req, res) => {
       message: "Invalid email or password"
     });
   }
-  if (isConfiguredAdmin(user) && (user.role !== "admin" || user.isBlocked || user.status !== "Active")) {
-    user.role = "admin";
-    user.isBlocked = false;
-    user.status = "Active";
-    await user.save();
-  } else if (user.isBlocked) {
+  if (user.isBlocked) {
     return res.status(403).json({
       success: false,
       message: "This account has been blocked. Please contact support."
     });
   }
-  sendTokenResponse(user, 200, res);
+  let challenge;
+  try {
+    challenge = await beginOtpChallenge({ phone: user.phone, purpose: "login", payload: { userId: user.id || user._id } });
+  } catch (error) {
+    if (error.message.includes("valid mobile number")) {
+      return res.status(400).json({ success: false, message: "A valid mobile number is required for OTP login." });
+    }
+    throw error;
+  }
+  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: "OTP sent to your registered mobile number." });
 });
 var refreshAccessToken = asyncHandler_default(async (req, res) => {
   const refreshToken = req.cookies.refreshToken;
@@ -1494,7 +1816,8 @@ var protect = asyncHandler_default(async (req, res, next) => {
       message: "Not authorized, token validation failed"
     });
   }
-  const user = await User_default.findById(decoded.id);
+  const isAdminToken = decoded.tokenType === "admin";
+  const user = isAdminToken ? await AdminUser_default.findById(decoded.id) : await User_default.findById(decoded.id);
   if (!user) {
     return res.status(401).json({
       success: false,
@@ -1507,13 +1830,23 @@ var protect = asyncHandler_default(async (req, res, next) => {
       message: "User account is blocked. Please contact support."
     });
   }
+  if (isAdminToken && user.status !== "Active") {
+    return res.status(403).json({ success: false, message: "Staff account is suspended." });
+  }
+  req.authType = isAdminToken ? "admin" : "customer";
   req.user = user;
   next();
 });
+var customerOnly = (req, res, next) => {
+  if (req.authType !== "customer") {
+    return res.status(403).json({ success: false, message: "This endpoint is for customer accounts only." });
+  }
+  next();
+};
 
 // backend/src/middleware/adminMiddleware.js
 var adminOnly = asyncHandler_default(async (req, res, next) => {
-  if (req.user && req.user.role === "admin") {
+  if (req.authType === "admin" && req.user && String(req.user.role || "").toLowerCase() === "admin") {
     next();
   } else {
     return res.status(403).json({
@@ -1523,7 +1856,7 @@ var adminOnly = asyncHandler_default(async (req, res, next) => {
   }
 });
 var adminOrManager = asyncHandler_default(async (req, res, next) => {
-  if (req.user && (req.user.role === "admin" || req.user.role === "manager")) {
+  if (req.authType === "admin" && req.user && ["admin", "manager", "staff"].includes(String(req.user.role || "").toLowerCase())) {
     next();
   } else {
     return res.status(403).json({
@@ -1647,12 +1980,17 @@ var inquiryLimiter = (0, import_express_rate_limit.default)({
 var router = import_express.default.Router();
 router.post("/register", authLimiter, registerValidator, registerUser);
 router.post("/login", authLimiter, loginValidator, loginUser);
+router.post("/verify-login-otp", authLimiter, verifyLoginOtp);
+router.post("/verify-registration-otp", authLimiter, verifyRegistrationOtp);
+router.post("/admin-login", authLimiter, loginValidator, adminLoginUser);
+router.post("/verify-admin-login-otp", authLimiter, verifyAdminLoginOtp);
+router.post("/resend-otp", authLimiter, resendLoginOtp);
 router.post("/refresh", refreshAccessToken);
 router.post("/logout", logoutUser);
 router.post("/forgot-password", authLimiter, forgotPasswordValidator, forgotPassword);
 router.post("/reset-password/:token", authLimiter, resetPasswordValidator, resetPassword);
-router.get("/me", protect, getMe);
-router.put("/profile", protect, updateProfileValidator, updateProfile);
+router.get("/me", protect, customerOnly, getMe);
+router.put("/profile", protect, customerOnly, updateProfileValidator, updateProfile);
 router.get("/users", protect, adminOrManager, getUsers);
 router.post("/users/import", protect, adminOnly, importCustomers);
 router.post("/users", protect, adminOnly, createCustomer);
@@ -2136,6 +2474,42 @@ router2.post("/sync", protect, adminOrManager, async (req, res) => {
     res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : "Failed to sync products", error: error.message });
   }
 });
+router2.put("/:id", protect, adminOrManager, async (req, res) => {
+  try {
+    const product = req.body?.product;
+    const productId = String(req.params.id);
+    if (!product || typeof product !== "object" || Array.isArray(product) || String(product.id) !== productId) {
+      return res.status(400).json({ success: false, message: "A matching product record is required." });
+    }
+    const [existingRows] = await query("SELECT id, price FROM products WHERE id = ? LIMIT 1", [productId]);
+    if (!existingRows.length) return res.status(404).json({ success: false, message: "Product was not found in the database." });
+    const price = Number(product.price);
+    const stock = product.stock === void 0 ? null : Number(product.stock);
+    if (!String(product.name || "").trim() || !Number.isFinite(price) || price < 0 || price === 0 && Number(existingRows[0].price) !== 0 || stock !== null && (!Number.isInteger(stock) || stock < 0) || product.isActive !== void 0 && typeof product.isActive !== "boolean" || ["seoTitle", "seoDescription", "seoKeywords"].some((field) => product[field] !== void 0 && typeof product[field] !== "string")) {
+      return res.status(400).json({ success: false, message: "Product fields contain an invalid price, stock, status, or SEO value." });
+    }
+    let savedProduct;
+    await withCatalogWriteLock(async () => {
+      const currentProducts = await readSharedCatalog();
+      const currentIndex = currentProducts.findIndex((item) => String(item.id) === productId);
+      if (currentIndex === -1) return;
+      const nextProducts = currentProducts.map((item, index) => index === currentIndex ? product : item);
+      await syncDatabaseCatalog(nextProducts);
+      const syncedProducts = await readSharedCatalog();
+      writeSharedCatalog(syncedProducts);
+      savedProduct = syncedProducts.find((item) => String(item.id) === productId);
+    });
+    if (!savedProduct) return res.status(404).json({ success: false, message: "Product was not found in the database." });
+    return res.status(200).json({ success: true, product: savedProduct });
+  } catch (error) {
+    console.error(`Unable to save product ${req.params.id}:`, error.message);
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.statusCode ? error.message : "Failed to save product changes.",
+      error: error.message
+    });
+  }
+});
 router2.get("/", async (req, res) => {
   try {
     const { search, category, section, badge, limit = 50, page = 1 } = req.query;
@@ -2441,21 +2815,11 @@ var Order_default = { find: find2, findById: findById2, create: create2, updateS
 // backend/src/routes/orderRoutes.js
 var router3 = import_express3.default.Router();
 var protectAdminRoute = async (req, res, next) => {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader === "Bearer demo-token") {
-    req.user = {
-      _id: "60c72b2f9b1d8b2e5c8b4567",
-      name: "Demo Admin",
-      email: "demo@itsaathi.in",
-      role: "admin"
-    };
-    return next();
-  }
   return protect(req, res, () => {
     adminOrManager(req, res, next);
   });
 };
-router3.get("/my-orders", protect, async (req, res) => {
+router3.get("/my-orders", protect, customerOnly, async (req, res) => {
   try {
     const email = req.user.email;
     const orders = await Order_default.find({ customerEmail: email });
@@ -3169,16 +3533,6 @@ var Enquiry_default = { find: find3, findById: findById4, create: create3, upser
 // backend/src/routes/enquiryRoutes.js
 var router7 = import_express7.default.Router();
 var protectAdminRoute2 = async (req, res, next) => {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader === "Bearer demo-token") {
-    req.user = {
-      _id: "60c72b2f9b1d8b2e5c8b4567",
-      name: "Demo Admin",
-      email: "admin@itsaathi.in",
-      role: "admin"
-    };
-    return next();
-  }
   return protect(req, res, () => {
     adminOrManager(req, res, next);
   });
@@ -3917,8 +4271,7 @@ var toStaffDto = (user) => ({
   status: user.status || "Active"
 });
 router11.get("/", protect, adminOrManager, async (req, res) => {
-  const users = await User_default.findAll();
-  const staff = users.filter((user) => staffRoles.has(String(user.role || "").toLowerCase())).map(toStaffDto);
+  const staff = (await AdminUser_default.findAll()).map(toStaffDto);
   return res.status(200).json({ success: true, staff });
 });
 router11.post("/", protect, adminOnly, async (req, res) => {
@@ -3926,6 +4279,7 @@ router11.post("/", protect, adminOnly, async (req, res) => {
   const email = String(req.body.email || "").trim().toLowerCase();
   const password = String(req.body.password || "");
   const role = String(req.body.role || "staff").trim().toLowerCase();
+  let phone;
   if (name.length < 2 || name.length > 100) {
     return res.status(400).json({ success: false, message: "Name must be between 2 and 100 characters." });
   }
@@ -3935,14 +4289,55 @@ router11.post("/", protect, adminOnly, async (req, res) => {
   if (password.length < 8) {
     return res.status(400).json({ success: false, message: "Password must be at least 8 characters long." });
   }
+  try {
+    phone = `+${normalizeOtpPhone(req.body.phone)}`;
+  } catch {
+    return res.status(400).json({ success: false, message: "Enter a valid mobile number with country code." });
+  }
   if (!staffRoles.has(role)) {
     return res.status(400).json({ success: false, message: "Choose a valid staff role." });
   }
-  if (await User_default.findByEmail(email)) {
+  if (await AdminUser_default.findByEmail(email)) {
     return res.status(409).json({ success: false, message: "An account already exists with this email." });
   }
-  const user = await User_default.create({ name, email, password, role, status: "Active", isBlocked: false });
+  const normalizedPhone = normalizeOtpPhone(phone);
+  const users = await AdminUser_default.findAll();
+  if (users.some((user2) => staffRoles.has(String(user2.role || "").toLowerCase()) && (() => {
+    try {
+      return normalizeOtpPhone(user2.phone) === normalizedPhone;
+    } catch {
+      return false;
+    }
+  })())) {
+    return res.status(409).json({ success: false, message: "This mobile number is already assigned to another staff profile." });
+  }
+  const user = await AdminUser_default.create({ name, email, password, phone, role, status: "Active", isBlocked: false });
   return res.status(201).json({ success: true, staff: toStaffDto(user) });
+});
+router11.patch("/:id/phone", protect, adminOnly, async (req, res) => {
+  let phone;
+  try {
+    phone = `+${normalizeOtpPhone(req.body.phone)}`;
+  } catch {
+    return res.status(400).json({ success: false, message: "Enter a valid mobile number with country code." });
+  }
+  const existingUser = await AdminUser_default.findById(req.params.id);
+  if (!existingUser || !staffRoles.has(String(existingUser.role || "").toLowerCase())) {
+    return res.status(404).json({ success: false, message: "Staff account not found." });
+  }
+  const normalizedPhone = normalizeOtpPhone(phone);
+  const users = await AdminUser_default.findAll();
+  if (users.some((user2) => staffRoles.has(String(user2.role || "").toLowerCase()) && String(user2.id) !== String(req.params.id) && (() => {
+    try {
+      return normalizeOtpPhone(user2.phone) === normalizedPhone;
+    } catch {
+      return false;
+    }
+  })())) {
+    return res.status(409).json({ success: false, message: "This mobile number is already assigned to another staff profile." });
+  }
+  const user = await AdminUser_default.updateById(req.params.id, { phone });
+  return res.status(200).json({ success: true, staff: toStaffDto(user) });
 });
 router11.patch("/:id/status", protect, adminOnly, async (req, res) => {
   const status = String(req.body.status || "").trim();
@@ -3952,11 +4347,11 @@ router11.patch("/:id/status", protect, adminOnly, async (req, res) => {
   if (String(req.params.id) === String(req.user.id)) {
     return res.status(400).json({ success: false, message: "You cannot suspend your own admin account." });
   }
-  const existingUser = await User_default.findById(req.params.id);
+  const existingUser = await AdminUser_default.findById(req.params.id);
   if (!existingUser || !staffRoles.has(String(existingUser.role || "").toLowerCase())) {
     return res.status(404).json({ success: false, message: "Staff account not found." });
   }
-  const user = await User_default.updateById(req.params.id, {
+  const user = await AdminUser_default.updateById(req.params.id, {
     status,
     isBlocked: status !== "Active"
   });
@@ -3969,14 +4364,14 @@ router11.delete("/:id", protect, adminOnly, async (req, res) => {
   if (String(req.params.id) === String(req.user.id)) {
     return res.status(400).json({ success: false, message: "You cannot remove your own admin account." });
   }
-  const user = await User_default.findById(req.params.id);
+  const user = await AdminUser_default.findById(req.params.id);
   if (!user || !staffRoles.has(String(user.role || "").toLowerCase())) {
     return res.status(404).json({ success: false, message: "Staff account not found." });
   }
   if (user.role === "admin") {
     return res.status(400).json({ success: false, message: "Administrator accounts cannot be removed from this directory." });
   }
-  await User_default.deleteMany([req.params.id]);
+  await AdminUser_default.deleteById(req.params.id);
   return res.status(200).json({ success: true, id: req.params.id });
 });
 var staffRoutes_default = router11;

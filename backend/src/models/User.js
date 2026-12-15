@@ -153,7 +153,9 @@ export const findAll = async () => {
 };
 
 export const create = async (data) => {
-  const password = await bcrypt.hash(data.password, await bcrypt.genSalt(10));
+  const password = data.passwordIsHashed
+    ? data.password
+    : await bcrypt.hash(data.password, await bcrypt.genSalt(10));
   const id = data._id || data.id || randomBytes(12).toString('hex');
   const status = data.status || 'Active';
   const isBlocked = data.isBlocked === undefined

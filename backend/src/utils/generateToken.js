@@ -8,6 +8,12 @@ export const generateAccessToken = (userId) => {
   );
 };
 
+export const generateAdminAccessToken = (adminId) => jwt.sign(
+  { id: adminId, tokenType: 'admin' },
+  process.env.JWT_ACCESS_SECRET || 'fallback_access_secret_1234567890',
+  { expiresIn: '15m' }
+);
+
 export const generateRefreshToken = (userId) => {
   return jwt.sign(
     { id: userId },
@@ -40,4 +46,14 @@ export const sendTokenResponse = (user, statusCode, res) => {
       accessToken,
       user: userObj,
     });
+};
+
+export const sendAdminTokenResponse = (admin, statusCode, res) => {
+  const user = admin.toObject();
+  delete user.password;
+  res.status(statusCode).json({
+    success: true,
+    accessToken: generateAdminAccessToken(admin.id),
+    user,
+  });
 };

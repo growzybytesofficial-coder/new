@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import asyncHandler from '../utils/asyncHandler.js';
 import User from '../models/User.js';
+import AdminUser from '../models/AdminUser.js';
 
 export const protect = asyncHandler(async (req, res, next) => {
   let token;
@@ -30,7 +31,10 @@ export const protect = asyncHandler(async (req, res, next) => {
     });
   }
 
-  const user = await User.findById(decoded.id);
+  const isAdminToken = decoded.tokenType === 'admin';
+  const user = isAdminToken
+    ? await AdminUser.findById(decoded.id)
+    : await User.findById(decoded.id);
 
   if (!user) {
     return res.status(401).json({
@@ -46,6 +50,18 @@ export const protect = asyncHandler(async (req, res, next) => {
     });
   }
 
+  if (isAdminToken && user.status !== 'Active') {
+    return res.status(403).json({ success: false, message: 'Staff account is suspended.' });
+  }
+
+  req.authType = isAdminToken ? 'admin' : 'customer';
   req.user = user;
   next();
 });
+
+export const customerOnly = (req, res, next) => {
+  if (req.authType !== 'customer') {
+    return res.status(403).json({ success: false, message: 'This endpoint is for customer accounts only.' });
+  }
+  next();
+};
