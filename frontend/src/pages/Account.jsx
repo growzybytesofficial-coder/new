@@ -32,6 +32,8 @@ export default function Account() {
   const [authMode, setAuthMode] = useState('login') // 'login' | 'register'
   const [otpChallenge, setOtpChallenge] = useState(null)
   const [otpCode, setOtpCode] = useState('')
+  const [otpResendSeconds, setOtpResendSeconds] = useState(0)
+  const [otpResending, setOtpResending] = useState(false)
   
   // Dashboard active tab
   const [activeTab, setActiveTab] = useState('profile') // 'profile' | 'orders' | 'addresses' | 'wholesale'
@@ -83,6 +85,12 @@ export default function Account() {
   const [actionLoading, setActionLoading] = useState(false)
 
   // Load auth state on mount
+  useEffect(() => {
+    if (otpResendSeconds <= 0) return undefined
+    const timer = window.setTimeout(() => setOtpResendSeconds((seconds) => Math.max(0, seconds - 1)), 1000)
+    return () => window.clearTimeout(timer)
+  }, [otpResendSeconds])
+
   useEffect(() => {
     const savedToken = localStorage.getItem('user_token')
     const savedUser = localStorage.getItem('user')
@@ -149,8 +157,9 @@ export default function Account() {
       const data = await res.json()
 
       if (res.ok && data.success && data.otpRequired) {
-        setOtpChallenge({ challengeId: data.challengeId, purpose: 'login', phone: data.mobile })
-        setSuccessMsg(data.message || 'OTP sent to your registered mobile number.')
+        setOtpChallenge({ challengeId: data.challengeId, purpose: 'login', phone: data.mobile, email: data.email })
+        setOtpResendSeconds(30)
+        setSuccessMsg(data.message || 'Verification code sent to your registered mobile number and email address.')
         return
       }
       if (res.ok && data.success && data.accessToken) {
@@ -212,8 +221,9 @@ export default function Account() {
       const data = await res.json()
 
       if (res.ok && data.success && data.otpRequired) {
-        setOtpChallenge({ challengeId: data.challengeId, purpose: 'register', phone: data.mobile })
-        setSuccessMsg(data.message || 'OTP sent to your mobile number.')
+        setOtpChallenge({ challengeId: data.challengeId, purpose: 'register', phone: data.mobile, email: data.email })
+        setOtpResendSeconds(30)
+        setSuccessMsg(data.message || 'Verification code sent to your mobile number and email address.')
         return
       }
       if (res.ok && data.success && data.accessToken) {
@@ -260,6 +270,28 @@ export default function Account() {
     }
   }
 
+  const handleResendOtp = async () => {
+    if (!otpChallenge || otpResending || otpResendSeconds > 0) return
+    setErrorMsg('')
+    setOtpResending(true)
+    try {
+      const res = await apiFetch('/api/auth/resend-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challengeId: otpChallenge.challengeId, purpose: otpChallenge.purpose })
+      })
+      const data = await res.json()
+      if (!res.ok || !data.success) throw new Error(data.message || 'Could not resend the verification code.')
+      setOtpCode('')
+      setOtpResendSeconds(30)
+      setSuccessMsg(data.message)
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not resend the verification code.')
+    } finally {
+      setOtpResending(false)
+    }
+  }
+
   const handleVerifyOtp = async (e) => {
     e.preventDefault()
     if (!otpChallenge) return
@@ -283,7 +315,7 @@ export default function Account() {
         setEditPhone(data.user.phone || '')
         setEditCompanyName(data.user.companyName || '')
         setEditGstin(data.user.gstin || '')
-        setSuccessMsg(otpChallenge.purpose === 'register' ? 'Account created and mobile verified.' : 'Mobile verified. Logged in successfully!')
+        setSuccessMsg(otpChallenge.purpose === 'register' ? 'Account created and phone/email verified.' : 'Phone/email verified. Logged in successfully!')
         setOtpChallenge(null)
         setOtpCode('')
       } else {
@@ -509,7 +541,7 @@ export default function Account() {
                 <form onSubmit={handleVerifyOtp} className="space-y-4 text-sm">
                   <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-center">
                     <Smartphone className="mx-auto mb-2 text-red-600" size={22} />
-                    <p className="font-semibold text-slate-700">Enter the OTP sent to {otpChallenge.phone}</p>
+                    <p className="font-semibold text-slate-700">Enter the 6-digit code sent to {otpChallenge.phone} and {otpChallenge.email}</p>
                   </div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">6-digit OTP</label>
                   <input
@@ -526,7 +558,10 @@ export default function Account() {
                   <button type="submit" disabled={actionLoading || otpCode.length !== 6} className="w-full rounded-full bg-slate-950 py-3.5 text-sm font-bold text-white transition hover:bg-red-600 disabled:opacity-50">
                     {actionLoading ? 'Verifying OTP...' : 'Verify OTP'}
                   </button>
-                  <button type="button" disabled={actionLoading} onClick={() => { setOtpChallenge(null); setOtpCode(''); setSuccessMsg(''); }} className="w-full py-2 text-xs font-bold text-slate-500 hover:text-slate-900">
+                  <button type="button" disabled={actionLoading || otpResending || otpResendSeconds > 0} onClick={handleResendOtp} className="w-full py-2 text-xs font-bold text-red-600 disabled:text-slate-400">
+                    {otpResending ? 'Sending code...' : otpResendSeconds > 0 ? `Resend code in ${otpResendSeconds}s` : 'Resend code to phone and email'}
+                  </button>
+                  <button type="button" disabled={actionLoading || otpResending} onClick={() => { setOtpChallenge(null); setOtpCode(''); setOtpResendSeconds(0); setSuccessMsg(''); }} className="w-full py-2 text-xs font-bold text-slate-500 hover:text-slate-900">
                     Back
                   </button>
                 </form>

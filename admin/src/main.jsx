@@ -791,9 +791,9 @@ function AdminApp() {
       const data = await response.json();
 
       if (response.ok && data.success && data.otpRequired) {
-        setAdminOtpChallenge({ challengeId: data.challengeId, mobile: data.mobile });
+        setAdminOtpChallenge({ challengeId: data.challengeId, mobile: data.mobile, email: data.email });
         setAdminOtpResendSeconds(30);
-        setAuthNotice(data.message || 'OTP sent to your registered mobile number.');
+        setAuthNotice(data.message || 'Verification code sent to your registered mobile number and email address.');
         return;
       }
       if (response.ok && data.success) {
@@ -913,7 +913,7 @@ function AdminApp() {
           {adminOtpChallenge ? (
             <form onSubmit={handleAdminOtpVerification} className="mt-6 space-y-4 font-semibold text-slate-700">
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-600">
-                Enter the OTP sent to {adminOtpChallenge.mobile}.
+                Enter the 6-digit code sent to {adminOtpChallenge.mobile} and {adminOtpChallenge.email}.
               </div>
               <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">6-digit OTP</label>
               <input

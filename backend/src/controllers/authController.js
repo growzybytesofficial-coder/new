@@ -44,8 +44,8 @@ export const registerUser = asyncHandler(async (req, res) => {
 
   const passwordHash = await bcrypt.hash(password, await bcrypt.genSalt(10));
   const payload = { name, email, password: passwordHash, passwordIsHashed: true, phone, companyName, panNumber, gstin, dateOfBirth, referralCode, address, city, state, area, pincode, role, startingStatus };
-  const challenge = await beginOtpChallenge({ phone, purpose: 'register', payload });
-  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: 'OTP sent to your mobile number.' });
+  const challenge = await beginOtpChallenge({ phone, email, purpose: 'register', payload });
+  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: 'Verification code sent to your mobile number and email address.' });
 });
 
 export const verifyLoginOtp = asyncHandler(async (req, res) => {
@@ -76,6 +76,7 @@ export const adminLoginUser = asyncHandler(async (req, res) => {
   try {
     challenge = await beginOtpChallenge({
       phone: user.phone,
+      email: user.email,
       purpose: 'admin-login',
       payload: { userId: user.id || user._id },
     });
@@ -85,7 +86,7 @@ export const adminLoginUser = asyncHandler(async (req, res) => {
     }
     throw error;
   }
-  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: 'OTP sent to the mobile number saved on this staff profile.' });
+  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: 'Verification code sent to the mobile number and email saved on this staff profile.' });
 });
 
 export const verifyAdminLoginOtp = asyncHandler(async (req, res) => {
@@ -166,14 +167,14 @@ export const loginUser = asyncHandler(async (req, res) => {
 
   let challenge;
   try {
-    challenge = await beginOtpChallenge({ phone: user.phone, purpose: 'login', payload: { userId: user.id || user._id } });
+    challenge = await beginOtpChallenge({ phone: user.phone, email: user.email, purpose: 'login', payload: { userId: user.id || user._id } });
   } catch (error) {
     if (error.message.includes('valid mobile number')) {
       return res.status(400).json({ success: false, message: 'A valid mobile number is required for OTP login.' });
     }
     throw error;
   }
-  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: 'OTP sent to your registered mobile number.' });
+  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: 'Verification code sent to your registered mobile number and email address.' });
 });
 
 // @desc    Refresh Access Token

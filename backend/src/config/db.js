@@ -460,6 +460,8 @@ const initializeSchema = async () => {
     status: "VARCHAR(16) NOT NULL DEFAULT 'saved'",
   });
   await ensureColumns('otp_challenges', {
+    email: 'VARCHAR(254) NULL',
+    otpHash: 'VARCHAR(255) NULL',
     resendCount: 'INT NOT NULL DEFAULT 0',
     lastResentAtMs: 'BIGINT NULL',
   });

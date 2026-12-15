@@ -536,6 +536,8 @@ var initializeSchema = async () => {
     status: "VARCHAR(16) NOT NULL DEFAULT 'saved'"
   });
   await ensureColumns("otp_challenges", {
+    email: "VARCHAR(254) NULL",
+    otpHash: "VARCHAR(255) NULL",
     resendCount: "INT NOT NULL DEFAULT 0",
     lastResentAtMs: "BIGINT NULL"
   });
@@ -1118,6 +1120,8 @@ var import_jsonwebtoken2 = __toESM(require("jsonwebtoken"), 1);
 
 // backend/src/services/msg91OtpService.js
 var import_node_crypto2 = require("node:crypto");
+var import_bcryptjs3 = __toESM(require("bcryptjs"), 1);
+init_emailService();
 var CHALLENGE_TTL_MS = 10 * 60 * 1e3;
 var normalizeOtpPhone = (value) => {
   let digits = String(value || "").replace(/\D/g, "");
@@ -1132,33 +1136,51 @@ var getConfig = () => {
   if (!authKey || !templateId) throw new Error("MSG91 OTP is not configured. Set MSG91_AUTH_KEY and MSG91_OTP_TEMPLATE_ID.");
   return { authKey, templateId };
 };
-var beginOtpChallenge = async ({ phone, purpose, payload }) => {
-  const { authKey, templateId } = getConfig();
-  const mobile = normalizeOtpPhone(phone);
+var sendOtpToBothChannels = async ({ authKey, templateId, mobile, email, otp }) => {
+  if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) {
+    throw new Error("Email OTP is not configured. Set SMTP_HOST, SMTP_USER, and SMTP_PASS.");
+  }
   const url = new URL("https://control.msg91.com/api/v5/otp");
   url.searchParams.set("template_id", templateId);
   url.searchParams.set("mobile", mobile);
   url.searchParams.set("otp_expiry", "10");
   url.searchParams.set("otp_length", "6");
+  url.searchParams.set("otp", otp);
   const response = await fetch(url, { method: "POST", headers: { authkey: authKey, "content-type": "application/json" } });
   const result = await response.json().catch(() => ({}));
   if (!response.ok || result.type === "error") {
     throw new Error(result.message || "Could not send OTP. Please try again.");
   }
+  const emailResult = await sendEmail({
+    to: email,
+    subject: "Your IT SAATHI verification code",
+    text: `Your IT SAATHI verification code is ${otp}. It expires in 10 minutes. If you did not request this, please ignore this email.`,
+    html: `<p>Your IT SAATHI verification code is:</p><p style="font-size:28px;font-weight:bold;letter-spacing:8px">${otp}</p><p>This code expires in 10 minutes. If you did not request this, please ignore this email.</p>`
+  });
+  if (emailResult?.error) throw new Error(`Could not send OTP email: ${emailResult.error}`);
+};
+var beginOtpChallenge = async ({ phone, email, purpose, payload }) => {
+  const { authKey, templateId } = getConfig();
+  const mobile = normalizeOtpPhone(phone);
+  const normalizedEmail = String(email || "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) throw new Error("A valid email address is required for OTP verification.");
+  const otp = String((0, import_node_crypto2.randomInt)(1e5, 1e6));
+  await sendOtpToBothChannels({ authKey, templateId, mobile, email: normalizedEmail, otp });
   const challengeId = (0, import_node_crypto2.randomUUID)();
   const expiresAtMs = Date.now() + CHALLENGE_TTL_MS;
+  const otpHash = await import_bcryptjs3.default.hash(otp, 10);
   await query("DELETE FROM otp_challenges WHERE expiresAtMs < ?", [Date.now()]);
   await query(
-    "INSERT INTO otp_challenges (id, mobile, purpose, payload, expiresAtMs) VALUES (?, ?, ?, ?, ?)",
-    [challengeId, mobile, purpose, JSON.stringify(payload), expiresAtMs]
+    "INSERT INTO otp_challenges (id, mobile, email, otpHash, purpose, payload, expiresAtMs) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    [challengeId, mobile, normalizedEmail, otpHash, purpose, JSON.stringify(payload), expiresAtMs]
   );
-  return { challengeId, mobile: `+${mobile}` };
+  return { challengeId, mobile: `+${mobile}`, email: normalizedEmail };
 };
 var verifyOtpChallenge = async (challengeId, otp, purpose) => {
   if (!/^\d{6}$/.test(String(otp || ""))) return false;
   const id = String(challengeId || "");
   const [rows] = await query(
-    "SELECT id, mobile, purpose, payload, expiresAtMs FROM otp_challenges WHERE id = ? LIMIT 1",
+    "SELECT id, mobile, email, otpHash, purpose, payload, expiresAtMs FROM otp_challenges WHERE id = ? LIMIT 1",
     [id]
   );
   const row = rows[0];
@@ -1168,20 +1190,14 @@ var verifyOtpChallenge = async (challengeId, otp, purpose) => {
   }
   const payload = typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload;
   const challenge = { mobile: row.mobile, purpose: row.purpose, payload };
-  const { authKey } = getConfig();
-  const url = new URL("https://control.msg91.com/api/v5/otp/verify");
-  url.searchParams.set("otp", String(otp || ""));
-  url.searchParams.set("mobile", challenge.mobile);
-  const response = await fetch(url, { method: "GET", headers: { authkey: authKey } });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok || result.type !== "success") return false;
+  if (!row.otpHash || !await import_bcryptjs3.default.compare(String(otp), row.otpHash)) return false;
   await query("DELETE FROM otp_challenges WHERE id = ?", [id]);
   return challenge;
 };
 var resendOtpChallenge = async (challengeId, purpose) => {
   const id = String(challengeId || "");
   const [rows] = await query(
-    "SELECT id, mobile, purpose, expiresAtMs, resendCount, lastResentAtMs FROM otp_challenges WHERE id = ? LIMIT 1",
+    "SELECT id, mobile, email, purpose, expiresAtMs, resendCount, lastResentAtMs FROM otp_challenges WHERE id = ? LIMIT 1",
     [id]
   );
   const challenge = rows[0];
@@ -1216,23 +1232,16 @@ var resendOtpChallenge = async (challengeId, purpose) => {
     error.statusCode = 429;
     throw error;
   }
-  const { authKey } = getConfig();
-  const url = new URL("https://control.msg91.com/api/v5/otp/retry");
-  url.searchParams.set("mobile", challenge.mobile);
-  url.searchParams.set("retrytype", "text");
-  url.searchParams.set("authkey", authKey);
-  const response = await fetch(url);
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok || result.type !== "success") {
-    const error = new Error(result.message || "MSG91 could not resend the OTP. Please try again later.");
-    error.statusCode = response.status === 401 ? 502 : 503;
-    throw error;
-  }
-  return { message: "A new OTP has been sent to your registered mobile number." };
+  const { authKey, templateId } = getConfig();
+  const otp = String((0, import_node_crypto2.randomInt)(1e5, 1e6));
+  await sendOtpToBothChannels({ authKey, templateId, mobile: challenge.mobile, email: challenge.email, otp });
+  const otpHash = await import_bcryptjs3.default.hash(otp, 10);
+  await query("UPDATE otp_challenges SET otpHash = ? WHERE id = ?", [otpHash, id]);
+  return { message: `A new OTP has been sent to ${challenge.mobile} and ${challenge.email}.` };
 };
 
 // backend/src/controllers/authController.js
-var import_bcryptjs3 = __toESM(require("bcryptjs"), 1);
+var import_bcryptjs4 = __toESM(require("bcryptjs"), 1);
 var registerUser = asyncHandler_default(async (req, res) => {
   const {
     name,
@@ -1259,10 +1268,10 @@ var registerUser = asyncHandler_default(async (req, res) => {
     });
   }
   const startingStatus = role === "wholesaler" ? "PendingApproval" : "Active";
-  const passwordHash = await import_bcryptjs3.default.hash(password, await import_bcryptjs3.default.genSalt(10));
+  const passwordHash = await import_bcryptjs4.default.hash(password, await import_bcryptjs4.default.genSalt(10));
   const payload = { name, email, password: passwordHash, passwordIsHashed: true, phone, companyName, panNumber, gstin, dateOfBirth, referralCode, address, city, state, area, pincode, role, startingStatus };
-  const challenge = await beginOtpChallenge({ phone, purpose: "register", payload });
-  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: "OTP sent to your mobile number." });
+  const challenge = await beginOtpChallenge({ phone, email, purpose: "register", payload });
+  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: "Verification code sent to your mobile number and email address." });
 });
 var verifyLoginOtp = asyncHandler_default(async (req, res) => {
   const { challengeId, otp } = req.body;
@@ -1291,6 +1300,7 @@ var adminLoginUser = asyncHandler_default(async (req, res) => {
   try {
     challenge = await beginOtpChallenge({
       phone: user.phone,
+      email: user.email,
       purpose: "admin-login",
       payload: { userId: user.id || user._id }
     });
@@ -1300,7 +1310,7 @@ var adminLoginUser = asyncHandler_default(async (req, res) => {
     }
     throw error;
   }
-  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: "OTP sent to the mobile number saved on this staff profile." });
+  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: "Verification code sent to the mobile number and email saved on this staff profile." });
 });
 var verifyAdminLoginOtp = asyncHandler_default(async (req, res) => {
   const { challengeId, otp } = req.body;
@@ -1378,14 +1388,14 @@ var loginUser = asyncHandler_default(async (req, res) => {
   }
   let challenge;
   try {
-    challenge = await beginOtpChallenge({ phone: user.phone, purpose: "login", payload: { userId: user.id || user._id } });
+    challenge = await beginOtpChallenge({ phone: user.phone, email: user.email, purpose: "login", payload: { userId: user.id || user._id } });
   } catch (error) {
     if (error.message.includes("valid mobile number")) {
       return res.status(400).json({ success: false, message: "A valid mobile number is required for OTP login." });
     }
     throw error;
   }
-  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: "OTP sent to your registered mobile number." });
+  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: "Verification code sent to your registered mobile number and email address." });
 });
 var refreshAccessToken = asyncHandler_default(async (req, res) => {
   const refreshToken = req.cookies.refreshToken;
