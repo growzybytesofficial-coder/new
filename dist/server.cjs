@@ -38,10 +38,11 @@ var emailService_exports = {};
 __export(emailService_exports, {
   sendEmail: () => sendEmail
 });
-var import_nodemailer, getTransporter, sendEmail;
+var import_nodemailer, EMAIL_SYSTEM_ENABLED, getTransporter, sendEmail;
 var init_emailService = __esm({
   "backend/src/services/emailService.js"() {
     import_nodemailer = __toESM(require("nodemailer"), 1);
+    EMAIL_SYSTEM_ENABLED = process.env.EMAIL_ENABLED === "true";
     getTransporter = () => {
       if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
         return import_nodemailer.default.createTransport({
@@ -59,6 +60,10 @@ var init_emailService = __esm({
       return null;
     };
     sendEmail = async ({ to, subject, text, html }) => {
+      if (!EMAIL_SYSTEM_ENABLED) {
+        console.log("Email system is inactive. No email was sent.");
+        return { disabled: true, message: "Email system is currently inactive." };
+      }
       const transporter = getTransporter();
       const mailOptions = {
         from: process.env.MAIL_FROM || '"IT SAATHI" <Support@itsaathi.com>',
@@ -454,6 +459,9 @@ var initializeSchema = async () => {
       shippingPincode VARCHAR(6) NOT NULL DEFAULT '',
       items JSON NOT NULL,
       totalAmount DECIMAL(12, 2) NOT NULL,
+      payableAmount DECIMAL(12, 2) NULL,
+      walletUsed DECIMAL(12, 2) NOT NULL DEFAULT 0,
+      cashbackReward DECIMAL(12, 2) NOT NULL DEFAULT 0,
       status VARCHAR(32) NOT NULL DEFAULT 'Pending',
       paymentMethod VARCHAR(32) NOT NULL DEFAULT 'COD',
       couponApplied VARCHAR(128) NULL,
@@ -462,6 +470,17 @@ var initializeSchema = async () => {
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       INDEX orders_customer_email_created_at (customerEmail, createdAt)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS wallet_transactions (
+      id VARCHAR(64) PRIMARY KEY,
+      userId VARCHAR(64) NOT NULL,
+      orderId VARCHAR(64) NULL,
+      type VARCHAR(16) NOT NULL,
+      amount DECIMAL(12, 2) NOT NULL,
+      description VARCHAR(255) NOT NULL,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX wallet_user_created_at (userId, createdAt),
+      UNIQUE KEY wallet_order_type (orderId, type)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
     `CREATE TABLE IF NOT EXISTS enquiries (
       id VARCHAR(64) PRIMARY KEY,
@@ -478,6 +497,23 @@ var initializeSchema = async () => {
       status VARCHAR(32) NOT NULL DEFAULT 'New',
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS stock_requirements (
+      id VARCHAR(64) PRIMARY KEY,
+      productId VARCHAR(191) NOT NULL,
+      productName VARCHAR(255) NOT NULL,
+      productSku VARCHAR(191) NOT NULL DEFAULT '',
+      productSlug VARCHAR(255) NOT NULL DEFAULT '',
+      customerName VARCHAR(255) NOT NULL,
+      customerEmail VARCHAR(254) NOT NULL,
+      customerPhone VARCHAR(32) NOT NULL,
+      quantity INT UNSIGNED NOT NULL DEFAULT 1,
+      notes TEXT NULL,
+      status VARCHAR(32) NOT NULL DEFAULT 'New',
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      INDEX stock_requirements_status_created (status, createdAt),
+      INDEX stock_requirements_product (productId)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
     `CREATE TABLE IF NOT EXISTS admin_state (
       id TINYINT PRIMARY KEY,
@@ -524,8 +560,12 @@ var initializeSchema = async () => {
     shipmozoPackage: "JSON NULL",
     whatsappOptIn: "BOOLEAN NOT NULL DEFAULT FALSE",
     whatsappLastMessageId: "VARCHAR(128) NULL",
-    whatsappLastSentAt: "DATETIME NULL"
+    whatsappLastSentAt: "DATETIME NULL",
+    payableAmount: "DECIMAL(12, 2) NULL",
+    walletUsed: "DECIMAL(12, 2) NOT NULL DEFAULT 0",
+    cashbackReward: "DECIMAL(12, 2) NOT NULL DEFAULT 0"
   });
+  await pool.query("UPDATE orders SET payableAmount = totalAmount WHERE payableAmount IS NULL");
   await ensureColumns("users", {
     usedCashback: "DECIMAL(12, 2) NOT NULL DEFAULT 0",
     panNumber: "VARCHAR(10) NOT NULL DEFAULT ''",
@@ -751,6 +791,15 @@ var connectDB = async () => {
     await pool.query("SELECT 1");
     await initializeSchema();
     await migrateLegacyData();
+    await pool.query(
+      `INSERT INTO wallet_transactions (id, userId, orderId, type, amount, description, createdAt)
+       SELECT UUID(), u.id, NULL, 'credit', u.cashbackBalance, 'Opening wallet balance', COALESCE(u.updatedAt, CURRENT_TIMESTAMP)
+       FROM users u
+       WHERE u.cashbackBalance > 0
+         AND NOT EXISTS (
+           SELECT 1 FROM wallet_transactions wt WHERE wt.userId = u.id
+         )`
+    );
     await migrateAdminUsers();
     await migrateProductCategories();
     console.log(`MySQL Connected: ${DB_HOST}:${DB_PORT}/${DB_NAME}`);
@@ -762,7 +811,7 @@ var connectDB = async () => {
 var db_default = connectDB;
 
 // backend/src/app.js
-var import_express12 = __toESM(require("express"), 1);
+var import_express14 = __toESM(require("express"), 1);
 var import_cors = __toESM(require("cors"), 1);
 var import_helmet = __toESM(require("helmet"), 1);
 var import_morgan = __toESM(require("morgan"), 1);
@@ -1123,6 +1172,7 @@ var import_node_crypto2 = require("node:crypto");
 var import_bcryptjs3 = __toESM(require("bcryptjs"), 1);
 init_emailService();
 var CHALLENGE_TTL_MS = 10 * 60 * 1e3;
+var OTP_AUTH_ENABLED = process.env.OTP_AUTH_ENABLED === "true";
 var normalizeOtpPhone = (value) => {
   let digits = String(value || "").replace(/\D/g, "");
   if (digits.startsWith("0")) digits = digits.slice(1);
@@ -1137,6 +1187,7 @@ var getConfig = () => {
   return { authKey, templateId };
 };
 var sendOtpToBothChannels = async ({ authKey, templateId, mobile, email, otp }) => {
+  if (!OTP_AUTH_ENABLED) throw new Error("OTP verification is currently disabled.");
   if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) {
     throw new Error("Email OTP is not configured. Set SMTP_HOST, SMTP_USER, and SMTP_PASS.");
   }
@@ -1242,6 +1293,9 @@ var resendOtpChallenge = async (challengeId, purpose) => {
 
 // backend/src/controllers/authController.js
 var import_bcryptjs4 = __toESM(require("bcryptjs"), 1);
+var OTP_AUTH_ENABLED2 = process.env.OTP_AUTH_ENABLED === "true";
+var EMAIL_SYSTEM_ENABLED2 = process.env.EMAIL_ENABLED === "true";
+var otpDisabledResponse = (res) => res.status(410).json({ success: false, message: "OTP verification is currently disabled." });
 var registerUser = asyncHandler_default(async (req, res) => {
   const {
     name,
@@ -1270,10 +1324,30 @@ var registerUser = asyncHandler_default(async (req, res) => {
   const startingStatus = role === "wholesaler" ? "PendingApproval" : "Active";
   const passwordHash = await import_bcryptjs4.default.hash(password, await import_bcryptjs4.default.genSalt(10));
   const payload = { name, email, password: passwordHash, passwordIsHashed: true, phone, companyName, panNumber, gstin, dateOfBirth, referralCode, address, city, state, area, pincode, role, startingStatus };
+  if (!OTP_AUTH_ENABLED2) {
+    const user = await User_default.create({
+      name,
+      email,
+      password: passwordHash,
+      passwordIsHashed: true,
+      phone,
+      role: role || "customer",
+      companyName: companyName || "",
+      panNumber: panNumber || "",
+      gstin: gstin || "",
+      dateOfBirth: dateOfBirth || null,
+      referralCode: referralCode || "",
+      addresses: [{ street: address, phone, city, state, area, zipCode: pincode, isDefault: true }],
+      status: startingStatus
+    });
+    if (!user) return res.status(400).json({ success: false, message: "Invalid user data provided." });
+    return sendTokenResponse(user, 201, res);
+  }
   const challenge = await beginOtpChallenge({ phone, email, purpose: "register", payload });
   res.status(200).json({ success: true, otpRequired: true, ...challenge, message: "Verification code sent to your mobile number and email address." });
 });
 var verifyLoginOtp = asyncHandler_default(async (req, res) => {
+  if (!OTP_AUTH_ENABLED2) return otpDisabledResponse(res);
   const { challengeId, otp } = req.body;
   const challenge = await verifyOtpChallenge(challengeId, otp, "login");
   if (!challenge) return res.status(400).json({ success: false, message: "OTP is invalid, expired, or the request has expired." });
@@ -1293,6 +1367,7 @@ var adminLoginUser = asyncHandler_default(async (req, res) => {
   if (user.isBlocked || user.status !== "Active") {
     return res.status(403).json({ success: false, message: "This staff account is suspended." });
   }
+  if (!OTP_AUTH_ENABLED2) return sendAdminTokenResponse(user, 200, res);
   if (!user.phone) {
     return res.status(400).json({ success: false, message: "No mobile number is saved on this staff profile. Ask an administrator to add one." });
   }
@@ -1313,6 +1388,7 @@ var adminLoginUser = asyncHandler_default(async (req, res) => {
   res.status(200).json({ success: true, otpRequired: true, ...challenge, message: "Verification code sent to the mobile number and email saved on this staff profile." });
 });
 var verifyAdminLoginOtp = asyncHandler_default(async (req, res) => {
+  if (!OTP_AUTH_ENABLED2) return otpDisabledResponse(res);
   const { challengeId, otp } = req.body;
   const challenge = await verifyOtpChallenge(challengeId, otp, "admin-login");
   if (!challenge) return res.status(400).json({ success: false, message: "OTP is invalid, expired, or the request has expired." });
@@ -1328,6 +1404,7 @@ var verifyAdminLoginOtp = asyncHandler_default(async (req, res) => {
   sendAdminTokenResponse(user, 200, res);
 });
 var resendLoginOtp = asyncHandler_default(async (req, res) => {
+  if (!OTP_AUTH_ENABLED2) return otpDisabledResponse(res);
   const { challengeId, purpose } = req.body || {};
   if (!["admin-login", "login", "register"].includes(String(purpose || ""))) {
     return res.status(400).json({ success: false, message: "Invalid OTP request." });
@@ -1336,6 +1413,7 @@ var resendLoginOtp = asyncHandler_default(async (req, res) => {
   return res.status(200).json({ success: true, message: result.message });
 });
 var verifyRegistrationOtp = asyncHandler_default(async (req, res) => {
+  if (!OTP_AUTH_ENABLED2) return otpDisabledResponse(res);
   const { challengeId, otp } = req.body;
   const challenge = await verifyOtpChallenge(challengeId, otp, "register");
   if (!challenge) return res.status(400).json({ success: false, message: "OTP is invalid, expired, or the request has expired." });
@@ -1386,6 +1464,7 @@ var loginUser = asyncHandler_default(async (req, res) => {
       message: "This account has been blocked. Please contact support."
     });
   }
+  if (!OTP_AUTH_ENABLED2) return sendTokenResponse(user, 200, res);
   let challenge;
   try {
     challenge = await beginOtpChallenge({ phone: user.phone, email: user.email, purpose: "login", payload: { userId: user.id || user._id } });
@@ -1499,6 +1578,12 @@ var updateProfile = asyncHandler_default(async (req, res) => {
   });
 });
 var forgotPassword = asyncHandler_default(async (req, res) => {
+  if (!EMAIL_SYSTEM_ENABLED2) {
+    return res.status(410).json({
+      success: false,
+      message: "Email password reset is currently disabled."
+    });
+  }
   const { email } = req.body;
   const user = await User_default.findByEmail(email);
   if (!user) {
@@ -1712,6 +1797,12 @@ var createCustomer = asyncHandler_default(async (req, res) => {
   }
 });
 var updateCustomer = asyncHandler_default(async (req, res) => {
+  if (Object.prototype.hasOwnProperty.call(req.body || {}, "cashbackBalance")) {
+    return res.status(400).json({
+      success: false,
+      message: "Use the wallet adjustment endpoint to change a customer balance."
+    });
+  }
   const validationError = validateCustomer(req.body);
   if (validationError) return res.status(400).json({ success: false, message: validationError });
   const fields = customerFieldsFrom(req.body);
@@ -2128,6 +2219,7 @@ var normalizeDatabaseProduct = (row) => {
 var isProductActive = (product) => ![false, 0, "0", "false"].includes(
   typeof product?.isActive === "string" ? product.isActive.toLowerCase() : product?.isActive
 );
+var isCustomerVisible = (product) => isProductActive(product) || Number(product?.stock) <= 0;
 var readSharedCatalog = async () => {
   const [rows] = await query("SELECT * FROM products ORDER BY id");
   if (rows.length) {
@@ -2154,6 +2246,7 @@ var readSharedCatalog = async () => {
   }
   return readFileCatalog();
 };
+var getOrderableProducts = async () => (await readSharedCatalog()).filter(isProductActive);
 var writeSharedCatalog = (products) => {
   if (!Array.isArray(products)) return false;
   try {
@@ -2394,7 +2487,7 @@ router2.get("/featured", async (req, res) => {
   try {
     const imageMap = await getImageMap();
     const liveProducts = await readSharedCatalog();
-    const featured = liveProducts.filter(isProductActive).filter((p) => p.section === "featured" || p.badge === "Popular" || p.badge === "Best Seller").slice(0, 12).map((p) => ({
+    const featured = liveProducts.filter(isCustomerVisible).filter((p) => p.section === "featured" || p.badge === "Popular" || p.badge === "Best Seller").slice(0, 12).map((p) => ({
       ...p,
       image: imageMap[p.slug] || p.image || null
     }));
@@ -2525,7 +2618,7 @@ router2.get("/", async (req, res) => {
     const { search, category, section, badge, limit = 50, page = 1 } = req.query;
     const imageMap = await getImageMap();
     const liveProducts = await readSharedCatalog();
-    let filtered = liveProducts.filter(isProductActive);
+    let filtered = liveProducts.filter(isCustomerVisible);
     if (category && category.toLowerCase() !== "all") {
       const targetCat = category.toLowerCase();
       filtered = filtered.filter((p) => (p.categories || [p.category]).some((name) => String(name).toLowerCase() === targetCat));
@@ -2596,7 +2689,7 @@ router2.get("/:idOrSlug", async (req, res) => {
         message: "Product not found"
       });
     }
-    if (!isProductActive(product)) {
+    if (!isCustomerVisible(product)) {
       return res.status(404).json({
         success: false,
         message: "Product is unavailable"
@@ -2650,6 +2743,9 @@ var mapOrder = (row, includePrivateNote = true) => {
     _id: row.id,
     items: parseItems(row.items),
     totalAmount: Number(row.totalAmount),
+    payableAmount: row.payableAmount == null ? Number(row.totalAmount) : Number(row.payableAmount),
+    walletUsed: Number(row.walletUsed) || 0,
+    cashbackReward: Number(row.cashbackReward) || 0,
     shipmozoPackage: parseJson(row.shipmozoPackage),
     whatsappOptIn: row.whatsappOptIn === true || row.whatsappOptIn === 1 || row.whatsappOptIn === "1"
   };
@@ -2669,34 +2765,85 @@ var findById2 = async (id) => {
 };
 var create2 = async (data) => {
   const id = (0, import_crypto5.randomBytes)(12).toString("hex");
-  await query(
-    `INSERT INTO orders
-      (id, orderId, customerName, customerEmail, customerPhone, alternatePhone, shippingAddress,
-       nearestLandmark, shippingArea, shippingState, shippingPincode,
-       items, totalAmount, status, paymentMethod, couponApplied, trackingNumber, privateNote, whatsappOptIn)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      id,
-      data.orderId,
-      data.customerName,
-      data.customerEmail,
-      data.customerPhone,
-      data.alternatePhone || null,
-      data.shippingAddress,
-      data.nearestLandmark || null,
-      data.shippingArea || null,
-      data.shippingState || null,
-      data.shippingPincode,
-      JSON.stringify(data.items),
-      Number(data.totalAmount),
-      data.status || "Pending",
-      data.paymentMethod || "COD",
-      data.couponApplied || null,
-      data.trackingNumber || null,
-      data.privateNote || null,
-      data.whatsappOptIn ? 1 : 0
-    ]
-  );
+  const connection = await getPool().getConnection();
+  let walletUsed = 0;
+  let payableAmount = Number(data.totalAmount);
+  let paymentMethod = data.paymentMethod || "COD";
+  try {
+    await connection.beginTransaction();
+    if (data.walletUserId) {
+      const [users] = await connection.execute(
+        "SELECT email, cashbackBalance FROM users WHERE id = ? LIMIT 1 FOR UPDATE",
+        [String(data.walletUserId)]
+      );
+      if (!users[0] || String(users[0].email).trim().toLowerCase() !== String(data.customerEmail).trim().toLowerCase()) {
+        const error = new Error("Sign in with the same customer account email to use wallet balance.");
+        error.statusCode = 403;
+        throw error;
+      }
+      const availableBalance = Math.max(0, Number(users[0].cashbackBalance) || 0);
+      walletUsed = Math.min(availableBalance, payableAmount);
+      payableAmount = Math.max(0, payableAmount - walletUsed);
+    }
+    await connection.execute(
+      `INSERT INTO orders
+        (id, orderId, customerName, customerEmail, customerPhone, alternatePhone, shippingAddress,
+         nearestLandmark, shippingArea, shippingState, shippingPincode,
+         items, totalAmount, payableAmount, walletUsed, cashbackReward, status, paymentMethod,
+         couponApplied, trackingNumber, privateNote, whatsappOptIn)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        data.orderId,
+        data.customerName,
+        data.customerEmail,
+        data.customerPhone,
+        data.alternatePhone || null,
+        data.shippingAddress,
+        data.nearestLandmark || null,
+        data.shippingArea || null,
+        data.shippingState || null,
+        data.shippingPincode,
+        JSON.stringify(data.items),
+        Number(data.totalAmount),
+        payableAmount,
+        walletUsed,
+        Number(data.cashbackReward) || 0,
+        data.status || "Pending",
+        payableAmount === 0 && walletUsed > 0 ? "Wallet" : paymentMethod,
+        data.couponApplied || null,
+        data.trackingNumber || null,
+        data.privateNote || null,
+        data.whatsappOptIn ? 1 : 0
+      ]
+    );
+    if (walletUsed > 0 && data.walletUserId) {
+      await connection.execute(
+        `UPDATE users
+         SET cashbackBalance = cashbackBalance - ?, usedCashback = usedCashback + ?
+         WHERE id = ?`,
+        [walletUsed, walletUsed, String(data.walletUserId)]
+      );
+      await connection.execute(
+        `INSERT INTO wallet_transactions
+          (id, userId, orderId, type, amount, description)
+         VALUES (?, ?, ?, 'debit', ?, ?)`,
+        [
+          (0, import_crypto5.randomBytes)(12).toString("hex"),
+          String(data.walletUserId),
+          data.orderId,
+          walletUsed,
+          `Wallet used for order ${data.orderId}`
+        ]
+      );
+    }
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
   return findById2(id);
 };
 var updateDetails = async (id, details) => {
@@ -2822,12 +2969,266 @@ var deleteById = async (id) => {
 };
 var Order_default = { find: find2, findById: findById2, create: create2, updateStatus, updateDetails, updateShipmozo, markWhatsappSent, upsertMany, deleteById };
 
+// backend/src/models/Wallet.js
+var import_crypto6 = require("crypto");
+var mapTransaction = (row) => ({
+  ...row,
+  amount: Number(row.amount) || 0
+});
+var getCashbackPerDeliveredOrder = async () => {
+  const [rows] = await query("SELECT state FROM admin_state WHERE id = 1 LIMIT 1");
+  if (!rows.length) return 0;
+  const state = typeof rows[0].state === "string" ? JSON.parse(rows[0].state) : rows[0].state;
+  const amount = Number(state?.storeSettings?.cashbackPerDeliveredOrder);
+  return Number.isFinite(amount) && amount > 0 && amount <= 1e6 ? amount : 0;
+};
+var getWalletSummary = async (userId) => {
+  const [users] = await query(
+    "SELECT cashbackBalance, usedCashback FROM users WHERE id = ? LIMIT 1",
+    [String(userId)]
+  );
+  if (!users[0]) return null;
+  const [totals] = await query(
+    `SELECT
+       COALESCE(SUM(CASE WHEN type = 'credit' THEN amount ELSE 0 END), 0) AS totalEarned,
+       COALESCE(SUM(CASE WHEN type = 'debit' THEN amount ELSE 0 END), 0) AS totalDebited
+     FROM wallet_transactions WHERE userId = ?`,
+    [String(userId)]
+  );
+  const [transactions] = await query(
+    `SELECT id, orderId, type, amount, description, createdAt
+     FROM wallet_transactions WHERE userId = ?
+     ORDER BY createdAt DESC LIMIT 100`,
+    [String(userId)]
+  );
+  return {
+    balance: Number(users[0].cashbackBalance) || 0,
+    usedCashback: Number(users[0].usedCashback) || 0,
+    totalEarned: Number(totals[0]?.totalEarned) || 0,
+    totalDebited: Number(totals[0]?.totalDebited) || 0,
+    transactions: transactions.map(mapTransaction)
+  };
+};
+var creditDeliveredOrder = async ({ orderId, customerEmail, amount }) => {
+  const reward = Number(amount);
+  if (!orderId || !customerEmail || !Number.isFinite(reward) || reward <= 0) return false;
+  const connection = await getPool().getConnection();
+  try {
+    await connection.beginTransaction();
+    const [users] = await connection.execute(
+      "SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1 FOR UPDATE",
+      [String(customerEmail).trim().toLowerCase()]
+    );
+    if (!users[0]) {
+      await connection.commit();
+      return false;
+    }
+    const [result] = await connection.execute(
+      `INSERT IGNORE INTO wallet_transactions
+        (id, userId, orderId, type, amount, description)
+       VALUES (?, ?, ?, 'credit', ?, ?)`,
+      [
+        (0, import_crypto6.randomBytes)(12).toString("hex"),
+        users[0].id,
+        String(orderId),
+        reward,
+        `Cashback for delivered order ${orderId}`
+      ]
+    );
+    if (result.affectedRows) {
+      await connection.execute(
+        "UPDATE users SET cashbackBalance = cashbackBalance + ? WHERE id = ?",
+        [reward, users[0].id]
+      );
+    }
+    await connection.commit();
+    return result.affectedRows > 0;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+};
+var creditEligibleDeliveredOrders = async (userId, email) => {
+  const normalizedEmail = String(email || "").trim().toLowerCase();
+  const [orders] = await query(
+    `SELECT o.orderId, o.customerEmail, o.cashbackReward
+     FROM orders o
+     WHERE LOWER(o.customerEmail) = ? AND o.status = 'Delivered' AND o.cashbackReward > 0
+       AND NOT EXISTS (
+         SELECT 1 FROM wallet_transactions wt
+         WHERE wt.orderId = o.orderId AND wt.type = 'credit'
+       )
+     ORDER BY o.createdAt`,
+    [normalizedEmail]
+  );
+  for (const order of orders) {
+    await creditDeliveredOrder({
+      orderId: order.orderId,
+      customerEmail: order.customerEmail,
+      amount: order.cashbackReward
+    });
+  }
+  return getWalletSummary(userId);
+};
+var adjustWalletBalance = async (userId, amount, note = "Admin wallet adjustment") => {
+  const adjustment = Number(amount);
+  if (!Number.isFinite(adjustment) || adjustment === 0) {
+    const error = new Error("Adjustment amount must be a non-zero number");
+    error.statusCode = 400;
+    throw error;
+  }
+  const type = adjustment > 0 ? "credit" : "debit";
+  const absoluteAmount = Math.abs(adjustment);
+  const connection = await getPool().getConnection();
+  try {
+    await connection.beginTransaction();
+    const [users] = await connection.execute(
+      "SELECT cashbackBalance FROM users WHERE id = ? LIMIT 1 FOR UPDATE",
+      [String(userId)]
+    );
+    if (!users[0]) {
+      const error = new Error("Customer not found");
+      error.statusCode = 404;
+      throw error;
+    }
+    const currentBalance = Number(users[0].cashbackBalance) || 0;
+    if (type === "debit" && currentBalance < absoluteAmount) {
+      const error = new Error("Adjustment cannot exceed the available wallet balance");
+      error.statusCode = 400;
+      throw error;
+    }
+    await connection.execute(
+      `UPDATE users
+       SET cashbackBalance = cashbackBalance + ?,
+           usedCashback = usedCashback + ?
+       WHERE id = ?`,
+      [adjustment, type === "debit" ? absoluteAmount : 0, String(userId)]
+    );
+    await connection.execute(
+      `INSERT INTO wallet_transactions
+        (id, userId, orderId, type, amount, description)
+       VALUES (?, ?, NULL, ?, ?, ?)`,
+      [
+        (0, import_crypto6.randomBytes)(12).toString("hex"),
+        String(userId),
+        type,
+        absoluteAmount,
+        String(note).trim().slice(0, 255) || "Admin wallet adjustment"
+      ]
+    );
+    const [updatedUsers] = await connection.execute(
+      "SELECT id, name, email, cashbackBalance FROM users WHERE id = ? LIMIT 1",
+      [String(userId)]
+    );
+    await connection.commit();
+    return {
+      user: {
+        _id: updatedUsers[0].id,
+        name: updatedUsers[0].name,
+        email: updatedUsers[0].email,
+        cashbackBalance: Number(updatedUsers[0].cashbackBalance) || 0
+      }
+    };
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+};
+var getRecentWalletTransactions = async (limit = 100) => {
+  const safeLimit = Math.min(Math.max(Number.parseInt(limit, 10) || 100, 1), 250);
+  const [rows] = await query(
+    `SELECT wt.id, wt.orderId, wt.type, wt.amount, wt.description, wt.createdAt,
+            u.name AS customerName, u.email AS customerEmail
+     FROM wallet_transactions wt
+     JOIN users u ON u.id = wt.userId
+     ORDER BY wt.createdAt DESC LIMIT ?`,
+    [safeLimit]
+  );
+  return rows.map(mapTransaction);
+};
+var Wallet_default = {
+  getCashbackPerDeliveredOrder,
+  getWalletSummary,
+  creditDeliveredOrder,
+  creditEligibleDeliveredOrders,
+  adjustWalletBalance,
+  getRecentWalletTransactions
+};
+
 // backend/src/routes/orderRoutes.js
 var router3 = import_express3.default.Router();
 var protectAdminRoute = async (req, res, next) => {
   return protect(req, res, () => {
     adminOrManager(req, res, next);
   });
+};
+var optionalProtect = (req, res, next) => {
+  if (!req.headers.authorization) return next();
+  return protect(req, res, next);
+};
+var calculateVerifiedOrder = async ({ items, couponApplied, submittedTotal }) => {
+  const products = await getOrderableProducts();
+  const verifiedItems = items.map((item, index) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      const error = new Error(`Cart item ${index + 1} is invalid.`);
+      error.statusCode = 400;
+      throw error;
+    }
+    const slug = String(item.productSlug || "");
+    const product = products.find((entry) => entry.slug === slug || String(entry.id) === slug);
+    const qty = Number(item.qty);
+    if (!product || !Number.isInteger(qty) || qty < 1 || qty > 1e3) {
+      const error = new Error(`Cart item ${index + 1} is unavailable. Refresh your cart and try again.`);
+      error.statusCode = 400;
+      throw error;
+    }
+    if (Number(product.stock) <= 0) {
+      const error = new Error(`${product.name} is currently out of stock. Submit a restock request instead.`);
+      error.statusCode = 409;
+      throw error;
+    }
+    return {
+      productSlug: product.slug,
+      name: product.name,
+      sku: product.sku || "N/A",
+      qty,
+      price: Number(product.price) || 0
+    };
+  });
+  const subtotal = verifiedItems.reduce((sum, item) => sum + item.price * item.qty, 0);
+  let discount = 0;
+  if (couponApplied) {
+    const [rows] = await query("SELECT state FROM admin_state WHERE id = 1 LIMIT 1");
+    const state = rows.length ? typeof rows[0].state === "string" ? JSON.parse(rows[0].state) : rows[0].state : {};
+    const coupon = (Array.isArray(state?.coupons) ? state.coupons : []).find((entry) => String(entry?.code || "").trim().toUpperCase() === String(couponApplied).trim().toUpperCase());
+    const minPurchase = Number(coupon?.minPurchase) || 0;
+    const maxUsage = coupon?.maxUsage === void 0 || coupon?.maxUsage === null || coupon.maxUsage === "" ? null : Number(coupon.maxUsage);
+    const usageCount = Number(coupon?.usageCount ?? 0);
+    const discountAmount = Number(coupon?.discountAmount);
+    const active = String(coupon?.status || "").toLowerCase() === "active";
+    const invalidUsageLimit = maxUsage !== null && (!Number.isInteger(maxUsage) || maxUsage < 0 || !Number.isInteger(usageCount) || usageCount < 0);
+    if (!coupon || !active || subtotal < minPurchase || invalidUsageLimit || maxUsage !== null && usageCount >= maxUsage || !Number.isFinite(discountAmount) || discountAmount <= 0 || !["percentage", "flat"].includes(String(coupon.discountType || "").toLowerCase())) {
+      const error = new Error("The applied coupon is no longer valid. Reapply it before checkout.");
+      error.statusCode = 400;
+      throw error;
+    }
+    discount = Math.min(
+      subtotal,
+      String(coupon.discountType).toLowerCase() === "percentage" ? Math.round(subtotal * discountAmount / 100) : discountAmount
+    );
+  }
+  const discountedSubtotal = Math.max(0, subtotal - discount);
+  const expectedTotal = discountedSubtotal + Math.round(discountedSubtotal * 0.18);
+  if (Math.abs(expectedTotal - Number(submittedTotal)) > 0.02) {
+    const error = new Error("Cart prices changed. Refresh your cart and review the total before paying.");
+    error.statusCode = 409;
+    throw error;
+  }
+  return { items: verifiedItems, totalAmount: expectedTotal };
 };
 router3.get("/my-orders", protect, customerOnly, async (req, res) => {
   try {
@@ -2846,7 +3247,7 @@ router3.get("/my-orders", protect, customerOnly, async (req, res) => {
     });
   }
 });
-router3.post("/", async (req, res) => {
+router3.post("/", optionalProtect, async (req, res) => {
   try {
     const {
       customerName,
@@ -2862,15 +3263,40 @@ router3.post("/", async (req, res) => {
       totalAmount,
       paymentMethod,
       couponApplied,
-      whatsappOptIn = false
+      whatsappOptIn = false,
+      useWallet = false
     } = req.body;
     const phoneDigits = String(customerPhone || "").replace(/\D/g, "");
     const alternatePhoneDigits = String(alternatePhone || "").replace(/\D/g, "");
-    if (!String(customerName || "").trim() || !String(customerEmail || "").trim() || phoneDigits.length < 10 || phoneDigits.length > 15 || alternatePhoneDigits && (alternatePhoneDigits.length < 10 || alternatePhoneDigits.length > 15) || !String(shippingAddress || "").trim() || !/^\d{6}$/.test(String(shippingPincode || "").trim()) || !String(shippingArea || "").trim() || String(shippingArea).length > 150 || !String(shippingState || "").trim() || String(shippingState).length > 100 || String(nearestLandmark || "").length > 255 || !items || !items.length || typeof whatsappOptIn !== "boolean" || !totalAmount || couponApplied !== void 0 && couponApplied !== null && (typeof couponApplied !== "string" || couponApplied.length > 128)) {
+    if (!String(customerName || "").trim() || !String(customerEmail || "").trim() || phoneDigits.length < 10 || phoneDigits.length > 15 || alternatePhoneDigits && (alternatePhoneDigits.length < 10 || alternatePhoneDigits.length > 15) || !String(shippingAddress || "").trim() || !/^\d{6}$/.test(String(shippingPincode || "").trim()) || !String(shippingArea || "").trim() || String(shippingArea).length > 150 || !String(shippingState || "").trim() || String(shippingState).length > 100 || String(nearestLandmark || "").length > 255 || !Array.isArray(items) || items.length === 0 || items.length > 100 || typeof whatsappOptIn !== "boolean" || typeof useWallet !== "boolean" || !Number.isFinite(Number(totalAmount)) || Number(totalAmount) <= 0 || couponApplied !== void 0 && couponApplied !== null && (typeof couponApplied !== "string" || couponApplied.length > 128)) {
       return res.status(400).json({
         success: false,
         message: "Please provide valid checkout fields."
       });
+    }
+    const verified = await calculateVerifiedOrder({
+      items,
+      couponApplied,
+      submittedTotal: totalAmount
+    });
+    const orderItems = verified.items;
+    const orderTotal = verified.totalAmount;
+    let walletUserId = null;
+    const cashbackReward = await Wallet_default.getCashbackPerDeliveredOrder();
+    if (useWallet) {
+      if (req.authType !== "customer") {
+        return res.status(401).json({
+          success: false,
+          message: "Sign in to your customer account to use wallet balance."
+        });
+      }
+      if (String(req.user.email).trim().toLowerCase() !== String(customerEmail).trim().toLowerCase()) {
+        return res.status(403).json({
+          success: false,
+          message: "Use the same email address as your signed-in account to redeem wallet balance."
+        });
+      }
+      walletUserId = req.user.id;
     }
     const orderId = `JIT-${Math.floor(1e4 + Math.random() * 9e4)}`;
     const newOrder = await Order_default.create({
@@ -2884,11 +3310,13 @@ router3.post("/", async (req, res) => {
       shippingArea: String(shippingArea).trim(),
       shippingState: String(shippingState).trim(),
       shippingPincode: String(shippingPincode).trim(),
-      items,
-      totalAmount,
+      items: orderItems,
+      totalAmount: orderTotal,
       paymentMethod: paymentMethod || "COD",
       couponApplied: couponApplied ? couponApplied.trim().toUpperCase() : null,
       whatsappOptIn,
+      walletUserId,
+      cashbackReward,
       status: "Pending"
     });
     res.status(201).json({
@@ -2897,9 +3325,9 @@ router3.post("/", async (req, res) => {
       order: newOrder
     });
   } catch (error) {
-    res.status(500).json({
+    res.status(error.statusCode || 500).json({
       success: false,
-      message: "Failed to place order. Please try again.",
+      message: error.message || "Failed to place order. Please try again.",
       error: error.message
     });
   }
@@ -2928,13 +3356,13 @@ router3.post("/import", protectAdminRoute, async (req, res) => {
       message: "orders must be a non-empty array of at most 1000 records"
     });
   }
-  const allowedStatuses = ["Pending", "Processing", "Shipped", "Delivered", "Cancelled", "Returned"];
+  const allowedStatuses2 = ["Pending", "Processing", "Shipped", "Delivered", "Cancelled", "Returned"];
   const orders = [];
   for (let index = 0; index < input.length; index += 1) {
     const row = input[index];
     const orderId = row?.orderId ?? row?.order_id;
     const totalAmount = Number(row?.totalAmount ?? row?.total_amount);
-    if (!row || typeof row !== "object" || Array.isArray(row) || !String(orderId || "").trim() || String(orderId).length > 64 || !Array.isArray(row.items) || !Number.isFinite(totalAmount) || totalAmount < 0 || row.status !== void 0 && !allowedStatuses.includes(row.status) || row.couponApplied !== void 0 && row.couponApplied !== null && (typeof row.couponApplied !== "string" || row.couponApplied.length > 128) || (row.shippingPincode ?? row.shipping_pincode) && !/^\d{6}$/.test(String(row.shippingPincode ?? row.shipping_pincode)) || row.trackingNumber !== void 0 && typeof row.trackingNumber !== "string" || row.privateNote !== void 0 && typeof row.privateNote !== "string") {
+    if (!row || typeof row !== "object" || Array.isArray(row) || !String(orderId || "").trim() || String(orderId).length > 64 || !Array.isArray(row.items) || !Number.isFinite(totalAmount) || totalAmount < 0 || row.status !== void 0 && !allowedStatuses2.includes(row.status) || row.couponApplied !== void 0 && row.couponApplied !== null && (typeof row.couponApplied !== "string" || row.couponApplied.length > 128) || (row.shippingPincode ?? row.shipping_pincode) && !/^\d{6}$/.test(String(row.shippingPincode ?? row.shipping_pincode)) || row.trackingNumber !== void 0 && typeof row.trackingNumber !== "string" || row.privateNote !== void 0 && typeof row.privateNote !== "string") {
       return res.status(400).json({
         success: false,
         message: `orders[${index}] has invalid required fields`
@@ -2999,11 +3427,11 @@ router3.put("/:id/details", protectAdminRoute, async (req, res) => {
 router3.put("/:id/status", protectAdminRoute, async (req, res) => {
   try {
     const { status } = req.body;
-    const allowedStatuses = ["Pending", "Processing", "Shipped", "Delivered", "Cancelled", "Returned"];
-    if (!status || !allowedStatuses.includes(status)) {
+    const allowedStatuses2 = ["Pending", "Processing", "Shipped", "Delivered", "Cancelled", "Returned"];
+    if (!status || !allowedStatuses2.includes(status)) {
       return res.status(400).json({
         success: false,
-        message: `Invalid status. Must be one of: ${allowedStatuses.join(", ")}`
+        message: `Invalid status. Must be one of: ${allowedStatuses2.join(", ")}`
       });
     }
     const order = await Order_default.updateStatus(req.params.id, status);
@@ -3011,6 +3439,13 @@ router3.put("/:id/status", protectAdminRoute, async (req, res) => {
       return res.status(404).json({
         success: false,
         message: "Order not found."
+      });
+    }
+    if (status === "Delivered") {
+      await Wallet_default.creditDeliveredOrder({
+        orderId: order.orderId,
+        customerEmail: order.customerEmail,
+        amount: order.cashbackReward
       });
     }
     res.status(200).json({
@@ -3059,7 +3494,7 @@ router3.post("/invoice/email", protectAdminRoute, async (req, res) => {
     }
     const { sendEmail: sendEmail2 } = await Promise.resolve().then(() => (init_emailService(), emailService_exports));
     const itemsListHtml = Array.isArray(items) ? items.map((it) => `<li>${it.name || it.description} - Qty: ${it.quantity || it.qty || 1} - \u20B9${it.total || it.price}</li>`).join("") : "";
-    await sendEmail2({
+    const emailResult = await sendEmail2({
       to,
       subject: `IT SAATHI - Tax Invoice #${invoiceNumber || "INV"}`,
       text: `Hello ${customerName || "Customer"},
@@ -3078,6 +3513,19 @@ Thank you for choosing IT SAATHI.`,
         </div>
       `
     });
+    if (emailResult?.disabled) {
+      return res.status(410).json({
+        success: false,
+        message: "Email system is currently inactive."
+      });
+    }
+    if (emailResult?.error) {
+      return res.status(500).json({
+        success: false,
+        message: "Failed to send invoice email",
+        error: emailResult.error
+      });
+    }
     res.status(200).json({
       success: true,
       message: `Tax invoice emailed to ${to} successfully`
@@ -3096,7 +3544,7 @@ var orderRoutes_default = router3;
 var import_express4 = __toESM(require("express"), 1);
 
 // backend/src/models/Invoice.js
-var import_crypto6 = require("crypto");
+var import_crypto7 = require("crypto");
 var mapInvoice = (row) => {
   let data = {};
   try {
@@ -3127,7 +3575,7 @@ var findById3 = async (id) => {
 };
 var upsert = async (data) => {
   const existing = await findById3(data.invoiceNumber);
-  const id = existing?._id || (0, import_crypto6.randomBytes)(12).toString("hex");
+  const id = existing?._id || (0, import_crypto7.randomBytes)(12).toString("hex");
   await query(
     `INSERT INTO saved_invoices (id, invoiceNumber, status, data)
      VALUES (?, ?, ?, ?)
@@ -3147,7 +3595,7 @@ var upsertMany2 = async (invoices) => {
          VALUES (?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE status = VALUES(status), data = VALUES(data)`,
         [
-          (0, import_crypto6.randomBytes)(12).toString("hex"),
+          (0, import_crypto7.randomBytes)(12).toString("hex"),
           invoice.invoiceNumber,
           invoice.status || "saved",
           JSON.stringify(invoice)
@@ -3430,7 +3878,7 @@ var storeRoutes_default = router6;
 var import_express7 = __toESM(require("express"), 1);
 
 // backend/src/models/Enquiry.js
-var import_crypto7 = require("crypto");
+var import_crypto8 = require("crypto");
 var mapEnquiry = (row) => ({
   ...row,
   _id: row.id,
@@ -3449,7 +3897,7 @@ var findById4 = async (id) => {
   return rows[0] ? mapEnquiry(rows[0]) : null;
 };
 var create3 = async (data) => {
-  const id = (0, import_crypto7.randomBytes)(12).toString("hex");
+  const id = (0, import_crypto8.randomBytes)(12).toString("hex");
   await query(
     `INSERT INTO enquiries
       (id, enquiryId, name, email, phone, city, subject, inquiryType, message,
@@ -3495,7 +3943,7 @@ var upsertMany3 = async (enquiries) => {
            bulkPricing = VALUES(bulkPricing),
            status = VALUES(status)`,
         [
-          (0, import_crypto7.randomBytes)(12).toString("hex"),
+          (0, import_crypto8.randomBytes)(12).toString("hex"),
           enquiry.enquiryId,
           enquiry.name,
           enquiry.email,
@@ -3555,11 +4003,11 @@ router7.post("/import", protectAdminRoute2, async (req, res) => {
       message: "enquiries must be a non-empty array of at most 1000 records"
     });
   }
-  const allowedStatuses = ["New", "In Progress", "Contacted", "Resolved", "Closed"];
+  const allowedStatuses2 = ["New", "In Progress", "Contacted", "Resolved", "Closed"];
   const enquiries = [];
   for (let index = 0; index < input.length; index += 1) {
     const row = input[index];
-    if (!row || typeof row !== "object" || Array.isArray(row) || !String(row.enquiryId || "").trim() || String(row.enquiryId).length > 64 || row.status !== void 0 && !allowedStatuses.includes(row.status)) {
+    if (!row || typeof row !== "object" || Array.isArray(row) || !String(row.enquiryId || "").trim() || String(row.enquiryId).length > 64 || row.status !== void 0 && !allowedStatuses2.includes(row.status)) {
       return res.status(400).json({
         success: false,
         message: `enquiries[${index}] requires an enquiryId and a valid status`
@@ -3650,11 +4098,11 @@ router7.get("/", protectAdminRoute2, async (req, res) => {
 router7.put("/:id/status", protectAdminRoute2, async (req, res) => {
   try {
     const { status } = req.body;
-    const allowedStatuses = ["New", "In Progress", "Contacted", "Resolved", "Closed"];
-    if (!status || !allowedStatuses.includes(status)) {
+    const allowedStatuses2 = ["New", "In Progress", "Contacted", "Resolved", "Closed"];
+    if (!status || !allowedStatuses2.includes(status)) {
       return res.status(400).json({
         success: false,
-        message: `Invalid status. Must be one of: ${allowedStatuses.join(", ")}`
+        message: `Invalid status. Must be one of: ${allowedStatuses2.join(", ")}`
       });
     }
     const enquiry = await Enquiry_default.updateStatus(req.params.id, status);
@@ -3814,7 +4262,7 @@ var adminStateRoutes_default = router8;
 var import_express9 = __toESM(require("express"), 1);
 
 // backend/src/services/integrationCredentialStore.js
-var import_crypto8 = require("crypto");
+var import_crypto9 = require("crypto");
 var encryptionKey = () => {
   const configuredKey = process.env.INTEGRATION_ENCRYPTION_KEY;
   if (!configuredKey || configuredKey.length < 32) {
@@ -3822,16 +4270,16 @@ var encryptionKey = () => {
     error.statusCode = 503;
     throw error;
   }
-  return (0, import_crypto8.createHash)("sha256").update(configuredKey).digest();
+  return (0, import_crypto9.createHash)("sha256").update(configuredKey).digest();
 };
 var encrypt = (value) => {
-  const iv = (0, import_crypto8.randomBytes)(12);
-  const cipher = (0, import_crypto8.createCipheriv)("aes-256-gcm", encryptionKey(), iv);
+  const iv = (0, import_crypto9.randomBytes)(12);
+  const cipher = (0, import_crypto9.createCipheriv)("aes-256-gcm", encryptionKey(), iv);
   const ciphertext = Buffer.concat([cipher.update(JSON.stringify(value), "utf8"), cipher.final()]);
   return { ciphertext: ciphertext.toString("base64"), iv: iv.toString("hex"), authTag: cipher.getAuthTag().toString("hex") };
 };
 var decrypt = (record) => {
-  const decipher = (0, import_crypto8.createDecipheriv)("aes-256-gcm", encryptionKey(), Buffer.from(record.credentialIv, "hex"));
+  const decipher = (0, import_crypto9.createDecipheriv)("aes-256-gcm", encryptionKey(), Buffer.from(record.credentialIv, "hex"));
   decipher.setAuthTag(Buffer.from(record.credentialAuthTag, "hex"));
   const plaintext = Buffer.concat([
     decipher.update(Buffer.from(record.credentialCiphertext, "base64")),
@@ -4122,6 +4570,13 @@ router9.post("/orders/:orderId/track", async (req, res) => {
       status: result.current_status || order.shipmozoStatus,
       orderStatus: storeOrderStatusFromTracking(result.current_status)
     });
+    if (updatedOrder?.status === "Delivered") {
+      await Wallet_default.creditDeliveredOrder({
+        orderId: updatedOrder.orderId,
+        customerEmail: updatedOrder.customerEmail,
+        amount: updatedOrder.cashbackReward
+      });
+    }
     return res.status(200).json({ success: true, order: updatedOrder, tracking: result });
   } catch (error) {
     return respondError(res, error);
@@ -4386,6 +4841,193 @@ router11.delete("/:id", protect, adminOnly, async (req, res) => {
 });
 var staffRoutes_default = router11;
 
+// backend/src/routes/walletRoutes.js
+var import_express12 = __toESM(require("express"), 1);
+var router12 = import_express12.default.Router();
+router12.get("/", protect, customerOnly, async (req, res) => {
+  try {
+    const wallet = await Wallet_default.creditEligibleDeliveredOrders(req.user.id, req.user.email);
+    if (!wallet) {
+      return res.status(404).json({ success: false, message: "Customer wallet not found." });
+    }
+    const cashbackPerDeliveredOrder = await Wallet_default.getCashbackPerDeliveredOrder();
+    return res.status(200).json({
+      success: true,
+      wallet: { ...wallet, cashbackPerDeliveredOrder }
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Failed to load your wallet.",
+      error: error.message
+    });
+  }
+});
+router12.get("/admin/transactions", protect, adminOrManager, async (req, res) => {
+  try {
+    const transactions = await Wallet_default.getRecentWalletTransactions(req.query.limit);
+    return res.status(200).json({ success: true, transactions });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Failed to load wallet transactions.",
+      error: error.message
+    });
+  }
+});
+router12.post("/admin/customers/:id/adjust", protect, adminOrManager, async (req, res) => {
+  const { amount, note } = req.body || {};
+  if (!Number.isFinite(Number(amount)) || Number(amount) === 0 || note !== void 0 && (typeof note !== "string" || note.length > 255)) {
+    return res.status(400).json({
+      success: false,
+      message: "Provide a non-zero adjustment amount and an optional note up to 255 characters."
+    });
+  }
+  try {
+    const adjustment = await Wallet_default.adjustWalletBalance(req.params.id, Number(amount), note);
+    return res.status(200).json({
+      success: true,
+      message: "Wallet balance updated successfully.",
+      user: adjustment.user
+    });
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || "Failed to adjust wallet balance."
+    });
+  }
+});
+var walletRoutes_default = router12;
+
+// backend/src/routes/stockRequirementRoutes.js
+var import_express13 = __toESM(require("express"), 1);
+var import_crypto10 = require("crypto");
+var router13 = import_express13.default.Router();
+var allowedStatuses = /* @__PURE__ */ new Set(["New", "Contacted", "Restocked", "Closed"]);
+var emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+var phonePattern = /^[+0-9()\-\s]{7,32}$/;
+router13.post("/", async (req, res) => {
+  const body2 = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
+  const productId = String(body2.productId || "").trim();
+  const customerName = String(body2.name || "").trim();
+  const customerEmail = String(body2.email || "").trim().toLowerCase();
+  const customerPhone = String(body2.phone || "").trim();
+  const quantity = Number(body2.quantity);
+  const notes = String(body2.notes || "").trim();
+  if (!productId || productId.length > 191 || !customerName || customerName.length > 255 || !emailPattern.test(customerEmail) || customerEmail.length > 254 || !phonePattern.test(customerPhone) || !Number.isInteger(quantity) || quantity < 1 || quantity > 1e5 || notes.length > 2e3) {
+    return res.status(400).json({
+      success: false,
+      message: "Provide valid name, email, phone, product and requested quantity."
+    });
+  }
+  try {
+    const [products] = await query(
+      "SELECT id, name, sku, slug, stock, isActive FROM products WHERE id = ? LIMIT 1",
+      [productId]
+    );
+    const product = products[0];
+    if (!product) {
+      return res.status(404).json({ success: false, message: "Requested product was not found." });
+    }
+    const isActive = ![false, 0, "0", "false"].includes(
+      typeof product.isActive === "string" ? product.isActive.toLowerCase() : product.isActive
+    );
+    if (isActive && Number(product.stock) > 0) {
+      return res.status(409).json({
+        success: false,
+        message: "This product is currently available. Refresh the page to check stock."
+      });
+    }
+    const id = (0, import_crypto10.randomBytes)(12).toString("hex");
+    await query(
+      `INSERT INTO stock_requirements
+        (id, productId, productName, productSku, productSlug, customerName,
+         customerEmail, customerPhone, quantity, notes, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'New')`,
+      [
+        id,
+        String(product.id),
+        String(product.name || ""),
+        String(product.sku || ""),
+        String(product.slug || ""),
+        customerName,
+        customerEmail,
+        customerPhone,
+        quantity,
+        notes || null
+      ]
+    );
+    return res.status(201).json({
+      success: true,
+      message: "Your restock request has been sent to our team.",
+      requestId: id
+    });
+  } catch (error) {
+    console.error("Unable to save stock requirement:", error.message);
+    return res.status(500).json({
+      success: false,
+      message: "Could not save your request. Please try again."
+    });
+  }
+});
+router13.get("/", protect, adminOrManager, async (req, res) => {
+  try {
+    const [requests] = await query(
+      `SELECT id, productId, productName, productSku, productSlug,
+              customerName, customerEmail, customerPhone, quantity, notes,
+              status, createdAt, updatedAt
+       FROM stock_requirements
+       ORDER BY createdAt DESC`
+    );
+    return res.status(200).json({ success: true, requests });
+  } catch (error) {
+    console.error("Unable to load stock requirements:", error.message);
+    return res.status(500).json({
+      success: false,
+      message: "Could not load stock requirement requests."
+    });
+  }
+});
+router13.patch("/:id/status", protect, adminOrManager, async (req, res) => {
+  const status = String(req.body?.status || "");
+  if (!allowedStatuses.has(status)) {
+    return res.status(400).json({
+      success: false,
+      message: "Status must be New, Contacted, Restocked, or Closed."
+    });
+  }
+  try {
+    const [result] = await query(
+      "UPDATE stock_requirements SET status = ? WHERE id = ?",
+      [status, req.params.id]
+    );
+    if (!result.affectedRows) {
+      const [existing] = await query(
+        "SELECT id FROM stock_requirements WHERE id = ? LIMIT 1",
+        [req.params.id]
+      );
+      if (!existing.length) {
+        return res.status(404).json({ success: false, message: "Stock requirement request not found." });
+      }
+    }
+    const [rows] = await query(
+      `SELECT id, productId, productName, productSku, productSlug,
+              customerName, customerEmail, customerPhone, quantity, notes,
+              status, createdAt, updatedAt
+       FROM stock_requirements WHERE id = ? LIMIT 1`,
+      [req.params.id]
+    );
+    return res.status(200).json({ success: true, request: rows[0] });
+  } catch (error) {
+    console.error("Unable to update stock requirement:", error.message);
+    return res.status(500).json({
+      success: false,
+      message: "Could not update request status."
+    });
+  }
+});
+var stockRequirementRoutes_default = router13;
+
 // backend/src/middleware/errorMiddleware.js
 var notFound = (req, res, next) => {
   const error = new Error(`Not Found - ${req.originalUrl}`);
@@ -4430,7 +5072,7 @@ var getDirname = () => {
 };
 var __dirnameResolved = getDirname();
 var repositoryRoot = import_path4.default.resolve(__dirnameResolved, "..", "..");
-var app = (0, import_express12.default)();
+var app = (0, import_express14.default)();
 app.locals.databaseReady = false;
 app.set("trust proxy", 1);
 app.use((0, import_helmet.default)({
@@ -4454,10 +5096,10 @@ app.use((0, import_cors.default)({
   },
   credentials: true
 }));
-app.use(import_express12.default.json({ limit: "10mb" }));
-app.use(import_express12.default.urlencoded({ extended: true }));
+app.use(import_express14.default.json({ limit: "10mb" }));
+app.use(import_express14.default.urlencoded({ extended: true }));
 app.use((0, import_cookie_parser.default)());
-app.use("/uploads", import_express12.default.static(import_path4.default.resolve(process.cwd(), "uploads")));
+app.use("/uploads", import_express14.default.static(import_path4.default.resolve(process.cwd(), "uploads")));
 if (process.env.NODE_ENV !== "production") {
   app.use((0, import_morgan.default)("dev"));
 } else {
@@ -4488,6 +5130,8 @@ app.use("/api", (req, res, next) => {
 app.use("/api/auth", authRoutes_default);
 app.use("/api/products", productRoutes_default);
 app.use("/api/orders", orderRoutes_default);
+app.use("/api/wallet", walletRoutes_default);
+app.use("/api/stock-requirements", stockRequirementRoutes_default);
 app.use("/api/invoices", invoiceRoutes_default);
 app.use("/api/coupons", couponRoutes_default);
 app.use("/api/store", storeRoutes_default);
@@ -4547,7 +5191,7 @@ var setupFrontendRouting = async (targetApp = app) => {
     console.log("\u{1F680} Setting up Vite development middleware...");
     try {
       if (import_fs4.default.existsSync(import_path4.default.join(adminDist, "index.html"))) {
-        targetApp.use("/admin", import_express12.default.static(adminDist));
+        targetApp.use("/admin", import_express14.default.static(adminDist));
         targetApp.get(["/admin", "/admin/*"], (req, res) => {
           res.sendFile(import_path4.default.join(adminDist, "index.html"));
         });
@@ -4581,8 +5225,8 @@ var setupFrontendRouting = async (targetApp = app) => {
   }
   console.log(`\u{1F4E6} Serving admin build from: ${adminDist}`);
   console.log(`\u{1F4E6} Serving production build from: ${frontendDist}`);
-  targetApp.use("/admin", import_express12.default.static(adminDist));
-  targetApp.use(import_express12.default.static(frontendDist));
+  targetApp.use("/admin", import_express14.default.static(adminDist));
+  targetApp.use(import_express14.default.static(frontendDist));
   targetApp.get(["/admin", "/admin/*"], (req, res) => {
     const adminIndex = import_path4.default.join(adminDist, "index.html");
     if (import_fs4.default.existsSync(adminIndex)) {

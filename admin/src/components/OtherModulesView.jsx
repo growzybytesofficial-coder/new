@@ -70,9 +70,12 @@ export default function OtherModulesView({
   const [testCouponInput, setTestCouponInput] = useState('');
   const [testResult, setTestResult] = useState('');
 
-  const [cashbackPercent, setCashbackPercent] = useState(() => Number(storeSettings?.globalCashbackPercent ?? 2));
+  const [cashbackAmount, setCashbackAmount] = useState(() => String(Number(storeSettings?.cashbackPerDeliveredOrder ?? 0)));
   const [adjustCashbackUserId, setAdjustCashbackUserId] = useState('');
-  const [adjustCashbackAmount, setAdjustCashbackAmount] = useState(100);
+  const [adjustCashbackAmount, setAdjustCashbackAmount] = useState('100');
+  const [cashbackTransactions, setCashbackTransactions] = useState([]);
+  const [isLoadingCashbackTransactions, setIsLoadingCashbackTransactions] = useState(false);
+  const [cashbackTransactionsError, setCashbackTransactionsError] = useState('');
 
   const [newFaqQuestion, setNewFaqQuestion] = useState('');
   const [newFaqAnswer, setNewFaqAnswer] = useState('');
@@ -100,8 +103,34 @@ export default function OtherModulesView({
   const [newSupplierBal, setNewSupplierBal] = useState(0);
 
   useEffect(() => {
-    setCashbackPercent(Number(storeSettings?.globalCashbackPercent ?? 2));
-  }, [storeSettings?.globalCashbackPercent]);
+    setCashbackAmount(String(Number(storeSettings?.cashbackPerDeliveredOrder ?? 0)));
+  }, [storeSettings?.cashbackPerDeliveredOrder]);
+
+  useEffect(() => {
+    if (activeTab !== 'cashbacks') return undefined;
+    let active = true;
+    setIsLoadingCashbackTransactions(true);
+    setCashbackTransactionsError('');
+
+    apiFetch('/api/wallet/admin/transactions?limit=100')
+      .then(async (response) => {
+        const payload = await response.json();
+        if (!response.ok || !payload.success) {
+          throw new Error(payload.message || `Wallet activity request failed (${response.status})`);
+        }
+        if (active) setCashbackTransactions(payload.transactions || []);
+      })
+      .catch((error) => {
+        if (active) setCashbackTransactionsError(error.message || 'Wallet activity could not be loaded.');
+      })
+      .finally(() => {
+        if (active) setIsLoadingCashbackTransactions(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [activeTab]);
 
   // Helper log action
   const logAction = (user, type, module, details) => {
@@ -299,11 +328,16 @@ export default function OtherModulesView({
   };
 
   // Cashback config
-  const handleCashbackSlider = (e) => {
-    const val = Number(e.target.value);
-    setCashbackPercent(val);
-    setStoreSettings(prev => ({ ...prev, globalCashbackPercent: val }));
-    logAction('Admin', 'Edit', 'Marketing', `Adjusted store loyalty cashback base reward rate to ${val}%`);
+  const handleSaveCashbackAmount = () => {
+    const rewardAmount = Number(cashbackAmount);
+    if (!Number.isFinite(rewardAmount) || rewardAmount < 0 || rewardAmount > 1000000) {
+      showToast('Reward must be between ₹0 and ₹10,00,000.', 'error');
+      return;
+    }
+    setCashbackAmount(String(rewardAmount));
+    setStoreSettings(prev => ({ ...prev, cashbackPerDeliveredOrder: rewardAmount }));
+    logAction('Admin', 'Edit', 'Marketing', `Set cashback reward to ₹${rewardAmount} per delivered order`);
+    showToast(`Cashback reward saved: ₹${rewardAmount} per delivered order.`);
   };
 
   const handleAdjustCashback = async (e) => {
@@ -321,12 +355,14 @@ export default function OtherModulesView({
       return;
     }
 
-    const cashbackBalance = Math.max(0, (Number(target.cashbackBalance) || 0) + Number(adjustCashbackAmount || 0));
     try {
-      const response = await apiFetch(`/api/auth/users/${encodeURIComponent(target._id)}`, {
-        method: 'PUT',
+      const response = await apiFetch(`/api/wallet/admin/customers/${encodeURIComponent(target._id)}/adjust`, {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cashbackBalance }),
+        body: JSON.stringify({
+          amount: Number(adjustCashbackAmount),
+          note: 'Admin manual wallet adjustment',
+        }),
       });
       const payload = await response.json();
       if (!response.ok || !payload.success || !payload.user) {
@@ -334,13 +370,25 @@ export default function OtherModulesView({
       }
 
       const updatedCustomers = customers.map(customer =>
-        customer._id === payload.user._id ? payload.user : customer
+        customer._id === payload.user._id ? { ...customer, ...payload.user } : customer
       );
       setCustomers?.(updatedCustomers);
       localStorage.setItem('admin_customers', JSON.stringify(updatedCustomers));
-      logAction('Admin', 'Credit', 'Marketing', `Manually adjusted cashback balance for customer ${target._id} by ₹${adjustCashbackAmount}`);
-      showToast(`Cashback balance updated to ₹${payload.user.cashbackBalance} for ${payload.user.name}.`);
+      logAction('Admin', Number(adjustCashbackAmount) >= 0 ? 'Credit' : 'Debit', 'Marketing', `Adjusted wallet balance for customer ${target._id} by ₹${adjustCashbackAmount}`);
+      showToast(`Wallet balance updated to ₹${payload.user.cashbackBalance} for ${payload.user.name}.`);
       setAdjustCashbackUserId('');
+      apiFetch('/api/wallet/admin/transactions?limit=100')
+        .then(async (transactionResponse) => {
+          const transactionPayload = await transactionResponse.json();
+          if (!transactionResponse.ok || !transactionPayload.success) {
+            throw new Error(transactionPayload.message || 'Wallet activity could not be refreshed.');
+          }
+          setCashbackTransactions(transactionPayload.transactions || []);
+          setCashbackTransactionsError('');
+        })
+        .catch((refreshError) => {
+          setCashbackTransactionsError(refreshError.message || 'Wallet activity could not be refreshed.');
+        });
     } catch (error) {
       showToast(error.message || 'Cashback update failed.', 'error');
     }
@@ -1077,7 +1125,7 @@ export default function OtherModulesView({
               <Gift size={16} className="text-red-600" />
               Customer Cashback & Rewards Configurator
             </h2>
-            <p className="text-xs text-slate-400 mt-1">Configure automated cashback reward sliders, check ledgers, and manually credit loyalty rewards points.</p>
+            <p className="text-xs text-slate-400 mt-1">Set the fixed reward per delivered order, review wallet activity, and securely credit or debit customer balances.</p>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
@@ -1085,28 +1133,35 @@ export default function OtherModulesView({
             {/* General Rules */}
             <div className="lg:col-span-2 space-y-6">
               
-              {/* Slider */}
+              {/* Fixed per-order reward */}
               <div className="rounded-xl border p-5 bg-slate-50">
-                <h3 className="font-bold text-slate-800 text-xs uppercase tracking-wide flex justify-between items-center">
-                  <span>Loyalty cashback award rate</span>
-                  <span className="text-red-700 text-sm font-black">{cashbackPercent}% Reward</span>
+                <h3 className="font-bold text-slate-800 text-xs uppercase tracking-wide">
+                  Fixed cashback per delivered order
                 </h3>
-                <p className="text-[11px] text-slate-400 mt-1">Every checkout order generates a pending reward credit calculated from this percentage multiplier.</p>
-                
-                <input
-                  type="range"
-                  min="0"
-                  max="10"
-                  step="0.5"
-                  className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-red-600 mt-5"
-                  value={cashbackPercent}
-                  onChange={handleCashbackSlider}
-                />
-                
-                <div className="flex justify-between text-[10px] text-slate-400 font-bold mt-2">
-                  <span>0% (Disabled)</span>
-                  <span>5% Recommended</span>
-                  <span>10% Max Limit</span>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Set a fixed amount. The reward is locked when an order is placed and credited once after its status becomes Delivered.
+                </p>
+                <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+                  <label className="flex-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                    Reward amount (₹)
+                    <input
+                      type="number"
+                      min="0"
+                      max="1000000"
+                      step="1"
+                      inputMode="decimal"
+                      value={cashbackAmount}
+                      onChange={(event) => setCashbackAmount(event.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-black text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleSaveCashbackAmount}
+                    className="self-end rounded-lg bg-red-600 px-5 py-2.5 text-xs font-black text-white shadow-sm transition hover:bg-red-700 sm:min-w-32"
+                  >
+                    Save reward
+                  </button>
                 </div>
               </div>
 
@@ -1143,11 +1198,55 @@ export default function OtherModulesView({
                 </table>
               </div>
 
+              <div className="overflow-hidden rounded-xl border">
+                <div className="border-b bg-slate-50 p-4">
+                  <h4 className="text-xs font-bold uppercase text-slate-800">Recent wallet activity</h4>
+                  <p className="mt-1 text-[11px] text-slate-500">Reward credits, customer redemptions, and manual adjustments.</p>
+                </div>
+                {cashbackTransactionsError ? (
+                  <p role="alert" className="p-4 text-xs font-semibold text-red-600">{cashbackTransactionsError}</p>
+                ) : isLoadingCashbackTransactions ? (
+                  <p className="p-4 text-xs font-semibold text-slate-500">Loading wallet activity…</p>
+                ) : cashbackTransactions.length ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[620px] text-left text-xs">
+                      <thead className="bg-white text-[10px] font-bold uppercase text-slate-400">
+                        <tr>
+                          <th className="p-3">Customer</th>
+                          <th className="p-3">Activity</th>
+                          <th className="p-3">Reference</th>
+                          <th className="p-3">Date</th>
+                          <th className="p-3 text-right">Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y text-slate-700">
+                        {cashbackTransactions.map((transaction) => (
+                          <tr key={transaction.id}>
+                            <td className="p-3">
+                              <div className="font-bold text-slate-900">{transaction.customerName}</div>
+                              <div className="text-[10px] text-slate-400">{transaction.customerEmail}</div>
+                            </td>
+                            <td className="p-3 font-semibold">{transaction.description}</td>
+                            <td className="p-3 font-mono text-slate-500">{transaction.orderId || 'Manual'}</td>
+                            <td className="p-3 text-slate-500">{new Date(transaction.createdAt).toLocaleDateString('en-IN')}</td>
+                            <td className={`p-3 text-right font-black ${transaction.type === 'credit' ? 'text-emerald-600' : 'text-red-600'}`}>
+                              {transaction.type === 'credit' ? '+' : '−'}₹{Number(transaction.amount || 0).toLocaleString('en-IN')}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="p-4 text-xs text-slate-500">No wallet transactions have been recorded yet.</p>
+                )}
+              </div>
+
             </div>
 
-            {/* Manual credit Form */}
+            {/* Manual wallet adjustment form */}
             <form onSubmit={handleAdjustCashback} className="p-5 border rounded-xl bg-slate-50/50 space-y-4">
-              <h3 className="font-bold text-slate-800 text-xs uppercase tracking-wide">Manual Balance Credit</h3>
+              <h3 className="font-bold text-slate-800 text-xs uppercase tracking-wide">Manual wallet adjustment</h3>
               
               <div className="space-y-1">
                 <label className="text-[10px] font-bold text-slate-500 uppercase">Target Customer ID / Email</label>
@@ -1162,10 +1261,11 @@ export default function OtherModulesView({
               </div>
 
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-slate-500 uppercase">Adjustment Amount (₹)</label>
+                <label className="text-[10px] font-bold text-slate-500 uppercase">Amount (₹) · positive to credit, negative to debit</label>
                 <input
                   type="number"
                   required
+                  step="0.01"
                   className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-white focus:outline-none"
                   value={adjustCashbackAmount}
                   onChange={(e) => setAdjustCashbackAmount(e.target.value)}
@@ -1176,7 +1276,7 @@ export default function OtherModulesView({
                 type="submit"
                 className="w-full py-2 bg-red-600 text-white hover:bg-red-700 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
               >
-                Apply Balance Adjustment
+                Apply wallet adjustment
               </button>
             </form>
 

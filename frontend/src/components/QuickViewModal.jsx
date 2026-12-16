@@ -1,15 +1,17 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { X, ShoppingCart, Heart, ShieldCheck, Truck, Check, Star, ArrowRight, Zap } from 'lucide-react'
+import { X, ShoppingCart, Heart, ShieldCheck, Truck, Check, Star, ArrowRight, Zap, BellRing } from 'lucide-react'
 import { useCart } from '../context/CartContext'
 import { useWishlist } from '../context/WishlistContext'
 import { useToast } from '../context/ToastContext'
 import { useProductImages } from '../context/ProductImageContext'
 import confetti from 'canvas-confetti'
+import StockRequestModal from './StockRequestModal'
 
 export default function QuickViewModal({ product, isOpen, onClose }) {
   const [qty, setQty] = useState(1)
   const [added, setAdded] = useState(false)
+  const [isStockRequestOpen, setIsStockRequestOpen] = useState(false)
   const { addToCart, openDrawer } = useCart()
   const { toggleWishlist, isInWishlist } = useWishlist()
   const { addToast } = useToast()
@@ -17,6 +19,7 @@ export default function QuickViewModal({ product, isOpen, onClose }) {
 
   const imageUrl = product ? (productImages[product.slug] || product.image || null) : null
   const isWished = product ? isInWishlist(product.slug) : false
+  const isOutOfStock = product ? Number(product.stock) <= 0 : false
 
   useEffect(() => {
     setQty(1)
@@ -87,7 +90,7 @@ export default function QuickViewModal({ product, isOpen, onClose }) {
             {/* Image Preview & Badge */}
             <div className="relative bg-slate-50 p-8 flex flex-col items-center justify-center border-b md:border-b-0 md:border-r border-slate-100 min-h-[300px]">
               <span className="absolute left-6 top-6 rounded-full bg-red-600 px-3.5 py-1 text-[11px] font-black uppercase tracking-wider text-white shadow-sm">
-                {product.badge || 'GENUINE'}
+                {isOutOfStock ? 'Out of Stock' : (product.badge || 'GENUINE')}
               </span>
 
               <button
@@ -152,7 +155,11 @@ export default function QuickViewModal({ product, isOpen, onClose }) {
                     4.9
                   </div>
                   <span className="text-xs text-slate-400 font-medium">(48 wholesale reviews)</span>
-                  <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">In Stock</span>
+                  <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
+                    isOutOfStock ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-600'
+                  }`}>
+                    {isOutOfStock ? 'Out of Stock' : 'In Stock'}
+                  </span>
                 </div>
 
                 <div className="mt-4 flex items-baseline gap-3">
@@ -196,6 +203,15 @@ export default function QuickViewModal({ product, isOpen, onClose }) {
 
               {/* Action Buttons */}
               <div className="mt-8 space-y-3">
+                {isOutOfStock ? (
+                  <button
+                    type="button"
+                    onClick={() => setIsStockRequestOpen(true)}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 py-3.5 text-xs font-black text-white transition hover:bg-amber-600"
+                  >
+                    <BellRing size={16} /> Notify Me When Available
+                  </button>
+                ) : (
                 <div className="grid grid-cols-2 gap-3">
                   <button
                     onClick={handleAddToCart}
@@ -216,6 +232,7 @@ export default function QuickViewModal({ product, isOpen, onClose }) {
                     <Zap size={16} className="mr-1" /> Buy Now
                   </button>
                 </div>
+                )}
 
                 <Link
                   to={`/product/${product.slug}`}
@@ -229,6 +246,12 @@ export default function QuickViewModal({ product, isOpen, onClose }) {
           </div>
         </div>
       </div>
+      <StockRequestModal
+        product={product}
+        isOpen={isStockRequestOpen}
+        onClose={() => setIsStockRequestOpen(false)}
+        initialQuantity={qty}
+      />
     </div>
   )
 }

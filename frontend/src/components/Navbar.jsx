@@ -10,6 +10,7 @@ import {
   X,
   Heart,
   User,
+  Wallet,
   Sparkles,
   ArrowRight,
 } from 'lucide-react'
@@ -215,6 +216,10 @@ export default function Navbar() {
             <Link to="/account" className="flex items-center gap-1 font-medium transition hover:text-white">
               <User size={13} />
               <span>Account / Orders</span>
+            </Link>
+            <Link to="/wallet" className="flex items-center gap-1 font-medium transition hover:text-white">
+              <Wallet size={13} />
+              <span>Wallet</span>
             </Link>
           </div>
         </div>
@@ -476,6 +481,10 @@ export default function Navbar() {
               ))}
               <NavLink to="/account" className={mobileNavLinkClass}>
                 <span>My Account & Orders</span>
+                <ChevronRight size={16} />
+              </NavLink>
+              <NavLink to="/wallet" className={mobileNavLinkClass}>
+                <span>Rewards Wallet</span>
                 <ChevronRight size={16} />
               </NavLink>
             </div>

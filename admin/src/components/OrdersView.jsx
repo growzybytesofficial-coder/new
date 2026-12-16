@@ -11,8 +11,6 @@ import {
   X,
   FileText,
   Printer,
-  ChevronLeft,
-  ChevronRight,
   Truck,
   MessageSquare,
   Download,
@@ -21,6 +19,7 @@ import {
 import ExportModal from './ExportModal.jsx';
 import ImportModal from './ImportModal.jsx';
 import BulkActionBar from './BulkActionBar.jsx';
+import Pagination from './Pagination.jsx';
 import { orderExportColumns } from '../utils/dataTransfer.js';
 import { apiFetch } from '../utils/api.js';
 
@@ -720,6 +719,21 @@ export default function OrdersView({
                       <td className="px-5 py-4">
                         <div className="font-black text-slate-900 text-sm">₹{o.totalAmount.toLocaleString('en-IN')}</div>
                         <div className="text-[10px] uppercase font-bold text-slate-400 mt-1">{o.paymentMethod || 'COD'}</div>
+                        {Number(o.walletUsed) > 0 && (
+                          <div className="mt-1 text-[10px] font-bold text-emerald-700">
+                            Wallet used: ₹{Number(o.walletUsed).toLocaleString('en-IN')}
+                          </div>
+                        )}
+                        {Number(o.walletUsed) > 0 && (
+                          <div className="text-[10px] font-bold text-slate-500">
+                            Due: ₹{Number(o.payableAmount ?? o.totalAmount).toLocaleString('en-IN')}
+                          </div>
+                        )}
+                        {Number(o.cashbackReward) > 0 && (
+                          <div className="text-[10px] font-bold text-amber-700">
+                            Cashback after delivery: ₹{Number(o.cashbackReward).toLocaleString('en-IN')}
+                          </div>
+                        )}
                         {o.couponApplied && (
                           <div className="text-[10px] font-bold text-emerald-700 mt-1">Coupon: {o.couponApplied}</div>
                         )}
@@ -788,27 +802,12 @@ export default function OrdersView({
               Showing {indexOfFirstItem + 1} to {Math.min(indexOfLastItem, totalItems)} of {totalItems} orders
             </span>
 
-            <div className="flex items-center gap-2">
-              <button
-                disabled={currentPage === 1}
-                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 transition"
-              >
-                <ChevronLeft size={14} />
-              </button>
-
-              <span className="text-[11px] font-bold text-slate-700 px-1">
-                Page {currentPage} of {totalPages}
-              </span>
-
-              <button
-                disabled={currentPage === totalPages}
-                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 transition"
-              >
-                <ChevronRight size={14} />
-              </button>
-            </div>
+            <Pagination
+              currentPage={currentPage}
+              totalPages={totalPages}
+              onPageChange={setCurrentPage}
+              label="orders"
+            />
           </div>
         )}
       </div>

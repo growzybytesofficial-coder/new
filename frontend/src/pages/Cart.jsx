@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { 
   ShoppingCart, 
@@ -21,7 +21,9 @@ import {
   Sparkles,
   Zap,
   FileText,
-  Printer
+  Printer,
+  Wallet,
+  Gift
 } from 'lucide-react'
 import { useCart } from '../context/CartContext'
 import { useToast } from '../context/ToastContext'
@@ -49,6 +51,12 @@ export default function Cart() {
   const [companyName, setCompanyName] = useState('')
   const [includeGstInvoice, setIncludeGstInvoice] = useState(false)
   const [whatsappOrderUpdates, setWhatsappOrderUpdates] = useState(false)
+  const [walletBalance, setWalletBalance] = useState(0)
+  const [cashbackPerDeliveredOrder, setCashbackPerDeliveredOrder] = useState(0)
+  const [isLoadingWallet, setIsLoadingWallet] = useState(false)
+  const [walletError, setWalletError] = useState('')
+  const [useWallet, setUseWallet] = useState(false)
+  const token = localStorage.getItem('user_token')
 
   // Coupon state
   const [couponCode, setCouponCode] = useState('')
@@ -72,6 +80,39 @@ export default function Cart() {
   const gstRate = 0.18 // 18% GST standard
   const gstAmount = Math.round(discountedSubtotal * gstRate)
   const grandTotal = discountedSubtotal + gstAmount
+  const walletAppliedPreview = useWallet ? Math.min(walletBalance, grandTotal) : 0
+  const payablePreview = Math.max(0, grandTotal - walletAppliedPreview)
+
+  useEffect(() => {
+    if (!token) return
+    let active = true
+    setIsLoadingWallet(true)
+    setWalletError('')
+
+    apiFetch('/api/wallet', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async (response) => {
+        const payload = await response.json()
+        if (!response.ok || !payload.success) {
+          throw new Error(payload.message || 'Wallet balance could not be loaded.')
+        }
+        if (active) {
+          setWalletBalance(Number(payload.wallet.balance) || 0)
+          setCashbackPerDeliveredOrder(Number(payload.wallet.cashbackPerDeliveredOrder) || 0)
+        }
+      })
+      .catch((error) => {
+        if (active) setWalletError(error.message || 'Wallet balance could not be loaded.')
+      })
+      .finally(() => {
+        if (active) setIsLoadingWallet(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [token])
 
   const handleApplyCoupon = async (e) => {
     e.preventDefault()
@@ -161,6 +202,7 @@ export default function Cart() {
         gstNumber: includeGstInvoice ? gstNumber : '',
         couponApplied: appliedCoupon && couponEligible ? appliedCoupon.code : null,
         whatsappOptIn: whatsappOrderUpdates,
+        useWallet,
         items: cartItems.map(item => ({
           productSlug: item.slug,
           name: item.name,
@@ -204,7 +246,10 @@ export default function Cart() {
 
   // Render Placed Order Success Screen
   if (placedOrder) {
-    const whatsappMsg = `Hello IT SAATHI, I have placed an order with Order ID ${placedOrder.orderId} for a total of ₹${placedOrder.totalAmount.toLocaleString('en-IN')}. Please confirm dispatch details.`
+    const payableAmount = Number(placedOrder.payableAmount ?? placedOrder.totalAmount)
+    const walletUsed = Number(placedOrder.walletUsed) || 0
+    const walletNote = walletUsed > 0 ? ' after wallet redemption' : ''
+    const whatsappMsg = `Hello IT SAATHI, I have placed an order with Order ID ${placedOrder.orderId} for ₹${payableAmount.toLocaleString('en-IN')}${walletNote}. Please confirm dispatch details.`
     const whatsappUrl = `https://wa.me/918006033345?text=${encodeURIComponent(whatsappMsg)}`
 
     return (
@@ -227,6 +272,11 @@ export default function Cart() {
               <div className="text-right">
                 <span className="text-[10px] uppercase tracking-widest text-slate-500 font-bold">Grand Total</span>
                 <p className="text-2xl font-black text-slate-900 font-mono">₹{placedOrder.totalAmount.toLocaleString('en-IN')}</p>
+                {walletUsed > 0 && (
+                  <p className="mt-1 text-[11px] font-bold text-emerald-700">
+                    ₹{walletUsed.toLocaleString('en-IN')} wallet · ₹{payableAmount.toLocaleString('en-IN')} due
+                  </p>
+                )}
               </div>
             </div>
 
@@ -271,7 +321,23 @@ export default function Cart() {
                 </div>
                 <div>
                   <h4 className="font-bold text-slate-800">Billing & Payment</h4>
-                  <p className="mt-2 text-slate-600 font-medium">Payment Type: {placedOrder.paymentMethod === 'COD' ? 'Cash on Delivery (COD)' : 'UPI Scan & Pay'}</p>
+                  <p className="mt-2 text-slate-600 font-medium">
+                    Payment Type: {placedOrder.paymentMethod === 'Wallet'
+                      ? 'Paid with Wallet'
+                      : placedOrder.paymentMethod === 'COD'
+                        ? 'Cash on Delivery (COD)'
+                        : 'UPI Scan & Pay'}
+                  </p>
+                  {Number(placedOrder.cashbackReward) > 0 && (
+                    <p className="mt-2 text-emerald-700 font-semibold">
+                      Earn {Number(placedOrder.cashbackReward).toLocaleString('en-IN')} cashback after delivery.
+                    </p>
+                  )}
+                  {walletUsed > 0 && (
+                    <p className="mt-1 text-xs font-semibold text-slate-500">
+                      Wallet applied: ₹{walletUsed.toLocaleString('en-IN')} · Amount due: ₹{payableAmount.toLocaleString('en-IN')}
+                    </p>
+                  )}
                   {placedOrder.paymentMethod === 'UPI' && (
                     <div className="mt-3">
                       <img
@@ -279,7 +345,9 @@ export default function Cart() {
                         alt="IT SAATHI UPI payment QR code"
                         className="w-full max-w-48 rounded-2xl border border-slate-200"
                       />
-                      <p className="mt-2 text-xs text-slate-500">Scan this QR code with any UPI app to make your payment.</p>
+                      <p className="mt-2 text-xs text-slate-500">
+                        Scan this QR code and pay ₹{payableAmount.toLocaleString('en-IN')} after wallet redemption.
+                      </p>
                       <div className="mt-3 space-y-1 text-xs text-slate-600">
                         <p><span className="font-semibold text-slate-800">Account number:</span> 6153943928</p>
                         <p><span className="font-semibold text-slate-800">Account name:</span> IT SAATHI GLOBAL IMPORTS (OPC) PVT. LTD.</p>
@@ -507,6 +575,64 @@ export default function Cart() {
                 <div className="border-t border-slate-100 pt-3 flex justify-between text-base font-black">
                   <span className="text-slate-900">Grand Total</span>
                   <span className="text-red-700">₹{grandTotal.toLocaleString('en-IN')}</span>
+                </div>
+              </div>
+
+              <div className="mt-5 rounded-2xl border border-emerald-100 bg-gradient-to-br from-emerald-50 to-white p-4">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+                    <Wallet size={19} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-black text-slate-900">Rewards wallet</p>
+                    {!token ? (
+                      <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                        <Link to="/account" className="font-bold text-emerald-700 underline">Sign in</Link> to use wallet balance at checkout.
+                      </p>
+                    ) : isLoadingWallet ? (
+                      <p className="mt-1 text-xs text-slate-500">Checking available balance…</p>
+                    ) : walletError ? (
+                      <p role="alert" className="mt-1 text-xs font-semibold text-red-600">{walletError}</p>
+                    ) : (
+                      <>
+                        <p className="mt-1 text-xs text-slate-500">
+                          Available balance: <span className="font-black text-emerald-700">₹{walletBalance.toLocaleString('en-IN')}</span>
+                        </p>
+                        {walletBalance > 0 && (
+                          <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-xs font-bold text-slate-700">
+                            <input
+                              type="checkbox"
+                              checked={useWallet}
+                              onChange={(event) => setUseWallet(event.target.checked)}
+                              className="mt-0.5 h-4 w-4 accent-emerald-600"
+                            />
+                            <span>
+                              Use wallet balance
+                              <span className="mt-0.5 block font-medium text-slate-500">
+                                {useWallet
+                                  ? `Apply ₹${walletAppliedPreview.toLocaleString('en-IN')} · Payable ₹${payablePreview.toLocaleString('en-IN')}`
+                                  : `Apply up to ₹${Math.min(walletBalance, grandTotal).toLocaleString('en-IN')}`}
+                              </span>
+                            </span>
+                          </label>
+                        )}
+                        {walletBalance > 0 && (
+                          <p className="mt-2 text-[10px] text-slate-400">
+                            Enter the same email address used by your signed-in account.
+                          </p>
+                        )}
+                        {cashbackPerDeliveredOrder > 0 && (
+                          <p className="mt-3 flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700">
+                            <Gift size={13} />
+                            Earn ₹{cashbackPerDeliveredOrder.toLocaleString('en-IN')} after delivery.
+                          </p>
+                        )}
+                        <Link to="/wallet" className="mt-2 inline-flex text-[11px] font-bold text-emerald-700 hover:underline">
+                          View wallet activity
+                        </Link>
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -746,6 +872,9 @@ export default function Cart() {
                   </p>
                   {paymentMethod === 'UPI' && (
                     <div className="mt-3 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                      <p className="mb-3 text-center text-xs font-bold text-slate-700">
+                        Pay ₹{payablePreview.toLocaleString('en-IN')} after wallet balance is applied.
+                      </p>
                       <img
                         src="/upi-payment-qr.jpeg"
                         alt="IT SAATHI UPI payment QR code"

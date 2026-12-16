@@ -30,6 +30,8 @@ import adminStateRoutes from './routes/adminStateRoutes.js';
 import shipmozoRoutes from './routes/shipmozoRoutes.js';
 import aisensyRoutes from './routes/aisensyRoutes.js';
 import staffRoutes from './routes/staffRoutes.js';
+import walletRoutes from './routes/walletRoutes.js';
+import stockRequirementRoutes from './routes/stockRequirementRoutes.js';
 import { notFound, errorHandler } from './middleware/errorMiddleware.js';
 import { apiReadLimiter, apiWriteLimiter } from './middleware/rateLimitMiddleware.js';
 
@@ -114,6 +116,8 @@ app.use('/api', (req, res, next) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/orders', orderRoutes);
+app.use('/api/wallet', walletRoutes);
+app.use('/api/stock-requirements', stockRequirementRoutes);
 app.use('/api/invoices', invoiceRoutes);
 app.use('/api/coupons', couponRoutes);
 app.use('/api/store', storeRoutes);

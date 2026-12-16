@@ -33,7 +33,6 @@ export default function EditProductModal({
     retailPercentage: 20,
     minSaleQty: 1,
     stockAlertQty: 10,
-    cashbackPercentage: 0,
     boxSize: 1,
     preOrderStatus: false,
     preOrderDays: 0,
@@ -74,7 +73,6 @@ export default function EditProductModal({
         retailPercentage: product.retailPercentage ?? 20,
         minSaleQty: product.minSaleQty ?? 1,
         stockAlertQty: product.stockAlertQty ?? 10,
-        cashbackPercentage: product.cashbackPercentage ?? 0,
         boxSize: product.boxSize ?? 1,
         preOrderStatus: product.preOrderStatus === true || [1, '1', 'true', 'yes', 'Yes'].includes(product.preOrderStatus),
         preOrderDays: product.preOrderDays ?? 0,
@@ -132,7 +130,6 @@ export default function EditProductModal({
       retailPrice,
       minSaleQty: Math.max(1, parseInt(formData.minSaleQty, 10) || 1),
       stockAlertQty: Math.max(0, parseInt(formData.stockAlertQty, 10) || 0),
-      cashbackPercentage: Number(formData.cashbackPercentage) || 0,
       boxSize: Math.max(1, Number(formData.boxSize) || 1),
       preOrderStatus: Boolean(formData.preOrderStatus),
       preOrderDays: Math.max(0, parseInt(formData.preOrderDays, 10) || 0),
@@ -279,9 +276,6 @@ export default function EditProductModal({
                 </label>
                 <label className="space-y-1 text-[10px] font-bold text-slate-600">Stock Alert Qty
                   <input type="number" min="0" step="1" value={formData.stockAlertQty} onChange={(e) => setFormData({ ...formData, stockAlertQty: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal" />
-                </label>
-                <label className="space-y-1 text-[10px] font-bold text-slate-600">Cashback Percentage (%)
-                  <input type="number" min="0" step="0.01" value={formData.cashbackPercentage} onChange={(e) => setFormData({ ...formData, cashbackPercentage: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal" />
                 </label>
                 <label className="space-y-1 text-[10px] font-bold text-slate-600">Box Size
                   <input type="number" min="1" step="1" value={formData.boxSize} onChange={(e) => setFormData({ ...formData, boxSize: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal" />

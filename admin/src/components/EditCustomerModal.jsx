@@ -126,10 +126,10 @@ export default function EditCustomerModal({
             ...(customer.addresses || []).slice(1),
           ]
         : [],
-      cashbackBalance: Number(formData.cashbackBalance) || 0,
       orderCount: Number(formData.orderCount) || 0,
       totalSpent: Number(formData.totalSpent) || 0
     };
+    delete updatedCustomer.cashbackBalance;
 
     const saved = await onSave(updatedCustomer);
     if (saved !== false) onClose();
@@ -356,13 +356,10 @@ export default function EditCustomerModal({
                 <label className="text-[10px] font-black uppercase tracking-wider text-slate-500">
                   Cashback Wallet Balance (₹)
                 </label>
-                <input
-                  type="number"
-                  min="0"
-                  value={formData.cashbackBalance}
-                  onChange={(e) => setFormData({ ...formData, cashbackBalance: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 p-2.5 font-black text-xs text-emerald-600 focus:border-red-600 focus:ring-1 focus:ring-red-600 outline-none"
-                />
+                <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-2.5 text-sm font-black text-emerald-700">
+                  ₹{Number(formData.cashbackBalance || 0).toLocaleString('en-IN')}
+                </div>
+                <p className="text-[10px] text-slate-400">Adjust this balance from Cashback Management to keep the wallet ledger accurate.</p>
               </div>
 
               <div className="space-y-1">

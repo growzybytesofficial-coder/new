@@ -28,6 +28,9 @@ const mapOrder = (row, includePrivateNote = true) => {
     _id: row.id,
     items: parseItems(row.items),
     totalAmount: Number(row.totalAmount),
+    payableAmount: row.payableAmount == null ? Number(row.totalAmount) : Number(row.payableAmount),
+    walletUsed: Number(row.walletUsed) || 0,
+    cashbackReward: Number(row.cashbackReward) || 0,
     shipmozoPackage: parseJson(row.shipmozoPackage),
     whatsappOptIn: row.whatsappOptIn === true || row.whatsappOptIn === 1 || row.whatsappOptIn === '1',
   };
@@ -52,34 +55,91 @@ export const findById = async (id) => {
 
 export const create = async (data) => {
   const id = randomBytes(12).toString('hex');
-  await query(
-    `INSERT INTO orders
-      (id, orderId, customerName, customerEmail, customerPhone, alternatePhone, shippingAddress,
-       nearestLandmark, shippingArea, shippingState, shippingPincode,
-       items, totalAmount, status, paymentMethod, couponApplied, trackingNumber, privateNote, whatsappOptIn)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      id,
-      data.orderId,
-      data.customerName,
-      data.customerEmail,
-      data.customerPhone,
-      data.alternatePhone || null,
-      data.shippingAddress,
-      data.nearestLandmark || null,
-      data.shippingArea || null,
-      data.shippingState || null,
-      data.shippingPincode,
-      JSON.stringify(data.items),
-      Number(data.totalAmount),
-      data.status || 'Pending',
-      data.paymentMethod || 'COD',
-      data.couponApplied || null,
-      data.trackingNumber || null,
-      data.privateNote || null,
-      data.whatsappOptIn ? 1 : 0,
-    ]
-  );
+  const connection = await getPool().getConnection();
+  let walletUsed = 0;
+  let payableAmount = Number(data.totalAmount);
+  let paymentMethod = data.paymentMethod || 'COD';
+
+  try {
+    await connection.beginTransaction();
+    if (data.walletUserId) {
+      const [users] = await connection.execute(
+        'SELECT email, cashbackBalance FROM users WHERE id = ? LIMIT 1 FOR UPDATE',
+        [String(data.walletUserId)]
+      );
+      if (!users[0] || String(users[0].email).trim().toLowerCase() !==
+        String(data.customerEmail).trim().toLowerCase()) {
+        const error = new Error('Sign in with the same customer account email to use wallet balance.');
+        error.statusCode = 403;
+        throw error;
+      }
+
+      const availableBalance = Math.max(0, Number(users[0].cashbackBalance) || 0);
+      walletUsed = Math.min(availableBalance, payableAmount);
+      payableAmount = Math.max(0, payableAmount - walletUsed);
+    }
+
+    await connection.execute(
+      `INSERT INTO orders
+        (id, orderId, customerName, customerEmail, customerPhone, alternatePhone, shippingAddress,
+         nearestLandmark, shippingArea, shippingState, shippingPincode,
+         items, totalAmount, payableAmount, walletUsed, cashbackReward, status, paymentMethod,
+         couponApplied, trackingNumber, privateNote, whatsappOptIn)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        data.orderId,
+        data.customerName,
+        data.customerEmail,
+        data.customerPhone,
+        data.alternatePhone || null,
+        data.shippingAddress,
+        data.nearestLandmark || null,
+        data.shippingArea || null,
+        data.shippingState || null,
+        data.shippingPincode,
+        JSON.stringify(data.items),
+        Number(data.totalAmount),
+        payableAmount,
+        walletUsed,
+        Number(data.cashbackReward) || 0,
+        data.status || 'Pending',
+        payableAmount === 0 && walletUsed > 0 ? 'Wallet' : paymentMethod,
+        data.couponApplied || null,
+        data.trackingNumber || null,
+        data.privateNote || null,
+        data.whatsappOptIn ? 1 : 0,
+      ]
+    );
+
+    if (walletUsed > 0 && data.walletUserId) {
+      await connection.execute(
+        `UPDATE users
+         SET cashbackBalance = cashbackBalance - ?, usedCashback = usedCashback + ?
+         WHERE id = ?`,
+        [walletUsed, walletUsed, String(data.walletUserId)]
+      );
+      await connection.execute(
+        `INSERT INTO wallet_transactions
+          (id, userId, orderId, type, amount, description)
+         VALUES (?, ?, ?, 'debit', ?, ?)`,
+        [
+          randomBytes(12).toString('hex'),
+          String(data.walletUserId),
+          data.orderId,
+          walletUsed,
+          `Wallet used for order ${data.orderId}`,
+        ]
+      );
+    }
+
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
   return findById(id);
 };
 

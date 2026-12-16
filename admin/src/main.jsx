@@ -27,7 +27,8 @@ import {
   Activity,
   Mail,
   Globe,
-  Gift
+  Gift,
+  BellRing
 } from 'lucide-react';
 
 // Import local data and components
@@ -52,6 +53,7 @@ import OrdersView from './components/OrdersView.jsx';
 import ProductsView from './components/ProductsView.jsx';
 import CustomersView from './components/CustomersView.jsx';
 import OtherModulesView from './components/OtherModulesView.jsx';
+import StockRequirementsView from './components/StockRequirementsView.jsx';
 import DataManagementView from './components/DataManagementView.jsx';
 import TaxInvoiceView from './components/TaxInvoiceView.jsx';
 import Logo from './components/Logo.jsx';
@@ -1123,6 +1125,7 @@ function AdminApp() {
                   { label: 'Import / Export CSV', action: () => { setActiveTab('data_management'); } },
                   { label: 'Product Review', action: () => { setActiveTab('testimonials'); } },
                   { label: 'Out of Stock', action: () => { setActiveTab('products'); setProductFilterMode('out_of_stock'); setShowAddProduct(false); } },
+                  { label: 'Out-of-Stock Requests', action: () => { setActiveTab('stock_requirements'); } },
                   { label: 'Inventory Management', action: () => { setActiveTab('products'); setProductFilterMode('inventory'); setShowAddProduct(false); } },
                   { label: 'Product SEO', action: () => { setActiveTab('products'); setProductFilterMode('seo'); setShowAddProduct(false); } }
                 ].map((sub, i) => {
@@ -1130,6 +1133,7 @@ function AdminApp() {
                     (sub.label === 'All Product' && productFilterMode === 'all' && !showAddProduct) ||
                     (sub.label === 'Add Product' && showAddProduct) ||
                     (sub.label === 'Out of Stock' && productFilterMode === 'out_of_stock') ||
+                    (sub.label === 'Out-of-Stock Requests' && activeTab === 'stock_requirements') ||
                     (sub.label === 'Inventory Management' && productFilterMode === 'inventory') ||
                     (sub.label === 'Product SEO' && productFilterMode === 'seo')
                   ) || (sub.label === 'Product Review' && activeTab === 'testimonials') ||
@@ -1480,8 +1484,10 @@ function AdminApp() {
             />
           )}
 
+          {activeTab === 'stock_requirements' && <StockRequirementsView />}
+
           {/* Grouped lesser tabs inside OtherModulesView */}
-          {activeTab !== 'dashboard' && activeTab !== 'orders' && activeTab !== 'products' && activeTab !== 'customers' && activeTab !== 'data_management' && (
+          {activeTab !== 'dashboard' && activeTab !== 'orders' && activeTab !== 'products' && activeTab !== 'customers' && activeTab !== 'data_management' && activeTab !== 'stock_requirements' && (
             <OtherModulesView
               activeTab={activeTab}
               staffList={staffList} setStaffList={setStaffList}

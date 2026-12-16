@@ -375,6 +375,9 @@ const initializeSchema = async () => {
       shippingPincode VARCHAR(6) NOT NULL DEFAULT '',
       items JSON NOT NULL,
       totalAmount DECIMAL(12, 2) NOT NULL,
+      payableAmount DECIMAL(12, 2) NULL,
+      walletUsed DECIMAL(12, 2) NOT NULL DEFAULT 0,
+      cashbackReward DECIMAL(12, 2) NOT NULL DEFAULT 0,
       status VARCHAR(32) NOT NULL DEFAULT 'Pending',
       paymentMethod VARCHAR(32) NOT NULL DEFAULT 'COD',
       couponApplied VARCHAR(128) NULL,
@@ -383,6 +386,17 @@ const initializeSchema = async () => {
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       INDEX orders_customer_email_created_at (customerEmail, createdAt)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS wallet_transactions (
+      id VARCHAR(64) PRIMARY KEY,
+      userId VARCHAR(64) NOT NULL,
+      orderId VARCHAR(64) NULL,
+      type VARCHAR(16) NOT NULL,
+      amount DECIMAL(12, 2) NOT NULL,
+      description VARCHAR(255) NOT NULL,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX wallet_user_created_at (userId, createdAt),
+      UNIQUE KEY wallet_order_type (orderId, type)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
     `CREATE TABLE IF NOT EXISTS enquiries (
       id VARCHAR(64) PRIMARY KEY,
@@ -399,6 +413,23 @@ const initializeSchema = async () => {
       status VARCHAR(32) NOT NULL DEFAULT 'New',
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS stock_requirements (
+      id VARCHAR(64) PRIMARY KEY,
+      productId VARCHAR(191) NOT NULL,
+      productName VARCHAR(255) NOT NULL,
+      productSku VARCHAR(191) NOT NULL DEFAULT '',
+      productSlug VARCHAR(255) NOT NULL DEFAULT '',
+      customerName VARCHAR(255) NOT NULL,
+      customerEmail VARCHAR(254) NOT NULL,
+      customerPhone VARCHAR(32) NOT NULL,
+      quantity INT UNSIGNED NOT NULL DEFAULT 1,
+      notes TEXT NULL,
+      status VARCHAR(32) NOT NULL DEFAULT 'New',
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      INDEX stock_requirements_status_created (status, createdAt),
+      INDEX stock_requirements_product (productId)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
     `CREATE TABLE IF NOT EXISTS admin_state (
       id TINYINT PRIMARY KEY,
@@ -449,7 +480,11 @@ const initializeSchema = async () => {
     whatsappOptIn: 'BOOLEAN NOT NULL DEFAULT FALSE',
     whatsappLastMessageId: 'VARCHAR(128) NULL',
     whatsappLastSentAt: 'DATETIME NULL',
+    payableAmount: 'DECIMAL(12, 2) NULL',
+    walletUsed: 'DECIMAL(12, 2) NOT NULL DEFAULT 0',
+    cashbackReward: 'DECIMAL(12, 2) NOT NULL DEFAULT 0',
   });
+  await pool.query('UPDATE orders SET payableAmount = totalAmount WHERE payableAmount IS NULL');
   await ensureColumns('users', {
     usedCashback: 'DECIMAL(12, 2) NOT NULL DEFAULT 0',
     panNumber: "VARCHAR(10) NOT NULL DEFAULT ''",
@@ -696,6 +731,15 @@ const connectDB = async () => {
     await pool.query('SELECT 1');
     await initializeSchema();
     await migrateLegacyData();
+    await pool.query(
+      `INSERT INTO wallet_transactions (id, userId, orderId, type, amount, description, createdAt)
+       SELECT UUID(), u.id, NULL, 'credit', u.cashbackBalance, 'Opening wallet balance', COALESCE(u.updatedAt, CURRENT_TIMESTAMP)
+       FROM users u
+       WHERE u.cashbackBalance > 0
+         AND NOT EXISTS (
+           SELECT 1 FROM wallet_transactions wt WHERE wt.userId = u.id
+         )`
+    );
     await migrateAdminUsers();
     await migrateProductCategories();
     console.log(`MySQL Connected: ${DB_HOST}:${DB_PORT}/${DB_NAME}`);

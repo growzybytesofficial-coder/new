@@ -3,8 +3,6 @@ import {
   Users,
   Search,
   SlidersHorizontal,
-  ChevronLeft,
-  ChevronRight,
   CheckCircle2,
   XCircle,
   Clock,
@@ -29,6 +27,7 @@ import ExportModal from './ExportModal.jsx';
 import EditCustomerModal from './EditCustomerModal.jsx';
 import DeleteConfirmModal from './DeleteConfirmModal.jsx';
 import BulkActionBar from './BulkActionBar.jsx';
+import Pagination from './Pagination.jsx';
 import { customerExportColumns, sampleCustomerTemplate } from '../utils/dataTransfer.js';
 import { apiFetch } from '../utils/api.js';
 
@@ -128,9 +127,16 @@ export default function CustomersView({
     const customer = localCustomers.find((item) => item._id === id);
     if (!customer) return;
     try {
-      const updated = await updateCustomerRecord(id, {
-        cashbackBalance: Math.max(0, (Number(customer.cashbackBalance) || 0) + amount),
+      const response = await apiFetch(`/api/wallet/admin/customers/${encodeURIComponent(id)}/adjust`, {
+        method: 'POST',
+        headers: getCustomerApiHeaders(),
+        body: JSON.stringify({ amount, note: 'Customer list quick wallet adjustment' }),
       });
+      const payload = await response.json();
+      if (!response.ok || !payload.success || !payload.user) {
+        throw new Error(payload.message || `Wallet adjustment failed (${response.status})`);
+      }
+      const updated = { ...customer, ...payload.user };
       persistCustomers(localCustomers.map(item => item._id === id ? updated : item));
       showToast(`Adjusted cashback balance for ${updated.name}: ₹${updated.cashbackBalance}`);
     } catch (error) {
@@ -612,27 +618,12 @@ export default function CustomersView({
               Showing {indexOfFirstItem + 1} to {Math.min(indexOfLastItem, totalItems)} of {totalItems} profiles
             </span>
 
-            <div className="flex items-center gap-2">
-              <button
-                disabled={currentPage === 1}
-                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 transition"
-              >
-                <ChevronLeft size={14} />
-              </button>
-
-              <span className="text-[11px] font-bold text-slate-700 px-1">
-                Page {currentPage} of {totalPages}
-              </span>
-
-              <button
-                disabled={currentPage === totalPages}
-                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 transition"
-              >
-                <ChevronRight size={14} />
-              </button>
-            </div>
+            <Pagination
+              currentPage={currentPage}
+              totalPages={totalPages}
+              onPageChange={setCurrentPage}
+              label="customers"
+            />
           </div>
         )}
       </div>

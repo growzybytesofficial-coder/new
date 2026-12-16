@@ -16,6 +16,7 @@ import {
   Package,
   Plus,
   Minus,
+  BellRing,
 } from 'lucide-react'
 import { readCatalogProductsSync, subscribeToCatalogChanges } from '../data/liveProducts'
 import { useCart } from '../context/CartContext'
@@ -24,6 +25,7 @@ import { useToast } from '../context/ToastContext'
 import { useProductImages } from '../context/ProductImageContext'
 import ProductCard from '../components/ProductCard'
 import confetti from 'canvas-confetti'
+import StockRequestModal from '../components/StockRequestModal'
 
 export default function ProductDetails() {
   const { slug } = useParams()
@@ -32,6 +34,7 @@ export default function ProductDetails() {
   const [pincode, setPincode] = useState('')
   const [pincodeStatus, setPincodeStatus] = useState(null)
   const [justAdded, setJustAdded] = useState(false)
+  const [isStockRequestOpen, setIsStockRequestOpen] = useState(false)
   const [products, setProducts] = useState(() => readCatalogProductsSync())
 
   const { addToCart, openDrawer } = useCart()
@@ -46,6 +49,7 @@ export default function ProductDetails() {
   }, [])
 
   const product = products.find((item) => item.slug === slug)
+  const isOutOfStock = product ? Number(product.stock) <= 0 : false
   const imageUrl = product ? (productImages[slug] || product.image || null) : null
   const isWished = product ? isInWishlist(product.slug) : false
 
@@ -311,8 +315,10 @@ export default function ProductDetails() {
                 4.9 / 5.0
               </div>
               <span className="text-xs text-slate-500 font-semibold">(52 Verified Technician Reviews)</span>
-              <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-full">
-                🟢 Ready in Stock
+              <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${
+                isOutOfStock ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-600'
+              }`}>
+                {isOutOfStock ? 'Out of Stock' : 'Ready in Stock'}
               </span>
             </div>
           </div>
@@ -384,26 +390,36 @@ export default function ProductDetails() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 pt-2">
+            {isOutOfStock ? (
               <button
-                onClick={handleAddToCart}
-                className={`inline-flex items-center justify-center gap-2 rounded-2xl py-4 text-xs sm:text-sm font-black transition-all ${
-                  justAdded
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-slate-900 text-white hover:bg-red-600 hover:shadow-lg'
-                }`}
+                type="button"
+                onClick={() => setIsStockRequestOpen(true)}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 py-4 text-sm font-black text-white transition hover:bg-amber-600"
               >
-                {justAdded ? <Check size={18} /> : <ShoppingCart size={18} />}
-                {justAdded ? 'Added to Cart' : 'Add to Cart'}
+                <BellRing size={18} /> Notify me when available
               </button>
+            ) : (
+              <div className="grid grid-cols-2 gap-3 pt-2">
+                <button
+                  onClick={handleAddToCart}
+                  className={`inline-flex items-center justify-center gap-2 rounded-2xl py-4 text-xs sm:text-sm font-black transition-all ${
+                    justAdded
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-900 text-white hover:bg-red-600 hover:shadow-lg'
+                  }`}
+                >
+                  {justAdded ? <Check size={18} /> : <ShoppingCart size={18} />}
+                  {justAdded ? 'Added to Cart' : 'Add to Cart'}
+                </button>
 
-              <button
-                onClick={handleBuyNow}
-                className="btn-primary py-4 text-xs sm:text-sm justify-center font-black shadow-lg shadow-red-600/20"
-              >
-                <Zap size={18} className="mr-1.5" /> Instant Buy Now
-              </button>
-            </div>
+                <button
+                  onClick={handleBuyNow}
+                  className="btn-primary py-4 text-xs sm:text-sm justify-center font-black shadow-lg shadow-red-600/20"
+                >
+                  <Zap size={18} className="mr-1.5" /> Instant Buy Now
+                </button>
+              </div>
+            )}
 
             {/* WhatsApp Wholesale Quote */}
             <a
@@ -505,9 +521,10 @@ export default function ProductDetails() {
               </div>
               <button
                 onClick={handleAddBundle}
+                disabled={isOutOfStock || Number(bundleItem.stock) <= 0}
                 className="btn-primary py-3 px-6 text-xs font-black shadow-md"
               >
-                Add Bundle to Cart
+                {isOutOfStock || Number(bundleItem.stock) <= 0 ? 'Bundle unavailable' : 'Add Bundle to Cart'}
               </button>
             </div>
           </div>
@@ -621,6 +638,12 @@ export default function ProductDetails() {
           </div>
         </div>
       )}
+      <StockRequestModal
+        product={product}
+        isOpen={isStockRequestOpen}
+        onClose={() => setIsStockRequestOpen(false)}
+        initialQuantity={qty}
+      />
     </div>
   )
 }

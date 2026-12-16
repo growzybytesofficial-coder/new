@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { query } from '../config/db.js';
 import { sendEmail } from './emailService.js';
 const CHALLENGE_TTL_MS = 10 * 60 * 1000;
+const OTP_AUTH_ENABLED = process.env.OTP_AUTH_ENABLED === 'true';
 
 export const normalizeOtpPhone = (value) => {
   let digits = String(value || '').replace(/\D/g, '');
@@ -20,6 +21,7 @@ const getConfig = () => {
 };
 
 const sendOtpToBothChannels = async ({ authKey, templateId, mobile, email, otp }) => {
+  if (!OTP_AUTH_ENABLED) throw new Error('OTP verification is currently disabled.');
   if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) {
     throw new Error('Email OTP is not configured. Set SMTP_HOST, SMTP_USER, and SMTP_PASS.');
   }

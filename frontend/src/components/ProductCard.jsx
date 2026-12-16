@@ -1,14 +1,16 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, ShoppingCart, Eye, Heart, Check, Star, Zap } from 'lucide-react'
+import { ArrowRight, ShoppingCart, Eye, Heart, Check, Star, Zap, BellRing } from 'lucide-react'
 import { useCart } from '../context/CartContext'
 import { useWishlist } from '../context/WishlistContext'
 import { useToast } from '../context/ToastContext'
 import { useProductImages } from '../context/ProductImageContext'
 import QuickViewModal from './QuickViewModal'
+import StockRequestModal from './StockRequestModal'
 
 export default function ProductCard({ product, onQuickView }) {
   const [isQuickViewOpen, setIsQuickViewOpen] = useState(false)
+  const [isStockRequestOpen, setIsStockRequestOpen] = useState(false)
   const [justAdded, setJustAdded] = useState(false)
   const { addToCart, openDrawer } = useCart()
   const { toggleWishlist, isInWishlist } = useWishlist()
@@ -17,6 +19,7 @@ export default function ProductCard({ product, onQuickView }) {
 
   const imageUrl = productImages[product.slug] || product.image || null
   const isWished = isInWishlist(product.slug)
+  const isOutOfStock = Number(product.stock) <= 0
 
   const discountPercent =
     product.oldPrice && product.oldPrice > product.price
@@ -85,7 +88,7 @@ export default function ProductCard({ product, onQuickView }) {
           {/* Badge & Discount */}
           <div className="absolute left-3.5 top-3.5 z-20 flex flex-col gap-1.5 items-start">
             <span className="rounded-full bg-red-600 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-white shadow-md shadow-red-950/20">
-              {product.badge || 'PRO'}
+              {isOutOfStock ? 'Out of Stock' : (product.badge || 'PRO')}
             </span>
             {discountPercent && (
               <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-white shadow-sm">
@@ -177,18 +180,29 @@ export default function ProductCard({ product, onQuickView }) {
                 Details <ArrowRight size={14} className="hidden sm:inline ml-1 transition-transform group-hover:translate-x-1" />
               </Link>
 
-              <button
-                onClick={handleAdd}
-                className={`inline-flex items-center justify-center rounded-xl p-2 sm:p-2.5 transition-all duration-300 cursor-pointer ${
-                  justAdded
-                    ? 'bg-emerald-600 text-white scale-105 shadow-md shadow-emerald-600/30'
-                    : 'bg-red-600 text-white hover:bg-red-700 hover:shadow-md hover:shadow-red-600/25 active:scale-95'
-                }`}
-                title="Add to cart"
-                aria-label="Add to cart"
-              >
-                {justAdded ? <Check size={18} /> : <ShoppingCart size={18} />}
-              </button>
+              {isOutOfStock ? (
+                <button
+                  type="button"
+                  onClick={() => setIsStockRequestOpen(true)}
+                  className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-2.5 text-[10px] font-black text-white transition hover:bg-amber-600 sm:px-3 sm:text-xs"
+                  aria-label={`Notify me when ${product.name} is available`}
+                >
+                  <BellRing size={15} /> Notify Me
+                </button>
+              ) : (
+                <button
+                  onClick={handleAdd}
+                  className={`inline-flex items-center justify-center rounded-xl p-2 sm:p-2.5 transition-all duration-300 cursor-pointer ${
+                    justAdded
+                      ? 'bg-emerald-600 text-white scale-105 shadow-md shadow-emerald-600/30'
+                      : 'bg-red-600 text-white hover:bg-red-700 hover:shadow-md hover:shadow-red-600/25 active:scale-95'
+                  }`}
+                  title="Add to cart"
+                  aria-label="Add to cart"
+                >
+                  {justAdded ? <Check size={18} /> : <ShoppingCart size={18} />}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -202,6 +216,11 @@ export default function ProductCard({ product, onQuickView }) {
           onClose={() => setIsQuickViewOpen(false)}
         />
       )}
+      <StockRequestModal
+        product={product}
+        isOpen={isStockRequestOpen}
+        onClose={() => setIsStockRequestOpen(false)}
+      />
     </>
   )
 }

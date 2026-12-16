@@ -142,6 +142,35 @@ export default function Account() {
     }
   };
 
+  useEffect(() => {
+    if (!user || !token) return undefined
+    let active = true
+
+    apiFetch('/api/wallet', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async (response) => {
+        const payload = await response.json()
+        if (!response.ok || !payload.success) {
+          throw new Error(payload.message || 'Wallet balance could not be refreshed.')
+        }
+        if (!active) return
+        const updatedUser = {
+          ...user,
+          cashbackBalance: Number(payload.wallet.balance) || 0,
+        }
+        setUser(updatedUser)
+        localStorage.setItem('user', JSON.stringify(updatedUser))
+      })
+      .catch((error) => {
+        if (active) console.error('Wallet balance refresh failed:', error.message)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [token, user?.email])
+
   const handleLogin = async (e) => {
     e.preventDefault()
     setErrorMsg('')
@@ -936,6 +965,17 @@ export default function Account() {
                     )
                   })}
 
+                  <Link
+                    to="/wallet"
+                    className="flex w-full items-center justify-between rounded-2xl px-4 py-3 text-emerald-700 transition hover:bg-emerald-50"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <Gift size={16} />
+                      <span>Rewards Wallet</span>
+                    </div>
+                    <ChevronRight size={14} className="text-emerald-500" />
+                  </Link>
+
                   <button
                     onClick={handleLogout}
                     className="w-full flex items-center gap-2.5 rounded-2xl px-4 py-3 text-red-600 hover:bg-red-50 transition border-t border-slate-100 mt-2 pt-3"
@@ -981,11 +1021,11 @@ export default function Account() {
                 </div>
                 
                 {/* Cashback balance summary card */}
-                <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/10 min-w-[180px]">
+                <Link to="/wallet" className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/10 min-w-[180px] transition hover:bg-white/15">
                   <span className="text-[10px] uppercase tracking-wider text-white/60 font-bold block">Cashback Balance</span>
                   <p className="text-2xl font-black text-red-400 mt-1">₹{(user.cashbackBalance || 0).toLocaleString('en-IN')}</p>
-                  <span className="text-[9px] text-white/50 block mt-0.5">* Redeemable on your next order verification.</span>
-                </div>
+                  <span className="text-[9px] text-white/50 block mt-0.5">Use your balance at checkout · View wallet</span>
+                </Link>
               </div>
 
               {/* PROFILE TAB PANEL */}

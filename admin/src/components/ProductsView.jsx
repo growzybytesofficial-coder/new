@@ -4,8 +4,6 @@ import {
   SlidersHorizontal,
   Image as ImageIcon,
   Tag,
-  ChevronLeft,
-  ChevronRight,
   RefreshCw,
   Upload,
   Download,
@@ -30,6 +28,7 @@ import DeleteConfirmModal from './DeleteConfirmModal.jsx';
 import BulkActionBar from './BulkActionBar.jsx';
 import { productExportColumns, sampleProductTemplate } from '../utils/dataTransfer.js';
 import CategoryMultiSelect from './CategoryMultiSelect.jsx';
+import Pagination from './Pagination.jsx';
 
 export default function ProductsView({
   products = [],
@@ -56,7 +55,6 @@ export default function ProductsView({
   categoryRecords = []
 }) {
   const itemsPerPage = 12;
-  const [pageInput, setPageInput] = useState(String(currentPage || 1));
 
   // Import / Export Modal states
   const [showImportModal, setShowImportModal] = useState(false);
@@ -148,19 +146,6 @@ export default function ProductsView({
   const indexOfLastItem = currentPage * itemsPerPage;
   const indexOfFirstItem = indexOfLastItem - itemsPerPage;
   const currentProducts = filteredProducts.slice(indexOfFirstItem, indexOfLastItem);
-
-  useEffect(() => {
-    setPageInput(String(currentPage || 1));
-  }, [currentPage]);
-
-  const jumpToPage = (event) => {
-    event.preventDefault();
-    const requestedPage = Number.parseInt(pageInput, 10);
-    if (!Number.isFinite(requestedPage)) return;
-    const page = Math.min(totalPages, Math.max(1, requestedPage));
-    setCurrentPage(page);
-    setPageInput(String(page));
-  };
 
   useEffect(() => {
     setCurrentPage(1);
@@ -844,46 +829,12 @@ export default function ProductsView({
               Showing {indexOfFirstItem + 1} to {Math.min(indexOfLastItem, totalItems)} of {totalItems} devices
             </span>
 
-            <div className="flex items-center gap-2">
-              <button
-                disabled={currentPage === 1}
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 transition"
-              >
-                <ChevronLeft size={14} />
-              </button>
-
-              <form onSubmit={jumpToPage} className="flex items-center gap-1.5 px-1">
-                <label htmlFor="product-page-number" className="text-[11px] font-bold text-slate-700">Page</label>
-                <input
-                  id="product-page-number"
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  max={totalPages}
-                  step={1}
-                  aria-label="Product page number"
-                  value={pageInput}
-                  onChange={(event) => setPageInput(event.target.value)}
-                  className="h-7 w-12 rounded-lg border border-slate-200 bg-white px-1 text-center text-[11px] font-bold text-slate-700 outline-none focus:border-red-500 focus:ring-1 focus:ring-red-100"
-                />
-                <span className="text-[11px] font-bold text-slate-500">of {totalPages}</span>
-                <button
-                  type="submit"
-                  className="h-7 rounded-lg border border-slate-200 bg-white px-2 text-[10px] font-bold text-slate-600 hover:bg-slate-100 transition"
-                >
-                  Go
-                </button>
-              </form>
-
-              <button
-                disabled={currentPage === totalPages}
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 transition"
-              >
-                <ChevronRight size={14} />
-              </button>
-            </div>
+            <Pagination
+              currentPage={currentPage}
+              totalPages={totalPages}
+              onPageChange={setCurrentPage}
+              label="products"
+            />
           </div>
         )}
 

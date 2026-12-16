@@ -113,6 +113,10 @@ const isProductActive = (product) => ![false, 0, '0', 'false'].includes(
   typeof product?.isActive === 'string' ? product.isActive.toLowerCase() : product?.isActive
 );
 
+const isCustomerVisible = (product) => (
+  isProductActive(product) || Number(product?.stock) <= 0
+);
+
 const readSharedCatalog = async () => {
   const [rows] = await query('SELECT * FROM products ORDER BY id');
   if (rows.length) {
@@ -140,6 +144,10 @@ const readSharedCatalog = async () => {
 
   return readFileCatalog();
 };
+
+export const getOrderableProducts = async () => (
+  (await readSharedCatalog()).filter(isProductActive)
+);
 
 const writeSharedCatalog = (products) => {
   if (!Array.isArray(products)) return false;
@@ -403,7 +411,7 @@ router.get('/featured', async (req, res) => {
     const imageMap = await getImageMap();
     const liveProducts = await readSharedCatalog();
     const featured = liveProducts
-      .filter(isProductActive)
+      .filter(isCustomerVisible)
       .filter((p) => p.section === 'featured' || p.badge === 'Popular' || p.badge === 'Best Seller')
       .slice(0, 12)
       .map((p) => ({
@@ -582,7 +590,7 @@ router.get('/', async (req, res) => {
     const imageMap = await getImageMap();
     const liveProducts = await readSharedCatalog();
 
-    let filtered = liveProducts.filter(isProductActive);
+    let filtered = liveProducts.filter(isCustomerVisible);
 
     if (category && category.toLowerCase() !== 'all') {
       const targetCat = category.toLowerCase();
@@ -672,7 +680,7 @@ router.get('/:idOrSlug', async (req, res) => {
         message: 'Product not found',
       });
     }
-    if (!isProductActive(product)) {
+    if (!isCustomerVisible(product)) {
       return res.status(404).json({
         success: false,
         message: 'Product is unavailable',

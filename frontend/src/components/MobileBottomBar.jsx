@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom'
-import { Home, ShoppingBag, Mail, ShoppingCart, User } from 'lucide-react'
+import { Home, ShoppingBag, Mail, ShoppingCart, User, Wallet } from 'lucide-react'
 import { useCart } from '../context/CartContext'
 
 export default function MobileBottomBar() {
@@ -9,6 +9,7 @@ export default function MobileBottomBar() {
     { to: '/', label: 'Home', icon: Home },
     { to: '/shop', label: 'Shop', icon: ShoppingBag },
     { to: '/contact', label: 'Contact', icon: Mail },
+    { to: '/wallet', label: 'Wallet', icon: Wallet },
     { to: '/account', label: 'Account', icon: User },
   ]
 

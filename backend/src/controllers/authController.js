@@ -8,6 +8,10 @@ import jwt from 'jsonwebtoken';
 import { beginOtpChallenge, resendOtpChallenge, verifyOtpChallenge, normalizeOtpPhone } from '../services/msg91OtpService.js';
 import bcrypt from 'bcryptjs';
 
+const OTP_AUTH_ENABLED = process.env.OTP_AUTH_ENABLED === 'true';
+const EMAIL_SYSTEM_ENABLED = process.env.EMAIL_ENABLED === 'true';
+const otpDisabledResponse = (res) => res.status(410).json({ success: false, message: 'OTP verification is currently disabled.' });
+
 // @desc    Register a new user
 // @route   POST /api/auth/register
 // @access  Public
@@ -44,11 +48,23 @@ export const registerUser = asyncHandler(async (req, res) => {
 
   const passwordHash = await bcrypt.hash(password, await bcrypt.genSalt(10));
   const payload = { name, email, password: passwordHash, passwordIsHashed: true, phone, companyName, panNumber, gstin, dateOfBirth, referralCode, address, city, state, area, pincode, role, startingStatus };
+  if (!OTP_AUTH_ENABLED) {
+    const user = await User.create({
+      name, email, password: passwordHash, passwordIsHashed: true, phone,
+      role: role || 'customer', companyName: companyName || '', panNumber: panNumber || '',
+      gstin: gstin || '', dateOfBirth: dateOfBirth || null, referralCode: referralCode || '',
+      addresses: [{ street: address, phone, city, state, area, zipCode: pincode, isDefault: true }],
+      status: startingStatus,
+    });
+    if (!user) return res.status(400).json({ success: false, message: 'Invalid user data provided.' });
+    return sendTokenResponse(user, 201, res);
+  }
   const challenge = await beginOtpChallenge({ phone, email, purpose: 'register', payload });
   res.status(200).json({ success: true, otpRequired: true, ...challenge, message: 'Verification code sent to your mobile number and email address.' });
 });
 
 export const verifyLoginOtp = asyncHandler(async (req, res) => {
+  if (!OTP_AUTH_ENABLED) return otpDisabledResponse(res);
   const { challengeId, otp } = req.body;
   const challenge = await verifyOtpChallenge(challengeId, otp, 'login');
   if (!challenge) return res.status(400).json({ success: false, message: 'OTP is invalid, expired, or the request has expired.' });
@@ -69,6 +85,7 @@ export const adminLoginUser = asyncHandler(async (req, res) => {
   if (user.isBlocked || user.status !== 'Active') {
     return res.status(403).json({ success: false, message: 'This staff account is suspended.' });
   }
+  if (!OTP_AUTH_ENABLED) return sendAdminTokenResponse(user, 200, res);
   if (!user.phone) {
     return res.status(400).json({ success: false, message: 'No mobile number is saved on this staff profile. Ask an administrator to add one.' });
   }
@@ -90,6 +107,7 @@ export const adminLoginUser = asyncHandler(async (req, res) => {
 });
 
 export const verifyAdminLoginOtp = asyncHandler(async (req, res) => {
+  if (!OTP_AUTH_ENABLED) return otpDisabledResponse(res);
   const { challengeId, otp } = req.body;
   const challenge = await verifyOtpChallenge(challengeId, otp, 'admin-login');
   if (!challenge) return res.status(400).json({ success: false, message: 'OTP is invalid, expired, or the request has expired.' });
@@ -103,6 +121,7 @@ export const verifyAdminLoginOtp = asyncHandler(async (req, res) => {
 });
 
 export const resendLoginOtp = asyncHandler(async (req, res) => {
+  if (!OTP_AUTH_ENABLED) return otpDisabledResponse(res);
   const { challengeId, purpose } = req.body || {};
   if (!['admin-login', 'login', 'register'].includes(String(purpose || ''))) {
     return res.status(400).json({ success: false, message: 'Invalid OTP request.' });
@@ -112,6 +131,7 @@ export const resendLoginOtp = asyncHandler(async (req, res) => {
 });
 
 export const verifyRegistrationOtp = asyncHandler(async (req, res) => {
+  if (!OTP_AUTH_ENABLED) return otpDisabledResponse(res);
   const { challengeId, otp } = req.body;
   const challenge = await verifyOtpChallenge(challengeId, otp, 'register');
   if (!challenge) return res.status(400).json({ success: false, message: 'OTP is invalid, expired, or the request has expired.' });
@@ -164,6 +184,8 @@ export const loginUser = asyncHandler(async (req, res) => {
       message: 'This account has been blocked. Please contact support.',
     });
   }
+
+  if (!OTP_AUTH_ENABLED) return sendTokenResponse(user, 200, res);
 
   let challenge;
   try {
@@ -321,6 +343,12 @@ export const updateProfile = asyncHandler(async (req, res) => {
 // @route   POST /api/auth/forgot-password
 // @access  Public
 export const forgotPassword = asyncHandler(async (req, res) => {
+  if (!EMAIL_SYSTEM_ENABLED) {
+    return res.status(410).json({
+      success: false,
+      message: 'Email password reset is currently disabled.',
+    });
+  }
   const { email } = req.body;
   const user = await User.findByEmail(email);
 
@@ -585,6 +613,12 @@ export const createCustomer = asyncHandler(async (req, res) => {
 });
 
 export const updateCustomer = asyncHandler(async (req, res) => {
+  if (Object.prototype.hasOwnProperty.call(req.body || {}, 'cashbackBalance')) {
+    return res.status(400).json({
+      success: false,
+      message: 'Use the wallet adjustment endpoint to change a customer balance.',
+    });
+  }
   const validationError = validateCustomer(req.body);
   if (validationError) return res.status(400).json({ success: false, message: validationError });
   const fields = customerFieldsFrom(req.body);

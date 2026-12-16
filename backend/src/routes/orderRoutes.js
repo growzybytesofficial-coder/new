@@ -3,6 +3,9 @@ import jwt from 'jsonwebtoken';
 import Order from '../models/Order.js';
 import { protect, customerOnly } from '../middleware/authMiddleware.js';
 import { adminOrManager } from '../middleware/adminMiddleware.js';
+import { getOrderableProducts } from './productRoutes.js';
+import Wallet from '../models/Wallet.js';
+import { query } from '../config/db.js';
 
 const router = express.Router();
 
@@ -11,6 +14,91 @@ const protectAdminRoute = async (req, res, next) => {
   return protect(req, res, () => {
     adminOrManager(req, res, next);
   });
+};
+
+const optionalProtect = (req, res, next) => {
+  if (!req.headers.authorization) return next();
+  return protect(req, res, next);
+};
+
+const calculateVerifiedOrder = async ({ items, couponApplied, submittedTotal }) => {
+  const products = await getOrderableProducts();
+  const verifiedItems = items.map((item, index) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      const error = new Error(`Cart item ${index + 1} is invalid.`);
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const slug = String(item.productSlug || '');
+    const product = products.find((entry) => entry.slug === slug || String(entry.id) === slug);
+    const qty = Number(item.qty);
+    if (!product || !Number.isInteger(qty) || qty < 1 || qty > 1000) {
+      const error = new Error(`Cart item ${index + 1} is unavailable. Refresh your cart and try again.`);
+      error.statusCode = 400;
+      throw error;
+    }
+    if (Number(product.stock) <= 0) {
+      const error = new Error(`${product.name} is currently out of stock. Submit a restock request instead.`);
+      error.statusCode = 409;
+      throw error;
+    }
+    return {
+      productSlug: product.slug,
+      name: product.name,
+      sku: product.sku || 'N/A',
+      qty,
+      price: Number(product.price) || 0,
+    };
+  });
+
+  const subtotal = verifiedItems.reduce((sum, item) => sum + item.price * item.qty, 0);
+  let discount = 0;
+  if (couponApplied) {
+    const [rows] = await query('SELECT state FROM admin_state WHERE id = 1 LIMIT 1');
+    const state = rows.length
+      ? (typeof rows[0].state === 'string' ? JSON.parse(rows[0].state) : rows[0].state)
+      : {};
+    const coupon = (Array.isArray(state?.coupons) ? state.coupons : []).find((entry) => (
+      String(entry?.code || '').trim().toUpperCase() === String(couponApplied).trim().toUpperCase()
+    ));
+    const minPurchase = Number(coupon?.minPurchase) || 0;
+    const maxUsage = coupon?.maxUsage === undefined || coupon?.maxUsage === null || coupon.maxUsage === ''
+      ? null
+      : Number(coupon.maxUsage);
+    const usageCount = Number(coupon?.usageCount ?? 0);
+    const discountAmount = Number(coupon?.discountAmount);
+    const active = String(coupon?.status || '').toLowerCase() === 'active';
+    const invalidUsageLimit = maxUsage !== null &&
+      (!Number.isInteger(maxUsage) || maxUsage < 0 ||
+        !Number.isInteger(usageCount) || usageCount < 0);
+
+    if (!coupon || !active || subtotal < minPurchase ||
+      invalidUsageLimit || (maxUsage !== null && usageCount >= maxUsage) ||
+      !Number.isFinite(discountAmount) || discountAmount <= 0 ||
+      !['percentage', 'flat'].includes(String(coupon.discountType || '').toLowerCase())) {
+      const error = new Error('The applied coupon is no longer valid. Reapply it before checkout.');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    discount = Math.min(
+      subtotal,
+      String(coupon.discountType).toLowerCase() === 'percentage'
+        ? Math.round(subtotal * discountAmount / 100)
+        : discountAmount
+    );
+  }
+
+  const discountedSubtotal = Math.max(0, subtotal - discount);
+  const expectedTotal = discountedSubtotal + Math.round(discountedSubtotal * 0.18);
+  if (Math.abs(expectedTotal - Number(submittedTotal)) > 0.02) {
+    const error = new Error('Cart prices changed. Refresh your cart and review the total before paying.');
+    error.statusCode = 409;
+    throw error;
+  }
+
+  return { items: verifiedItems, totalAmount: expectedTotal };
 };
 
 // GET /api/orders/my-orders - Get current logged-in customer's orders
@@ -35,7 +123,7 @@ router.get('/my-orders', protect, customerOnly, async (req, res) => {
 });
 
 // POST /api/orders - Create a new order
-router.post('/', async (req, res) => {
+router.post('/', optionalProtect, async (req, res) => {
   try {
     const {
       customerName,
@@ -52,6 +140,7 @@ router.post('/', async (req, res) => {
       paymentMethod,
       couponApplied,
       whatsappOptIn = false,
+      useWallet = false,
     } = req.body;
 
     const phoneDigits = String(customerPhone || '').replace(/\D/g, '');
@@ -63,14 +152,42 @@ router.post('/', async (req, res) => {
       !String(shippingArea || '').trim() || String(shippingArea).length > 150 ||
       !String(shippingState || '').trim() || String(shippingState).length > 100 ||
       String(nearestLandmark || '').length > 255 ||
-      !items || !items.length ||
+      !Array.isArray(items) || items.length === 0 || items.length > 100 ||
       typeof whatsappOptIn !== 'boolean' ||
-      !totalAmount || (couponApplied !== undefined && couponApplied !== null &&
+      typeof useWallet !== 'boolean' ||
+      !Number.isFinite(Number(totalAmount)) || Number(totalAmount) <= 0 ||
+      (couponApplied !== undefined && couponApplied !== null &&
         (typeof couponApplied !== 'string' || couponApplied.length > 128))) {
       return res.status(400).json({
         success: false,
         message: 'Please provide valid checkout fields.',
       });
+    }
+
+    const verified = await calculateVerifiedOrder({
+      items,
+      couponApplied,
+      submittedTotal: totalAmount,
+    });
+    const orderItems = verified.items;
+    const orderTotal = verified.totalAmount;
+    let walletUserId = null;
+    const cashbackReward = await Wallet.getCashbackPerDeliveredOrder();
+    if (useWallet) {
+      if (req.authType !== 'customer') {
+        return res.status(401).json({
+          success: false,
+          message: 'Sign in to your customer account to use wallet balance.',
+        });
+      }
+      if (String(req.user.email).trim().toLowerCase() !== String(customerEmail).trim().toLowerCase()) {
+        return res.status(403).json({
+          success: false,
+          message: 'Use the same email address as your signed-in account to redeem wallet balance.',
+        });
+      }
+
+      walletUserId = req.user.id;
     }
 
     // Generate unique human-readable order ID: JIT-XXXXX
@@ -87,11 +204,13 @@ router.post('/', async (req, res) => {
       shippingArea: String(shippingArea).trim(),
       shippingState: String(shippingState).trim(),
       shippingPincode: String(shippingPincode).trim(),
-      items,
-      totalAmount,
+      items: orderItems,
+      totalAmount: orderTotal,
       paymentMethod: paymentMethod || 'COD',
       couponApplied: couponApplied ? couponApplied.trim().toUpperCase() : null,
       whatsappOptIn,
+      walletUserId,
+      cashbackReward,
       status: 'Pending',
     });
 
@@ -101,9 +220,9 @@ router.post('/', async (req, res) => {
       order: newOrder,
     });
   } catch (error) {
-    res.status(500).json({
+    res.status(error.statusCode || 500).json({
       success: false,
-      message: 'Failed to place order. Please try again.',
+      message: error.message || 'Failed to place order. Please try again.',
       error: error.message,
     });
   }
@@ -244,6 +363,14 @@ router.put('/:id/status', protectAdminRoute, async (req, res) => {
       });
     }
 
+    if (status === 'Delivered') {
+      await Wallet.creditDeliveredOrder({
+        orderId: order.orderId,
+        customerEmail: order.customerEmail,
+        amount: order.cashbackReward,
+      });
+    }
+
     res.status(200).json({
       success: true,
       message: 'Order status updated successfully.',
@@ -302,7 +429,7 @@ router.post('/invoice/email', protectAdminRoute, async (req, res) => {
       ? items.map(it => `<li>${it.name || it.description} - Qty: ${it.quantity || it.qty || 1} - ₹${it.total || it.price}</li>`).join('')
       : '';
 
-    await sendEmail({
+    const emailResult = await sendEmail({
       to,
       subject: `IT SAATHI - Tax Invoice #${invoiceNumber || 'INV'}`,
       text: `Hello ${customerName || 'Customer'},\n\nPlease find details for Tax Invoice #${invoiceNumber || 'INV'}. Total Amount: ₹${totalAmount}.\n\nThank you for choosing IT SAATHI.`,
@@ -317,6 +444,20 @@ router.post('/invoice/email', protectAdminRoute, async (req, res) => {
         </div>
       `,
     });
+
+    if (emailResult?.disabled) {
+      return res.status(410).json({
+        success: false,
+        message: 'Email system is currently inactive.',
+      });
+    }
+    if (emailResult?.error) {
+      return res.status(500).json({
+        success: false,
+        message: 'Failed to send invoice email',
+        error: emailResult.error,
+      });
+    }
 
     res.status(200).json({
       success: true,

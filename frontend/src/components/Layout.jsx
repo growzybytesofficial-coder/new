@@ -9,17 +9,35 @@ import SiteBannerCarousel from './SiteBannerCarousel.jsx'
 
 export default function Layout() {
   const [showScrollTop, setShowScrollTop] = useState(false)
+  const [scrollProgress, setScrollProgress] = useState(0)
 
   useEffect(() => {
     const handleScroll = () => {
+      const scrollableHeight =
+        document.documentElement.scrollHeight - window.innerHeight
+      const progress = scrollableHeight > 0
+        ? Math.min((window.scrollY / scrollableHeight) * 100, 100)
+        : 0
+
       setShowScrollTop(window.scrollY > 400)
+      setScrollProgress(progress)
     }
+
     window.addEventListener('scroll', handleScroll)
-    return () => window.removeEventListener('scroll', handleScroll)
+    window.addEventListener('resize', handleScroll)
+    handleScroll()
+
+    return () => {
+      window.removeEventListener('scroll', handleScroll)
+      window.removeEventListener('resize', handleScroll)
+    }
   }, [])
 
   const scrollToTop = () => {
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    const prefersReducedMotion = window.matchMedia(
+      '(prefers-reduced-motion: reduce)'
+    ).matches
+    window.scrollTo({ top: 0, behavior: prefersReducedMotion ? 'auto' : 'smooth' })
   }
 
   return (
@@ -67,12 +85,45 @@ export default function Layout() {
 
       {showScrollTop && (
         <button
+          type="button"
           onClick={scrollToTop}
-          className="fixed bottom-20 sm:bottom-6 right-6 z-40 hidden sm:flex h-11 w-11 items-center justify-center rounded-full bg-white border border-slate-300 text-slate-700 shadow-xl shadow-slate-900/10 transition-all duration-300 hover:bg-red-600 hover:text-white hover:border-red-600 hover:scale-110 active:scale-95 animate-pop-in cursor-pointer"
-          title="Scroll to Top"
+          className="group fixed bottom-[calc(5rem_+_env(safe-area-inset-bottom))] sm:bottom-6 right-3 sm:right-6 z-40 flex h-12 w-12 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-red-500 to-red-700 text-white shadow-xl shadow-red-900/30 transition-[width,transform,box-shadow] duration-300 ease-out hover:scale-105 hover:shadow-2xl hover:shadow-red-900/40 active:scale-95 animate-pop-in cursor-pointer motion-reduce:transition-none motion-reduce:animate-none sm:hover:w-36 sm:focus-visible:w-36"
           aria-label="Scroll to top"
         >
-          <ArrowUp size={18} />
+          <svg
+            className="absolute right-0 top-0 h-12 w-12 -rotate-90"
+            viewBox="0 0 48 48"
+            aria-hidden="true"
+          >
+            <circle
+              cx="24"
+              cy="24"
+              r="21.5"
+              fill="none"
+              stroke="currentColor"
+              strokeOpacity="0.28"
+              strokeWidth="2"
+            />
+            <circle
+              cx="24"
+              cy="24"
+              r="21.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeDasharray={135.1}
+              strokeDashoffset={135.1 * (1 - scrollProgress / 100)}
+              strokeLinecap="round"
+              className="transition-[stroke-dashoffset] duration-150 motion-reduce:transition-none"
+            />
+          </svg>
+          <ArrowUp
+            size={20}
+            className="absolute right-[14px] top-[14px] transition-transform duration-200 group-hover:-translate-y-1 motion-reduce:transition-none motion-reduce:transform-none"
+          />
+          <span className="pointer-events-none absolute right-14 hidden whitespace-nowrap text-xs font-bold opacity-0 transition-all duration-200 group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100 sm:block sm:translate-x-1">
+            Back to top
+          </span>
         </button>
       )}
     </div>

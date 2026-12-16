@@ -1,5 +1,6 @@
 import express from 'express';
 import Order from '../models/Order.js';
+import Wallet from '../models/Wallet.js';
 import { protect } from '../middleware/authMiddleware.js';
 import { adminOrManager } from '../middleware/adminMiddleware.js';
 import {
@@ -251,6 +252,13 @@ router.post('/orders/:orderId/track', async (req, res) => {
       status: result.current_status || order.shipmozoStatus,
       orderStatus: storeOrderStatusFromTracking(result.current_status),
     });
+    if (updatedOrder?.status === 'Delivered') {
+      await Wallet.creditDeliveredOrder({
+        orderId: updatedOrder.orderId,
+        customerEmail: updatedOrder.customerEmail,
+        amount: updatedOrder.cashbackReward,
+      });
+    }
     return res.status(200).json({ success: true, order: updatedOrder, tracking: result });
   } catch (error) {
     return respondError(res, error);

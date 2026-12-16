@@ -8,6 +8,7 @@ import Contact from './pages/Contact.jsx'
 import Cart from './pages/Cart.jsx'
 import Account from './pages/Account.jsx'
 import Blogs from './pages/Blogs.jsx'
+import Wallet from './pages/Wallet.jsx'
 import { CartProvider } from './context/CartContext.jsx'
 import { WishlistProvider } from './context/WishlistContext.jsx'
 import { ToastProvider } from './context/ToastContext.jsx'
@@ -31,6 +32,7 @@ export default function App() {
                     <Route path="contact" element={<Contact />} />
                     <Route path="cart" element={<Cart />} />
                     <Route path="account" element={<Account />} />
+                    <Route path="wallet" element={<Wallet />} />
                     <Route path="blogs" element={<Blogs />} />
                     <Route path="blogs/:slug" element={<Blogs />} />
                   </Route>
