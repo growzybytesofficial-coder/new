@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { apiFetch } from '../utils/api.js'
+import { AUTH_STATE_EVENT_NAME } from '../data/liveProducts.js'
 import {
   User,
   Mail,
@@ -20,6 +21,8 @@ import {
   Smartphone,
   Sparkles,
   HelpCircle,
+  Eye,
+  EyeOff,
   Truck,
   Printer,
   Gift
@@ -47,6 +50,8 @@ export default function Account() {
   const [regEmail, setRegEmail] = useState('')
   const [regPhone, setRegPhone] = useState('')
   const [regPassword, setRegPassword] = useState('')
+  const [regConfirmPassword, setRegConfirmPassword] = useState('')
+  const [isRegPasswordVisible, setIsRegPasswordVisible] = useState(false)
   const [regRole, setRegRole] = useState('customer') // 'customer' | 'wholesaler'
   const [regCompanyName, setRegCompanyName] = useState('')
   const [regPanNumber, setRegPanNumber] = useState('')
@@ -108,6 +113,7 @@ export default function Account() {
       } catch (e) {
         localStorage.removeItem('user_token')
         localStorage.removeItem('user')
+        window.dispatchEvent(new Event(AUTH_STATE_EVENT_NAME))
       }
     }
     setLoading(false)
@@ -194,6 +200,7 @@ export default function Account() {
       if (res.ok && data.success && data.accessToken) {
         localStorage.setItem('user_token', data.accessToken)
         localStorage.setItem('user', JSON.stringify(data.user))
+        window.dispatchEvent(new Event(AUTH_STATE_EVENT_NAME))
         
         setToken(data.accessToken)
         setUser(data.user)
@@ -221,6 +228,10 @@ export default function Account() {
     e.preventDefault()
     setErrorMsg('')
     setSuccessMsg('')
+    if (regPassword !== regConfirmPassword) {
+      setErrorMsg('Passwords do not match.')
+      return
+    }
     setActionLoading(true)
 
     const payload = {
@@ -258,6 +269,7 @@ export default function Account() {
       if (res.ok && data.success && data.accessToken) {
         localStorage.setItem('user_token', data.accessToken)
         localStorage.setItem('user', JSON.stringify(data.user))
+        window.dispatchEvent(new Event(AUTH_STATE_EVENT_NAME))
         
         setToken(data.accessToken)
         setUser(data.user)
@@ -279,6 +291,8 @@ export default function Account() {
         setRegEmail('')
         setRegPhone('')
         setRegPassword('')
+        setRegConfirmPassword('')
+        setIsRegPasswordVisible(false)
         setRegCompanyName('')
         setRegPanNumber('')
         setRegGstin('')
@@ -338,6 +352,7 @@ export default function Account() {
       if (res.ok && data.success && data.accessToken) {
         localStorage.setItem('user_token', data.accessToken)
         localStorage.setItem('user', JSON.stringify(data.user))
+        window.dispatchEvent(new Event(AUTH_STATE_EVENT_NAME))
         setToken(data.accessToken)
         setUser(data.user)
         setEditName(data.user.name || '')
@@ -345,6 +360,11 @@ export default function Account() {
         setEditCompanyName(data.user.companyName || '')
         setEditGstin(data.user.gstin || '')
         setSuccessMsg(otpChallenge.purpose === 'register' ? 'Account created and phone/email verified.' : 'Phone/email verified. Logged in successfully!')
+        if (otpChallenge.purpose === 'register') {
+          setRegPassword('')
+          setRegConfirmPassword('')
+          setIsRegPasswordVisible(false)
+        }
         setOtpChallenge(null)
         setOtpCode('')
       } else {
@@ -492,6 +512,7 @@ export default function Account() {
   const handleLogout = () => {
     localStorage.removeItem('user_token')
     localStorage.removeItem('user')
+    window.dispatchEvent(new Event(AUTH_STATE_EVENT_NAME))
     setUser(null)
     setToken('')
     setSuccessMsg('Logged out successfully.')
@@ -858,29 +879,64 @@ export default function Account() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Password</label>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Set Password</label>
                     <div className="relative">
                       <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                       <input
-                        type="password"
+                        type={isRegPasswordVisible ? 'text' : 'password'}
                         placeholder="Minimum 6 characters"
                         value={regPassword}
                         onChange={(e) => setRegPassword(e.target.value)}
                         required
                         minLength={6}
-                        className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 pl-10 pr-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
+                        autoComplete="new-password"
+                        className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 pl-10 pr-12 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
                       />
+                      <button
+                        type="button"
+                        onClick={() => setIsRegPasswordVisible((visible) => !visible)}
+                        aria-label={isRegPasswordVisible ? 'Hide password' : 'Show password'}
+                        aria-pressed={isRegPasswordVisible}
+                        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 transition hover:text-slate-700"
+                      >
+                        {isRegPasswordVisible ? <EyeOff size={17} /> : <Eye size={17} />}
+                      </button>
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Referral Code</label>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Confirm Password</label>
+                    <div className="relative">
+                      <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                      <input
+                        type={isRegPasswordVisible ? 'text' : 'password'}
+                        placeholder="Re-enter your password"
+                        value={regConfirmPassword}
+                        onChange={(e) => setRegConfirmPassword(e.target.value)}
+                        required
+                        minLength={6}
+                        autoComplete="new-password"
+                        className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 pl-10 pr-12 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setIsRegPasswordVisible((visible) => !visible)}
+                        aria-label={isRegPasswordVisible ? 'Hide password' : 'Show password'}
+                        aria-pressed={isRegPasswordVisible}
+                        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 transition hover:text-slate-700"
+                      >
+                        {isRegPasswordVisible ? <EyeOff size={17} /> : <Eye size={17} />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Referral Code (Optional)</label>
                     <input
                       type="text"
                       placeholder="Enter referral code"
                       value={regReferralCode}
                       onChange={(e) => setRegReferralCode(e.target.value)}
-                      required
                       maxLength={64}
                       className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 px-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
                     />
@@ -1176,6 +1232,9 @@ export default function Account() {
                   ) : (
                     <div className="space-y-4">
                       {orders.map(order => {
+                        const orderTotal = Number(order.totalAmount) || 0
+                        const walletUsed = Number(order.walletUsed) || 0
+                        const payableAmount = Number(order.payableAmount ?? orderTotal)
                         return (
                           <div key={order._id || order.orderId} className="overflow-hidden rounded-2xl border border-slate-200 bg-white hover:border-slate-300 transition duration-300 shadow-xs">
                             
@@ -1190,8 +1249,16 @@ export default function Account() {
                                 <span className="text-xs font-bold text-slate-800">{new Date(order.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
                               </div>
                               <div>
-                                <span className="text-[9px] uppercase tracking-wider text-slate-500 block font-bold">Grand Total</span>
-                                <span className="text-sm font-black text-red-700">₹{order.totalAmount.toLocaleString('en-IN')}</span>
+                                {walletUsed > 0 && (
+                                  <div className="mb-1 text-[9px] font-semibold text-slate-500">
+                                    <div>Before wallet: ₹{orderTotal.toLocaleString('en-IN')}</div>
+                                    <div className="text-emerald-700">Wallet: -₹{walletUsed.toLocaleString('en-IN')}</div>
+                                  </div>
+                                )}
+                                <span className="text-[9px] uppercase tracking-wider text-slate-500 block font-bold">
+                                  {walletUsed > 0 ? 'Grand Total · Final Due' : 'Grand Total'}
+                                </span>
+                                <span className="text-sm font-black text-red-700">₹{payableAmount.toLocaleString('en-IN')}</span>
                               </div>
                               <div>
                                 <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
@@ -1231,7 +1298,14 @@ export default function Account() {
                                 </div>
                                 <div>
                                   <span className="block font-black text-slate-700 uppercase tracking-wide text-[9px] mb-1">Billing Summary</span>
-                                  <p>Payment: <span className="font-bold">{order.paymentMethod === 'COD' ? 'Cash on Delivery (COD)' : 'UPI Scan'}</span></p>
+                                  <p>Payment: <span className="font-bold">{order.paymentMethod === 'COD'
+                                    ? 'Cash on Delivery (COD)'
+                                    : order.paymentMethod === 'Razorpay'
+                                      ? 'Razorpay'
+                                      : 'UPI Scan'}</span></p>
+                                  {order.paymentMethod === 'Razorpay' && (
+                                    <p className="mt-1">Payment status: <span className="font-bold">{order.paymentStatus || 'Authorized'}</span></p>
+                                  )}
                                   <p className="mt-1">For delivery dispatch queries, our support executive can assist with your transaction.</p>
                                 </div>
                               </div>

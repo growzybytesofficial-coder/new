@@ -3,10 +3,16 @@ import { Link } from 'react-router-dom'
 import { X, ShoppingBag, Plus, Minus, Trash2, ArrowRight, ShieldCheck, Truck, Sparkles } from 'lucide-react'
 import { useCart } from '../context/CartContext'
 import { useProductImages } from '../context/ProductImageContext'
+import { useStoreContent } from '../context/StoreContentContext'
 
 export default function CartDrawer() {
   const { cartItems, isDrawerOpen, closeDrawer, updateQty, removeFromCart, subtotal, cartCount } = useCart()
   const { productImages } = useProductImages()
+  const { content } = useStoreContent()
+  const configuredGstRate = Number(content?.settings?.gstRate ?? 18)
+  const gstRate = Number.isFinite(configuredGstRate) && configuredGstRate >= 0 && configuredGstRate <= 100
+    ? configuredGstRate
+    : 18
 
   const freeShippingThreshold = 999
   const amountNeeded = Math.max(0, freeShippingThreshold - subtotal)
@@ -211,8 +217,8 @@ export default function CartDrawer() {
                   <span className="font-bold text-slate-900">₹{subtotal.toLocaleString('en-IN')}</span>
                 </div>
                 <div className="flex justify-between font-medium">
-                  <span>Estimated GST (18%)</span>
-                  <span>Included</span>
+                  <span>Estimated GST ({gstRate}%)</span>
+                  <span>{gstRate === 0 ? '₹0' : 'Included'}</span>
                 </div>
                 <div className="flex justify-between font-medium">
                   <span>Shipping</span>

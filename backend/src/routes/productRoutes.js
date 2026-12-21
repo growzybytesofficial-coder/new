@@ -7,6 +7,7 @@ import ProductImage from '../models/ProductImage.js';
 import { getPool, query, withCatalogWriteLock } from '../config/db.js';
 import { protect } from '../middleware/authMiddleware.js';
 import { adminOrManager } from '../middleware/adminMiddleware.js';
+import { toStorefrontProduct } from '../utils/storefrontProduct.js';
 
 const initialProducts = [];
 
@@ -149,6 +150,10 @@ export const getOrderableProducts = async () => (
   (await readSharedCatalog()).filter(isProductActive)
 );
 
+export const findSharedProductById = async (id) => (
+  (await readSharedCatalog()).find((product) => String(product.id) === String(id)) || null
+);
+
 const writeSharedCatalog = (products) => {
   if (!Array.isArray(products)) return false;
   try {
@@ -167,8 +172,16 @@ const syncDatabaseCatalog = async (products) => {
     await connection.beginTransaction();
     for (const product of products) {
       const price = Number(product.price);
+      const retailPercentage = product.retailPercentage === undefined || product.retailPercentage === null
+        ? 0
+        : Number(product.retailPercentage);
       if (!Number.isFinite(price) || price < 0) {
         throw new Error(`Product ${product.id} has an invalid price`);
+      }
+      if (!Number.isFinite(retailPercentage) || retailPercentage < -99.99 || retailPercentage > 999999.99) {
+        const error = new Error(`Product ${product.id} has an invalid retail percentage`);
+        error.statusCode = 400;
+        throw error;
       }
       const stockProvided = Object.prototype.hasOwnProperty.call(product, 'stock');
       const stock = stockProvided ? Number(product.stock) : 0;
@@ -254,7 +267,7 @@ const syncDatabaseCatalog = async (products) => {
           product.oldPrice ?? product.old_price ?? null,
           product.purchaseRate ?? null,
           Number(product.supplierMargin) || 0,
-          Number(product.retailPercentage) || 0,
+          retailPercentage,
           product.salePrice ?? null,
           product.retailPrice ?? null,
           Math.max(1, Number(product.minSaleQty) || 1),
@@ -311,6 +324,11 @@ const syncDatabaseCatalog = async (products) => {
 };
 
 const router = express.Router();
+
+const optionalProtect = (req, res, next) => {
+  if (!req.headers.authorization) return next();
+  return protect(req, res, next);
+};
 
 // Filter to only allow image uploads
 const fileFilter = (req, file, cb) => {
@@ -406,7 +424,7 @@ router.get('/categories', async (req, res) => {
 });
 
 // GET /api/products/featured - Get featured / popular products
-router.get('/featured', async (req, res) => {
+router.get('/featured', optionalProtect, async (req, res) => {
   try {
     const imageMap = await getImageMap();
     const liveProducts = await readSharedCatalog();
@@ -415,7 +433,7 @@ router.get('/featured', async (req, res) => {
       .filter((p) => p.section === 'featured' || p.badge === 'Popular' || p.badge === 'Best Seller')
       .slice(0, 12)
       .map((p) => ({
-        ...p,
+        ...toStorefrontProduct(p, req.authType === 'customer'),
         image: imageMap[p.slug] || p.image || null,
       }));
 
@@ -584,7 +602,7 @@ router.put('/:id', protect, adminOrManager, async (req, res) => {
   }
 });
 
-router.get('/', async (req, res) => {
+router.get('/', optionalProtect, async (req, res) => {
   try {
     const { search, category, section, badge, limit = 50, page = 1 } = req.query;
     const imageMap = await getImageMap();
@@ -621,7 +639,7 @@ router.get('/', async (req, res) => {
     const parsedPage = Math.max(parseInt(page, 10) || 1, 1);
     const startIndex = (parsedPage - 1) * parsedLimit;
     const paginated = filtered.slice(startIndex, startIndex + parsedLimit).map((p) => ({
-      ...p,
+      ...toStorefrontProduct(p, req.authType === 'customer'),
       image: imageMap[p.slug] || p.image || null,
     }));
 
@@ -661,7 +679,7 @@ router.get('/admin', protect, adminOrManager, async (req, res) => {
 });
 
 // GET /api/products/:idOrSlug - Get single product by ID or Slug
-router.get('/:idOrSlug', async (req, res) => {
+router.get('/:idOrSlug', optionalProtect, async (req, res) => {
   try {
     const { idOrSlug } = req.params;
     const imageMap = await getImageMap();
@@ -690,7 +708,7 @@ router.get('/:idOrSlug', async (req, res) => {
     res.status(200).json({
       success: true,
       product: {
-        ...product,
+        ...toStorefrontProduct(product, req.authType === 'customer'),
         image: imageMap[product.slug] || product.image || null,
       },
     });

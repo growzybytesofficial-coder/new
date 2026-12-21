@@ -3,9 +3,60 @@ import { apiFetch } from '../utils/api.js'
 export const PRODUCT_SYNC_STORAGE_KEY = 'itsaathi_catalog_products'
 export const PRODUCT_SYNC_EVENT_NAME = 'itsaathi-catalog-sync'
 export const PRODUCT_SYNC_SOURCE_KEY = 'itsaathi_catalog_source'
+export const AUTH_STATE_EVENT_NAME = 'itsaathi-auth-state-change'
 export const getFallbackProducts = () => []
 
 const isLikelyProductArray = (value) => Array.isArray(value) && value.every((item) => item && typeof item === 'object')
+
+const toRetailCatalog = (products) => products.map((product) => {
+  const retailPrice = Number(product.retailPrice ?? product.retail_price)
+  const salePrice = Number(product.salePrice ?? product.sale_price)
+  const purchaseRate = Number(product.purchaseRate ?? product.purchase_rate)
+  const supplierMargin = Number(product.supplierMargin ?? product.supplier_margin)
+  const calculatedSalePrice = Number.isFinite(purchaseRate) && purchaseRate > 0 &&
+    Number.isFinite(supplierMargin)
+    ? Math.round(purchaseRate * (1 + supplierMargin / 100))
+    : NaN
+  const wholesalePrice = Number.isFinite(calculatedSalePrice) && calculatedSalePrice > 0
+    ? calculatedSalePrice
+    : Number.isFinite(salePrice) && salePrice > 0
+      ? salePrice
+      : Number(product.price) || 0
+  const retailPercentage = Number(product.retailPercentage ?? product.retail_percentage)
+  const hasRetailPercentage = product.retailPercentage !== undefined && product.retailPercentage !== null ||
+    product.retail_percentage !== undefined && product.retail_percentage !== null
+  const calculatedRetailPrice = hasRetailPercentage && Number.isFinite(wholesalePrice) && wholesalePrice > 0 &&
+    Number.isFinite(retailPercentage)
+    ? Math.round(wholesalePrice * (1 + retailPercentage / 100))
+    : NaN
+  const price = Number.isFinite(calculatedRetailPrice) && calculatedRetailPrice > 0
+    ? calculatedRetailPrice
+    : Number.isFinite(retailPrice) && retailPrice > 0
+      ? retailPrice
+      : Number.isFinite(wholesalePrice) ? wholesalePrice : 0
+  const publicProduct = { ...product };
+  [
+    'purchaseRate',
+    'supplierMargin',
+    'retailPercentage',
+    'salePrice',
+    'retailPrice',
+    'purchase_rate',
+    'supplier_margin',
+    'retail_percentage',
+    'sale_price',
+    'retail_price',
+  ].forEach((field) => delete publicProduct[field])
+
+  return { ...publicProduct, price, retailPrice: price }
+})
+
+const writeCatalogCache = (products) => {
+  const retailProducts = toRetailCatalog(products)
+  localStorage.setItem(PRODUCT_SYNC_STORAGE_KEY, JSON.stringify(retailProducts))
+  localStorage.setItem(PRODUCT_SYNC_SOURCE_KEY, 'server')
+  localStorage.setItem('admin_products', JSON.stringify(retailProducts))
+}
 
 const isLegacySeedCatalog = (products) => {
   if (!Array.isArray(products) || products.length === 0) return false
@@ -49,7 +100,7 @@ export const readCatalogProductsSync = () => {
           return getFallbackProducts()
         }
 
-        if (source === 'admin' || source === 'local' || source === 'server') return products
+        if (source === 'admin' || source === 'local' || source === 'server') return toRetailCatalog(products)
       }
     }
 
@@ -71,8 +122,21 @@ export const readCatalogProducts = async () => {
   const syncValue = readCatalogProductsSync()
 
   try {
+    let requestedToken = localStorage.getItem('user_token')
     const fetchPage = async (page) => {
-      const response = await apiFetch(`/api/products?limit=200&page=${page}`)
+      const token = localStorage.getItem('user_token')
+      const response = await apiFetch(`/api/products?limit=200&page=${page}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      })
+      if ((response.status === 401 || response.status === 403) && token) {
+        if (localStorage.getItem('user_token') === token) {
+          localStorage.removeItem('user_token')
+          localStorage.removeItem('user')
+          requestedToken = null
+          window.dispatchEvent(new Event(AUTH_STATE_EVENT_NAME))
+        }
+        return fetchPage(page)
+      }
       if (!response.ok) {
         throw new Error(`Product API request failed with status ${response.status}`)
       }
@@ -92,9 +156,10 @@ export const readCatalogProducts = async () => {
       .flatMap((payload) => payload.products)
       .filter((item) => item && typeof item === 'object')
 
-    localStorage.setItem(PRODUCT_SYNC_STORAGE_KEY, JSON.stringify(safeProducts))
-    localStorage.setItem(PRODUCT_SYNC_SOURCE_KEY, 'server')
-    localStorage.setItem('admin_products', JSON.stringify(safeProducts))
+    if (localStorage.getItem('user_token') !== requestedToken) {
+      return readCatalogProducts()
+    }
+    writeCatalogCache(safeProducts)
     return safeProducts
   } catch (error) {
     console.error('Unable to load the shared product catalog:', error)
@@ -105,7 +170,7 @@ export const readCatalogProducts = async () => {
 }
 
 export const persistCatalogProducts = (nextProducts) => {
-  const safeProducts = Array.isArray(nextProducts) ? nextProducts : getFallbackProducts()
+  const safeProducts = Array.isArray(nextProducts) ? toRetailCatalog(nextProducts) : getFallbackProducts()
 
   if (typeof window !== 'undefined') {
     localStorage.setItem(PRODUCT_SYNC_SOURCE_KEY, 'admin')
@@ -123,15 +188,19 @@ export const subscribeToCatalogChanges = (callback) => {
     return () => {}
   }
 
+  let syncVersion = 0
   const syncFromSource = async () => {
+    const currentSync = ++syncVersion
+    const tokenAtStart = localStorage.getItem('user_token')
     const nextProducts = await readCatalogProducts()
+    if (currentSync !== syncVersion || tokenAtStart !== localStorage.getItem('user_token')) return
     const safeProducts = Array.isArray(nextProducts) ? nextProducts : getFallbackProducts()
     callback(safeProducts)
-    localStorage.setItem(PRODUCT_SYNC_STORAGE_KEY, JSON.stringify(safeProducts))
+    writeCatalogCache(safeProducts)
   }
 
   const handleStorage = (event) => {
-    if (event.key === PRODUCT_SYNC_STORAGE_KEY || event.key === 'admin_products') {
+    if (event.key === PRODUCT_SYNC_STORAGE_KEY || event.key === 'admin_products' || event.key === 'user_token') {
       syncFromSource()
     }
   }
@@ -145,6 +214,7 @@ export const subscribeToCatalogChanges = (callback) => {
   }
 
   window.addEventListener('storage', handleStorage)
+  window.addEventListener(AUTH_STATE_EVENT_NAME, syncFromSource)
   window.addEventListener(PRODUCT_SYNC_EVENT_NAME, handleCatalogSync)
   syncFromSource()
 
@@ -152,6 +222,7 @@ export const subscribeToCatalogChanges = (callback) => {
 
   return () => {
     window.removeEventListener('storage', handleStorage)
+    window.removeEventListener(AUTH_STATE_EVENT_NAME, syncFromSource)
     window.removeEventListener(PRODUCT_SYNC_EVENT_NAME, handleCatalogSync)
     window.clearInterval(intervalId)
   }

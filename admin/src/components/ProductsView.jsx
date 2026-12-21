@@ -29,6 +29,7 @@ import BulkActionBar from './BulkActionBar.jsx';
 import { productExportColumns, sampleProductTemplate } from '../utils/dataTransfer.js';
 import CategoryMultiSelect from './CategoryMultiSelect.jsx';
 import Pagination from './Pagination.jsx';
+import useAdminPageSize from '../hooks/useAdminPageSize.js';
 
 export default function ProductsView({
   products = [],
@@ -54,7 +55,7 @@ export default function ProductsView({
   setShowAddProduct,
   categoryRecords = []
 }) {
-  const itemsPerPage = 12;
+  const [itemsPerPage, setItemsPerPage] = useAdminPageSize(12);
 
   // Import / Export Modal states
   const [showImportModal, setShowImportModal] = useState(false);
@@ -64,6 +65,7 @@ export default function ProductsView({
   const [editingProduct, setEditingProduct] = useState(null);
   const [deletingProduct, setDeletingProduct] = useState(null);
   const [selectedProductIds, setSelectedProductIds] = useState([]);
+  const [sortOption, setSortOption] = useState('default');
 
   // Local state to keep track of stock, visibility, and SEO
   const [localStock, setLocalStock] = useState({});
@@ -138,6 +140,16 @@ export default function ProductsView({
     }
 
     return matchesSearch && matchesCategory && matchesStatus;
+  }).sort((a, b) => {
+    if (sortOption === 'name-asc') return (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' });
+    if (sortOption === 'name-desc') return (b.name || '').localeCompare(a.name || '', undefined, { numeric: true, sensitivity: 'base' });
+    if (sortOption === 'sku-asc') return (a.sku || '').localeCompare(b.sku || '', undefined, { numeric: true, sensitivity: 'base' });
+    if (sortOption === 'sku-desc') return (b.sku || '').localeCompare(a.sku || '', undefined, { numeric: true, sensitivity: 'base' });
+    if (sortOption === 'price-asc') return (Number(a.tradePrice) || 0) - (Number(b.tradePrice) || 0);
+    if (sortOption === 'price-desc') return (Number(b.tradePrice) || 0) - (Number(a.tradePrice) || 0);
+    if (sortOption === 'stock-asc') return (Number(a.stock) || 0) - (Number(b.stock) || 0);
+    if (sortOption === 'stock-desc') return (Number(b.stock) || 0) - (Number(a.stock) || 0);
+    return 0;
   });
 
   // Pagination
@@ -149,7 +161,7 @@ export default function ProductsView({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, selectedCategory, selectedStatus, productFilterMode]);
+  }, [searchTerm, selectedCategory, selectedStatus, productFilterMode, sortOption]);
 
   useEffect(() => {
     const visibleIds = new Set(filteredProducts.map(product => product.id));
@@ -507,6 +519,23 @@ export default function ProductsView({
               <option value="With">Has Image Only</option>
               <option value="Without">No Image Only</option>
             </select>
+
+            <select
+              className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 bg-white focus:outline-none"
+              value={sortOption}
+              onChange={(e) => setSortOption(e.target.value)}
+              aria-label="Sort products"
+            >
+              <option value="default">Default Order</option>
+              <option value="name-asc">Product Name: A-Z</option>
+              <option value="name-desc">Product Name: Z-A</option>
+              <option value="sku-asc">SKU Code: A-Z</option>
+              <option value="sku-desc">SKU Code: Z-A</option>
+              <option value="price-asc">Price: Low-High</option>
+              <option value="price-desc">Price: High-Low</option>
+              <option value="stock-asc">Stock: Low-High</option>
+              <option value="stock-desc">Stock: High-Low</option>
+            </select>
           </div>
         </div>
       </div>
@@ -823,20 +852,23 @@ export default function ProductsView({
         )}
 
         {/* Pagination bar */}
-        {totalPages > 1 && (
-          <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/50 px-5 py-4">
+        <div className="flex flex-col gap-3 border-t border-slate-100 bg-slate-50/50 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
             <span className="text-[11px] font-bold text-slate-500">
-              Showing {indexOfFirstItem + 1} to {Math.min(indexOfLastItem, totalItems)} of {totalItems} devices
+              Showing {totalItems ? indexOfFirstItem + 1 : 0} to {Math.min(indexOfLastItem, totalItems)} of {totalItems} devices
             </span>
 
             <Pagination
               currentPage={currentPage}
               totalPages={totalPages}
               onPageChange={setCurrentPage}
+              pageSize={itemsPerPage}
+              onPageSizeChange={(pageSize) => {
+                setItemsPerPage(pageSize);
+                setCurrentPage(1);
+              }}
               label="products"
             />
-          </div>
-        )}
+        </div>
 
       </div>
 

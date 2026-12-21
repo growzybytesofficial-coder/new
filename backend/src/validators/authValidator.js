@@ -58,10 +58,8 @@ export const registerValidator = [
     .custom((value) => new Date(value) <= new Date())
     .withMessage('Date of birth cannot be in the future'),
   body('referralCode')
+    .optional({ checkFalsy: true })
     .trim()
-    .notEmpty()
-    .withMessage('Referral code is required')
-    .bail()
     .isLength({ max: 64 })
     .withMessage('Referral code cannot exceed 64 characters'),
   body('address')

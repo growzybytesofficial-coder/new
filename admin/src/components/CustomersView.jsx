@@ -30,6 +30,7 @@ import BulkActionBar from './BulkActionBar.jsx';
 import Pagination from './Pagination.jsx';
 import { customerExportColumns, sampleCustomerTemplate } from '../utils/dataTransfer.js';
 import { apiFetch } from '../utils/api.js';
+import useAdminPageSize from '../hooks/useAdminPageSize.js';
 
 export default function CustomersView({
   customers = [],
@@ -42,8 +43,9 @@ export default function CustomersView({
   const [subTab, setSubTab] = useState(initialSubTab);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedRole, setSelectedRole] = useState('All');
+  const [sortOption, setSortOption] = useState('default');
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 10;
+  const [itemsPerPage, setItemsPerPage] = useAdminPageSize(10);
 
   // Import / Export modal states
   const [showImportModal, setShowImportModal] = useState(false);
@@ -285,6 +287,12 @@ export default function CustomersView({
     }
 
     return true;
+  }).sort((a, b) => {
+    if (sortOption === 'name-asc') return (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
+    if (sortOption === 'name-desc') return (b.name || '').localeCompare(a.name || '', undefined, { sensitivity: 'base' });
+    if (sortOption === 'company-asc') return (a.companyName || '').localeCompare(b.companyName || '', undefined, { sensitivity: 'base' });
+    if (sortOption === 'company-desc') return (b.companyName || '').localeCompare(a.companyName || '', undefined, { sensitivity: 'base' });
+    return 0;
   });
 
   // Pagination
@@ -296,7 +304,7 @@ export default function CustomersView({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, selectedRole, subTab]);
+  }, [searchTerm, selectedRole, subTab, sortOption]);
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
@@ -384,6 +392,18 @@ export default function CustomersView({
               <option value="Customer">Retail Customer</option>
               <option value="Retailer">Retailer</option>
               <option value="Wholesaler">Wholesaler Partner</option>
+            </select>
+            <select
+              className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 bg-white focus:outline-none"
+              value={sortOption}
+              onChange={(e) => setSortOption(e.target.value)}
+              aria-label="Sort customers"
+            >
+              <option value="default">Default Order</option>
+              <option value="name-asc">Customer Name: A-Z</option>
+              <option value="name-desc">Customer Name: Z-A</option>
+              <option value="company-asc">Company: A-Z</option>
+              <option value="company-desc">Company: Z-A</option>
             </select>
           </div>
         </div>
@@ -612,20 +632,23 @@ export default function CustomersView({
         )}
 
         {/* Pagination footer */}
-        {totalPages > 1 && (
-          <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/50 px-5 py-4">
+        <div className="flex flex-col gap-3 border-t border-slate-100 bg-slate-50/50 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
             <span className="text-[11px] font-bold text-slate-500">
-              Showing {indexOfFirstItem + 1} to {Math.min(indexOfLastItem, totalItems)} of {totalItems} profiles
+              Showing {totalItems ? indexOfFirstItem + 1 : 0} to {Math.min(indexOfLastItem, totalItems)} of {totalItems} profiles
             </span>
 
             <Pagination
               currentPage={currentPage}
               totalPages={totalPages}
               onPageChange={setCurrentPage}
+              pageSize={itemsPerPage}
+              onPageSizeChange={(pageSize) => {
+                setItemsPerPage(pageSize);
+                setCurrentPage(1);
+              }}
               label="customers"
             />
-          </div>
-        )}
+        </div>
       </div>
 
       {/* Customer Import Modal */}

@@ -3,6 +3,7 @@ import { randomBytes } from 'crypto';
 import { query } from '../config/db.js';
 import { protect } from '../middleware/authMiddleware.js';
 import { adminOrManager } from '../middleware/adminMiddleware.js';
+import { findSharedProductById } from './productRoutes.js';
 
 const router = express.Router();
 const allowedStatuses = new Set(['New', 'Contacted', 'Restocked', 'Closed']);
@@ -33,11 +34,7 @@ router.post('/', async (req, res) => {
   }
 
   try {
-    const [products] = await query(
-      'SELECT id, name, sku, slug, stock, isActive FROM products WHERE id = ? LIMIT 1',
-      [productId]
-    );
-    const product = products[0];
+    const product = await findSharedProductById(productId);
     if (!product) {
       return res.status(404).json({ success: false, message: 'Requested product was not found.' });
     }

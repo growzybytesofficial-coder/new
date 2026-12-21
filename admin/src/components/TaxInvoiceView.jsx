@@ -97,6 +97,9 @@ export const DEFAULT_ADMIN_INVOICE = {
 
   shippingCharge: 0,
   extraDiscount: 0,
+  walletApplied: 0,
+  sourceOrderTotal: null,
+  sourcePayableAmount: null,
 
   terms: [
     'Goods once sold will not be taken back or exchanged unless approved by authorized IT Saathi warranty center.',
@@ -111,9 +114,14 @@ export const DEFAULT_ADMIN_INVOICE = {
 export default function TaxInvoiceView({
   orders = [],
   showToast = () => {},
-  selectedOrderForInvoice = null
+  selectedOrderForInvoice = null,
+  gstRate = 18
 }) {
   const invoicePrintRef = useRef(null);
+  const configuredGstRate = Number(gstRate);
+  const activeGstRate = Number.isFinite(configuredGstRate) && configuredGstRate >= 0 && configuredGstRate <= 100
+    ? configuredGstRate
+    : 18;
 
   const [invoiceData, setInvoiceData] = useState(() => {
     try {
@@ -177,7 +185,16 @@ export default function TaxInvoiceView({
     if (selectedOrderForInvoice) {
       loadOrderIntoInvoice(selectedOrderForInvoice);
     }
-  }, [selectedOrderForInvoice]);
+  }, [selectedOrderForInvoice, activeGstRate]);
+
+  useEffect(() => {
+    setInvoiceData((previous) => previous.sourceOrderTotal != null
+      ? previous
+      : {
+          ...previous,
+          items: previous.items.map((item) => ({ ...item, taxRate: activeGstRate })),
+        });
+  }, [activeGstRate]);
 
   // Persist current active invoice
   useEffect(() => {
@@ -187,6 +204,11 @@ export default function TaxInvoiceView({
   // Load an order into the invoice generator
   const loadOrderIntoInvoice = (order) => {
     if (!order) return;
+    const sourceOrderTotal = Number(order.totalAmount) || 0;
+    const storedOrderGstRate = order.gstRate == null ? 18 : Number(order.gstRate);
+    const orderGstRate = Number.isFinite(storedOrderGstRate) && storedOrderGstRate >= 0 && storedOrderGstRate <= 100
+      ? storedOrderGstRate
+      : 18;
 
     const formattedItems = (order.items && order.items.length > 0)
       ? order.items.map((it, idx) => ({
@@ -195,7 +217,7 @@ export default function TaxInvoiceView({
           hsn: it.sku ? `8528-${it.sku.slice(0, 4)}` : '85258900',
           qty: Number(it.quantity || it.qty || 1),
           unitPrice: Number(it.price || it.unitPrice || 0),
-          taxRate: 18
+          taxRate: orderGstRate
         }))
       : [
           {
@@ -204,7 +226,7 @@ export default function TaxInvoiceView({
             hsn: '85258900',
             qty: 1,
             unitPrice: Number(order.totalAmount || 1000),
-            taxRate: 18
+            taxRate: orderGstRate
           }
         ];
 
@@ -238,7 +260,10 @@ export default function TaxInvoiceView({
 
       items: formattedItems,
       shippingCharge: Number(order.shippingPrice || 0),
-      extraDiscount: Number(order.discount || 0)
+      extraDiscount: Number(order.discount || 0),
+      walletApplied: Number(order.walletUsed) || 0,
+      sourceOrderTotal,
+      sourcePayableAmount: Number(order.payableAmount ?? sourceOrderTotal),
     };
 
     setInvoiceData(newInvoice);
@@ -262,7 +287,18 @@ export default function TaxInvoiceView({
     const discount = Number(invoiceData.extraDiscount) || 0;
     const grandTotal = Math.max(0, subtotalTaxable + totalTaxAmount + shipping - discount);
     const roundOff = Math.round(grandTotal) - grandTotal;
-    const finalAmount = Math.round(grandTotal);
+    const calculatedInvoiceTotal = Math.round(grandTotal);
+    const invoiceTotal = invoiceData.sourceOrderTotal == null
+      ? calculatedInvoiceTotal
+      : Math.max(0, Number(invoiceData.sourceOrderTotal) || 0);
+    const orderAdjustment = invoiceData.sourceOrderTotal == null
+      ? 0
+      : invoiceTotal - calculatedInvoiceTotal;
+    const walletApplied = Math.min(Math.max(0, Number(invoiceData.walletApplied) || 0), invoiceTotal);
+    const calculatedFinalAmount = Math.max(0, invoiceTotal - walletApplied);
+    const finalAmount = invoiceData.sourcePayableAmount == null
+      ? calculatedFinalAmount
+      : Math.max(0, Number(invoiceData.sourcePayableAmount) || 0);
 
     // Is IGST vs CGST/SGST
     const isInterState = invoiceData.placeOfSupply && !invoiceData.placeOfSupply.includes('09') && !invoiceData.placeOfSupply.toLowerCase().includes('uttar pradesh');
@@ -270,6 +306,9 @@ export default function TaxInvoiceView({
     return {
       subtotalTaxable,
       totalTaxAmount,
+      invoiceTotal,
+      orderAdjustment,
+      walletApplied,
       cgstAmount: isInterState ? 0 : totalTaxAmount / 2,
       sgstAmount: isInterState ? 0 : totalTaxAmount / 2,
       igstAmount: isInterState ? totalTaxAmount : 0,
@@ -294,6 +333,8 @@ export default function TaxInvoiceView({
       ...invoiceData,
       status: 'saved',
       savedAt: new Date().toISOString(),
+      invoiceTotal: totals.invoiceTotal,
+      walletApplied: totals.walletApplied,
       finalAmount: totals.finalAmount,
       itemCount: invoiceData.items.length
     };
@@ -341,7 +382,7 @@ export default function TaxInvoiceView({
       hsn: '85258900',
       qty: 1,
       unitPrice: 1000,
-      taxRate: 18
+      taxRate: activeGstRate
     };
     setInvoiceData({
       ...invoiceData,
@@ -393,6 +434,8 @@ export default function TaxInvoiceView({
           customerName: invoiceData.billingName,
           invoiceNumber: invoiceData.invoiceNumber,
           totalAmount: totals.finalAmount,
+          invoiceTotal: totals.invoiceTotal,
+          walletUsed: totals.walletApplied,
           items: invoiceData.items
         })
       });
@@ -510,7 +553,7 @@ export default function TaxInvoiceView({
             <option value="">-- Choose Existing Order ({orders.length} in DB) --</option>
             {orders.map((o) => (
               <option key={o._id || o.orderId} value={o._id || o.orderId}>
-                #{o._id?.slice(-6) || o.orderId} — {o.customerName || o.shippingAddress?.fullName || 'Customer'} (₹{o.totalAmount})
+                #{o._id?.slice(-6) || o.orderId} — {o.customerName || o.shippingAddress?.fullName || 'Customer'} (Due ₹{Number(o.payableAmount ?? o.totalAmount).toLocaleString('en-IN')}{Number(o.walletUsed) > 0 ? ` · Wallet ₹${Number(o.walletUsed).toLocaleString('en-IN')}` : ''})
               </option>
             ))}
           </select>
@@ -540,7 +583,7 @@ export default function TaxInvoiceView({
                     hsn: '85258900',
                     qty: 1,
                     unitPrice: 0,
-                    taxRate: 18
+                    taxRate: activeGstRate
                   }
                 ]
               });
@@ -920,7 +963,7 @@ export default function TaxInvoiceView({
                       </div>
                     </div>
                     <div className="flex items-center justify-between text-xs font-bold text-slate-600 pt-1 border-t border-slate-200/60">
-                      <span>GST Rate: {item.taxRate || 18}% (₹{tax.toFixed(2)})</span>
+                      <span>GST Rate: {item.taxRate ?? activeGstRate}% (₹{tax.toFixed(2)})</span>
                       <span className="text-slate-900">Total with Tax: ₹{(lineTotal + tax).toFixed(2)}</span>
                     </div>
                   </div>
@@ -1107,17 +1150,17 @@ export default function TaxInvoiceView({
 
                   {totals.isInterState ? (
                     <div className="flex justify-between text-slate-600">
-                      <span>IGST (Integrated Tax 18%):</span>
+                      <span>IGST (Integrated Tax {activeGstRate}%):</span>
                       <span className="font-bold text-slate-900">₹{totals.igstAmount.toFixed(2)}</span>
                     </div>
                   ) : (
                     <>
                       <div className="flex justify-between text-slate-600">
-                        <span>CGST (Central Tax 9%):</span>
+                        <span>CGST (Central Tax {activeGstRate / 2}%):</span>
                         <span className="font-bold text-slate-900">₹{totals.cgstAmount.toFixed(2)}</span>
                       </div>
                       <div className="flex justify-between text-slate-600">
-                        <span>SGST (State Tax 9%):</span>
+                        <span>SGST (State Tax {activeGstRate / 2}%):</span>
                         <span className="font-bold text-slate-900">₹{totals.sgstAmount.toFixed(2)}</span>
                       </div>
                     </>
@@ -1137,8 +1180,30 @@ export default function TaxInvoiceView({
                     </div>
                   )}
 
+                  {Math.abs(totals.orderAdjustment) >= 0.01 && (
+                    <div className="flex justify-between text-slate-600">
+                      <span>Order amount adjustment:</span>
+                      <span className="font-bold">
+                        {totals.orderAdjustment < 0 ? '-' : '+'}₹{Math.abs(totals.orderAdjustment).toFixed(2)}
+                      </span>
+                    </div>
+                  )}
+
+                  {totals.walletApplied > 0 && (
+                    <>
+                      <div className="flex justify-between">
+                        <span>Order total before wallet:</span>
+                        <span className="font-bold text-slate-900">₹{totals.invoiceTotal.toLocaleString('en-IN')}.00</span>
+                      </div>
+                      <div className="flex justify-between text-emerald-700">
+                        <span>Wallet applied:</span>
+                        <span className="font-bold">-₹{totals.walletApplied.toLocaleString('en-IN')}.00</span>
+                      </div>
+                    </>
+                  )}
+
                   <div className="border-t-2 border-slate-900 pt-2 mt-2 flex justify-between items-center text-sm font-black text-slate-900">
-                    <span>Grand Total (INR):</span>
+                    <span>Grand Total / Final Amount Due (INR):</span>
                     <span className="text-base sm:text-lg text-red-700">₹{totals.finalAmount.toLocaleString('en-IN')}.00</span>
                   </div>
                 </div>

@@ -28,8 +28,6 @@ export default function EditProductModal({
     price: '',
     oldPrice: '',
     stock: 10,
-    purchaseRate: '',
-    supplierMargin: 20,
     retailPercentage: 20,
     minSaleQty: 1,
     stockAlertQty: 10,
@@ -65,11 +63,15 @@ export default function EditProductModal({
             return canonical.id;
           }).filter(Boolean);
         })(),
-        price: product.price !== undefined ? product.price : '',
+        price: (() => {
+          const purchaseRate = Number(product.purchaseRate);
+          if (purchaseRate > 0) {
+            return Math.round(purchaseRate * (1 + (Number(product.supplierMargin ?? 20) || 0) / 100));
+          }
+          return product.salePrice ?? product.price ?? '';
+        })(),
         oldPrice: product.oldPrice !== undefined && product.oldPrice !== null ? product.oldPrice : '',
         stock: product.stock !== undefined ? product.stock : 10,
-        purchaseRate: product.purchaseRate ?? '',
-        supplierMargin: product.supplierMargin ?? 20,
         retailPercentage: product.retailPercentage ?? 20,
         minSaleQty: product.minSaleQty ?? 1,
         stockAlertQty: product.stockAlertQty ?? 10,
@@ -101,7 +103,7 @@ export default function EditProductModal({
       setErrorMsg('SKU code is required');
       return;
     }
-    const priceNum = purchaseRate > 0 ? salePrice : parseFloat(formData.price);
+    const priceNum = parseFloat(formData.price);
     if (isNaN(priceNum) || priceNum <= 0) {
       setErrorMsg('Trade Price must be a valid positive number');
       return;
@@ -123,10 +125,10 @@ export default function EditProductModal({
       oldPrice: formData.oldPrice ? parseFloat(formData.oldPrice) : null,
       stock: parseInt(formData.stock) >= 0 ? parseInt(formData.stock) : 0,
       mrp: toOptionalNumber(formData.oldPrice),
-      purchaseRate: toOptionalNumber(formData.purchaseRate),
-      supplierMargin: Number(formData.supplierMargin) || 0,
+      purchaseRate: priceNum,
+      supplierMargin: 0,
       retailPercentage: Number(formData.retailPercentage) || 0,
-      salePrice,
+      salePrice: priceNum,
       retailPrice,
       minSaleQty: Math.max(1, parseInt(formData.minSaleQty, 10) || 1),
       stockAlertQty: Math.max(0, parseInt(formData.stockAlertQty, 10) || 0),
@@ -151,9 +153,8 @@ export default function EditProductModal({
     }
   };
 
-  const purchaseRate = Number(formData.purchaseRate) || 0;
-  const salePrice = Math.round(purchaseRate * (1 + (Number(formData.supplierMargin) || 0) / 100));
-  const retailPrice = Math.round(purchaseRate * (1 + (Number(formData.retailPercentage) || 0) / 100));
+  const wholesalePrice = Number(formData.price) || 0;
+  const retailPrice = Math.round(wholesalePrice * (1 + (Number(formData.retailPercentage) || 0) / 100));
   const toOptionalNumber = (value) => value === '' ? null : Number(value);
 
   return (
@@ -239,7 +240,7 @@ export default function EditProductModal({
                   required
                   min="0"
                   step="0.01"
-                  value={purchaseRate > 0 ? salePrice : formData.price}
+                  value={formData.price}
                   onChange={(e) => setFormData({ ...formData, price: e.target.value })}
                   placeholder="Trade Price"
                   className="w-full rounded-xl border border-slate-200 p-2.5 font-black text-xs text-red-600 focus:border-red-600 focus:ring-1 focus:ring-red-600 outline-none"
@@ -253,17 +254,11 @@ export default function EditProductModal({
                 <label className="space-y-1 text-[10px] font-bold text-slate-600">MRP *
                   <input type="number" min="0" step="0.01" value={formData.oldPrice} onChange={(e) => setFormData({ ...formData, oldPrice: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal" />
                 </label>
-                <label className="space-y-1 text-[10px] font-bold text-slate-600">Purchase Rate
-                  <input type="number" min="0" step="0.01" value={formData.purchaseRate} onChange={(e) => setFormData({ ...formData, purchaseRate: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal" />
-                </label>
-                <label className="space-y-1 text-[10px] font-bold text-slate-600">Supplier Margin (%)
-                  <input type="number" min="0" step="0.01" value={formData.supplierMargin} onChange={(e) => setFormData({ ...formData, supplierMargin: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal" />
+                <label className="space-y-1 text-[10px] font-bold text-slate-600">Wholesale Price
+                  <input type="number" min="0" step="0.01" value={wholesalePrice} readOnly className="w-full rounded border border-slate-200 bg-slate-100 px-2 py-1.5 text-xs" />
                 </label>
                 <label className="space-y-1 text-[10px] font-bold text-slate-600">Retail Percentage
-                  <input type="number" min="0" step="0.01" value={formData.retailPercentage} onChange={(e) => setFormData({ ...formData, retailPercentage: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal" />
-                </label>
-                <label className="space-y-1 text-[10px] font-bold text-slate-600">Sale Price (Purchase + Supplier Margin)
-                  <input type="number" value={salePrice} readOnly className="w-full rounded border border-slate-200 bg-slate-100 px-2 py-1.5 text-xs" />
+                  <input type="number" min="-99.99" max="999999.99" step="0.01" value={formData.retailPercentage} onChange={(e) => setFormData({ ...formData, retailPercentage: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal" />
                 </label>
                 <label className="space-y-1 text-[10px] font-bold text-slate-600">Retail Price
                   <input type="number" value={retailPrice} readOnly className="w-full rounded border border-slate-200 bg-slate-100 px-2 py-1.5 text-xs" />

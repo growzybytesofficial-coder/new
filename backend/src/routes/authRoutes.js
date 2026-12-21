@@ -50,10 +50,10 @@ router.post('/reset-password/:token', authLimiter, resetPasswordValidator, reset
 router.get('/me', protect, customerOnly, getMe);
 router.put('/profile', protect, customerOnly, updateProfileValidator, updateProfile);
 router.get('/users', protect, adminOrManager, getUsers);
-router.post('/users/import', protect, adminOnly, importCustomers);
+router.post('/users/import', protect, adminOrManager, importCustomers);
 router.post('/users', protect, adminOnly, createCustomer);
 router.delete('/users', protect, adminOnly, deleteCustomers);
-router.put('/users/:id', protect, adminOnly, updateCustomer);
+router.put('/users/:id', protect, adminOrManager, updateCustomer);
 router.delete('/users/:id', protect, adminOnly, deleteCustomer);
 
 export default router;

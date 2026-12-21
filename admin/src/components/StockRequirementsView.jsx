@@ -12,6 +12,7 @@ import {
 import { apiFetch } from '../utils/api.js';
 import { arrayToCsv, downloadFile } from '../utils/dataTransfer.js';
 import Pagination from './Pagination.jsx';
+import useAdminPageSize from '../hooks/useAdminPageSize.js';
 
 const requestStatuses = ['New', 'Contacted', 'Restocked', 'Closed'];
 const exportColumns = [
@@ -37,9 +38,11 @@ export default function StockRequirementsView() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [currentPage, setCurrentPage] = useState(1);
+  const [itemsPerPage, setItemsPerPage] = useAdminPageSize(10);
   const [isLoading, setIsLoading] = useState(true);
   const [loadingError, setLoadingError] = useState('');
   const [updatingId, setUpdatingId] = useState('');
+  const [sortOption, setSortOption] = useState('default');
 
   const loadRequests = async () => {
     setIsLoading(true);
@@ -76,15 +79,20 @@ export default function StockRequirementsView() {
         request.notes,
       ].join(' ').toLowerCase();
       return matchesStatus && (!term || searchable.includes(term));
+    }).sort((a, b) => {
+      if (sortOption === 'customer-asc') return (a.customerName || '').localeCompare(b.customerName || '', undefined, { sensitivity: 'base' });
+      if (sortOption === 'customer-desc') return (b.customerName || '').localeCompare(a.customerName || '', undefined, { sensitivity: 'base' });
+      if (sortOption === 'product-asc') return (a.productName || '').localeCompare(b.productName || '', undefined, { numeric: true, sensitivity: 'base' });
+      if (sortOption === 'product-desc') return (b.productName || '').localeCompare(a.productName || '', undefined, { numeric: true, sensitivity: 'base' });
+      return 0;
     });
-  }, [requests, search, statusFilter]);
-  const itemsPerPage = 10;
+  }, [requests, search, statusFilter, sortOption]);
   const totalPages = Math.ceil(filteredRequests.length / itemsPerPage) || 1;
   const visibleRequests = filteredRequests.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, statusFilter]);
+  }, [search, statusFilter, sortOption]);
 
   useEffect(() => {
     if (currentPage > totalPages) setCurrentPage(totalPages);
@@ -197,6 +205,21 @@ export default function StockRequirementsView() {
           <option value="All">All statuses</option>
           {requestStatuses.map((status) => <option key={status} value={status}>{status}</option>)}
         </select>
+        <select
+          value={sortOption}
+          onChange={(event) => {
+            setSortOption(event.target.value);
+            setCurrentPage(1);
+          }}
+          className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-semibold outline-none focus:border-red-400"
+          aria-label="Sort stock requests"
+        >
+          <option value="default">Default Order</option>
+          <option value="customer-asc">Customer Name: A-Z</option>
+          <option value="customer-desc">Customer Name: Z-A</option>
+          <option value="product-asc">Product Name: A-Z</option>
+          <option value="product-desc">Product Name: Z-A</option>
+        </select>
       </div>
 
       {loadingError && (
@@ -217,7 +240,52 @@ export default function StockRequirementsView() {
             <p className="mt-1 text-xs text-slate-500">New customer requests will appear here.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+            <div className="space-y-3 p-3 lg:hidden">
+              {visibleRequests.map((request) => (
+                <article key={request.id} className="rounded-xl border border-slate-200 p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="break-words font-black text-slate-900">{request.customerName}</p>
+                      <p className="mt-1 break-words text-xs font-bold text-slate-700">{request.productName}</p>
+                      <p className="mt-1 text-[10px] text-slate-500">SKU: {request.productSku || 'N/A'}</p>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-600">
+                      {formatDate(request.createdAt)}
+                    </span>
+                  </div>
+                  <div className="mt-3 grid gap-2 text-xs text-slate-600">
+                    <a href={`mailto:${request.customerEmail}`} className="break-all hover:text-red-700">
+                      {request.customerEmail}
+                    </a>
+                    <a href={`tel:${request.customerPhone}`} className="hover:text-red-700">
+                      {request.customerPhone}
+                    </a>
+                  </div>
+                  <div className="mt-3 rounded-lg bg-slate-50 p-3 text-xs">
+                    <p className="font-black text-slate-800">
+                      Required quantity: {Number(request.quantity) || 1} unit(s)
+                    </p>
+                    <p className="mt-1 whitespace-pre-wrap break-words text-slate-500">
+                      {request.notes || 'No extra requirements'}
+                    </p>
+                  </div>
+                  <label className="mt-3 block text-[10px] font-black uppercase tracking-wide text-slate-500">
+                    Follow-up status
+                    <select
+                      value={request.status}
+                      onChange={(event) => updateStatus(request, event.target.value)}
+                      disabled={updatingId === request.id}
+                      className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold text-slate-700 outline-none focus:border-red-400 disabled:opacity-60"
+                      aria-label={`Update status for ${request.customerName}'s ${request.productName} request`}
+                    >
+                      {requestStatuses.map((status) => <option key={status} value={status}>{status}</option>)}
+                    </select>
+                  </label>
+                </article>
+              ))}
+            </div>
+            <div className="hidden overflow-x-auto lg:block">
             <table className="w-full min-w-[1050px] text-left text-xs">
               <thead className="border-b border-slate-200 bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500">
                 <tr>
@@ -271,7 +339,8 @@ export default function StockRequirementsView() {
                 ))}
               </tbody>
             </table>
-          </div>
+            </div>
+          </>
         )}
       </div>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -282,6 +351,11 @@ export default function StockRequirementsView() {
           currentPage={currentPage}
           totalPages={totalPages}
           onPageChange={setCurrentPage}
+          pageSize={itemsPerPage}
+          onPageSizeChange={(pageSize) => {
+            setItemsPerPage(pageSize);
+            setCurrentPage(1);
+          }}
           label="requests"
         />
       </div>

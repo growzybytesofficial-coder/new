@@ -28,6 +28,7 @@ const mapOrder = (row, includePrivateNote = true) => {
     _id: row.id,
     items: parseItems(row.items),
     totalAmount: Number(row.totalAmount),
+    gstRate: row.gstRate == null ? null : Number(row.gstRate),
     payableAmount: row.payableAmount == null ? Number(row.totalAmount) : Number(row.payableAmount),
     walletUsed: Number(row.walletUsed) || 0,
     cashbackReward: Number(row.cashbackReward) || 0,
@@ -53,6 +54,14 @@ export const findById = async (id) => {
   return rows[0] ? mapOrder(rows[0]) : null;
 };
 
+export const findByPaymentAttemptId = async (paymentAttemptId) => {
+  const [rows] = await query(
+    'SELECT * FROM orders WHERE paymentAttemptId = ? LIMIT 1',
+    [String(paymentAttemptId)]
+  );
+  return rows[0] ? mapOrder(rows[0]) : null;
+};
+
 export const create = async (data) => {
   const id = randomBytes(12).toString('hex');
   const connection = await getPool().getConnection();
@@ -62,6 +71,17 @@ export const create = async (data) => {
 
   try {
     await connection.beginTransaction();
+    if (data.paymentAttemptId) {
+      const [existingOrders] = await connection.execute(
+        'SELECT * FROM orders WHERE paymentAttemptId = ? LIMIT 1',
+        [String(data.paymentAttemptId)]
+      );
+      if (existingOrders[0]) {
+        await connection.commit();
+        return mapOrder(existingOrders[0]);
+      }
+    }
+
     if (data.walletUserId) {
       const [users] = await connection.execute(
         'SELECT email, cashbackBalance FROM users WHERE id = ? LIMIT 1 FOR UPDATE',
@@ -83,9 +103,10 @@ export const create = async (data) => {
       `INSERT INTO orders
         (id, orderId, customerName, customerEmail, customerPhone, alternatePhone, shippingAddress,
          nearestLandmark, shippingArea, shippingState, shippingPincode,
-         items, totalAmount, payableAmount, walletUsed, cashbackReward, status, paymentMethod,
-         couponApplied, trackingNumber, privateNote, whatsappOptIn)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         items, totalAmount, gstRate, payableAmount, walletUsed, cashbackReward, status, paymentMethod,
+         couponApplied, trackingNumber, privateNote, whatsappOptIn, paymentStatus,
+         razorpayOrderId, razorpayPaymentId, paymentAttemptId)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         data.orderId,
@@ -100,6 +121,7 @@ export const create = async (data) => {
         data.shippingPincode,
         JSON.stringify(data.items),
         Number(data.totalAmount),
+        data.gstRate == null ? null : Number(data.gstRate),
         payableAmount,
         walletUsed,
         Number(data.cashbackReward) || 0,
@@ -109,6 +131,10 @@ export const create = async (data) => {
         data.trackingNumber || null,
         data.privateNote || null,
         data.whatsappOptIn ? 1 : 0,
+        data.paymentStatus || (payableAmount === 0 && walletUsed > 0 ? 'Paid' : 'Unpaid'),
+        data.razorpayOrderId || null,
+        data.razorpayPaymentId || null,
+        data.paymentAttemptId || null,
       ]
     );
 
@@ -262,6 +288,16 @@ export const updateStatus = async (id, status) => {
   return findById(id);
 };
 
+export const updatePaymentStatus = async (paymentAttemptId, paymentStatus, razorpayPaymentId) => {
+  await query(
+    `UPDATE orders
+     SET paymentStatus = ?, razorpayPaymentId = COALESCE(?, razorpayPaymentId)
+     WHERE paymentAttemptId = ?`,
+    [paymentStatus, razorpayPaymentId || null, String(paymentAttemptId)]
+  );
+  return findByPaymentAttemptId(paymentAttemptId);
+};
+
 export const deleteById = async (id) => {
   const [result] = await query(
     'DELETE FROM orders WHERE id = ? OR orderId = ?',
@@ -270,4 +306,16 @@ export const deleteById = async (id) => {
   return result.affectedRows > 0;
 };
 
-export default { find, findById, create, updateStatus, updateDetails, updateShipmozo, markWhatsappSent, upsertMany, deleteById };
+export default {
+  find,
+  findById,
+  findByPaymentAttemptId,
+  create,
+  updateStatus,
+  updatePaymentStatus,
+  updateDetails,
+  updateShipmozo,
+  markWhatsappSent,
+  upsertMany,
+  deleteById,
+};

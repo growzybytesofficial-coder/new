@@ -654,8 +654,22 @@ export default function OtherModulesView({
   // General config save
   const handleSaveStoreConfig = (e) => {
     e.preventDefault();
+    const gstRate = Number(storeSettings.gstRate);
+    const lowStockLimit = Number(storeSettings.lowStockLimit);
+    if (!storeSettings.storeName?.trim()) {
+      showToast('Enterprise store label is required.', 'error');
+      return;
+    }
+    if (!Number.isFinite(gstRate) || gstRate < 0 || gstRate > 100) {
+      showToast('GST rate must be between 0 and 100.', 'error');
+      return;
+    }
+    if (!Number.isFinite(lowStockLimit) || lowStockLimit < 0) {
+      showToast('Low-stock threshold cannot be negative.', 'error');
+      return;
+    }
     logAction('Admin', 'Update', 'Config', 'Saved modified general storefront settings');
-    showToast('Storefront configurations updated.');
+    showToast('Storefront settings are being saved to the database.');
   };
 
   return (
@@ -1837,14 +1851,16 @@ export default function OtherModulesView({
             <p className="text-xs text-slate-400 mt-1">Configure general metadata parameters, system safety stock reorder thresholds, and support contacts.</p>
           </div>
 
-          <form onSubmit={handleSaveStoreConfig} className="max-w-xl space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+          <form onSubmit={handleSaveStoreConfig} className="max-w-5xl space-y-5">
+            <div>
+              <h3 className="mb-3 text-xs font-black uppercase tracking-wider text-slate-700">Business Identity</h3>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div className="space-y-1">
                 <label className="text-[10px] font-bold text-slate-500 uppercase">Enterprise Store Label</label>
                 <input
                   type="text"
                   className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-slate-50"
-                  value={storeSettings.storeName}
+                  value={storeSettings.storeName || ''}
                   onChange={(e) => setStoreSettings(prev => ({ ...prev, storeName: e.target.value }))}
                 />
               </div>
@@ -1852,20 +1868,57 @@ export default function OtherModulesView({
                 <label className="text-[10px] font-bold text-slate-500 uppercase">Integrated CGST / GST Rate (%)</label>
                 <input
                   type="number"
+                  min="0"
+                  max="100"
+                  step="0.01"
                   className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-slate-50"
-                  value={storeSettings.gstRate}
+                  value={storeSettings.gstRate ?? 18}
                   onChange={(e) => setStoreSettings(prev => ({ ...prev, gstRate: Number(e.target.value) }))}
                 />
               </div>
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-slate-500 uppercase">Business GSTIN</label>
+                <input
+                  type="text"
+                  maxLength={15}
+                  className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-slate-50 uppercase"
+                  value={storeSettings.storeGstin || ''}
+                  onChange={(e) => setStoreSettings(prev => ({ ...prev, storeGstin: e.target.value.toUpperCase().replace(/\s/g, '') }))}
+                  placeholder="15-digit GSTIN"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-slate-500 uppercase">Currency Symbol</label>
+                <input
+                  type="text"
+                  maxLength={6}
+                  className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-slate-50"
+                  value={storeSettings.currencySymbol ?? '₹'}
+                  onChange={(e) => setStoreSettings(prev => ({ ...prev, currencySymbol: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1 md:col-span-2">
+                <label className="text-[10px] font-bold text-slate-500 uppercase">Registered Business Address</label>
+                <textarea
+                  rows={2}
+                  className="w-full resize-none text-xs font-semibold rounded-lg border px-3 py-2 bg-slate-50"
+                  value={storeSettings.storeAddress || ''}
+                  onChange={(e) => setStoreSettings(prev => ({ ...prev, storeAddress: e.target.value }))}
+                  placeholder="Business address shown on invoices and contact page"
+                />
+              </div>
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div>
+              <h3 className="mb-3 text-xs font-black uppercase tracking-wider text-slate-700">Support & Contact</h3>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div className="space-y-1">
                 <label className="text-[10px] font-bold text-slate-500 uppercase">Customer Support Telephone</label>
                 <input
                   type="text"
                   className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-slate-50"
-                  value={storeSettings.storePhone}
+                  value={storeSettings.storePhone || ''}
                   onChange={(e) => setStoreSettings(prev => ({ ...prev, storePhone: e.target.value }))}
                 />
               </div>
@@ -1874,21 +1927,135 @@ export default function OtherModulesView({
                 <input
                   type="email"
                   className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-slate-50"
-                  value={storeSettings.storeEmail}
+                  value={storeSettings.storeEmail || ''}
                   onChange={(e) => setStoreSettings(prev => ({ ...prev, storeEmail: e.target.value }))}
                 />
               </div>
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-slate-500 uppercase">WhatsApp Number</label>
+                <input
+                  type="text"
+                  className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-slate-50"
+                  value={storeSettings.whatsappNumber || ''}
+                  onChange={(e) => setStoreSettings(prev => ({ ...prev, whatsappNumber: e.target.value }))}
+                  placeholder="+91 80060 33345"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-slate-500 uppercase">Support Working Hours</label>
+                <input
+                  type="text"
+                  className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-slate-50"
+                  value={storeSettings.supportHours || ''}
+                  onChange={(e) => setStoreSettings(prev => ({ ...prev, supportHours: e.target.value }))}
+                />
+              </div>
+              </div>
             </div>
 
-            <div className="space-y-1">
-              <label className="text-[10px] font-bold text-slate-500 uppercase">Global Low-Stock Warning Threshold</label>
-              <input
-                type="number"
-                className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-slate-50"
-                value={storeSettings.lowStockLimit}
-                onChange={(e) => setStoreSettings(prev => ({ ...prev, lowStockLimit: Number(e.target.value) }))}
-              />
-              <p className="text-[10px] text-slate-400">Products with physical quantities below this value generate alert tags in the warehouse registry.</p>
+            <div>
+              <h3 className="mb-3 text-xs font-black uppercase tracking-wider text-slate-700">Ordering & Inventory</h3>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-500 uppercase">Global Low-Stock Warning Threshold</label>
+                  <input
+                    type="number"
+                    min="0"
+                    className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-slate-50"
+                    value={storeSettings.lowStockLimit ?? 10}
+                    onChange={(e) => setStoreSettings(prev => ({ ...prev, lowStockLimit: Number(e.target.value) }))}
+                  />
+                  <p className="text-[10px] text-slate-400">Generate alert tags below this physical quantity.</p>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-500 uppercase">Free Shipping Minimum (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-slate-50"
+                    value={storeSettings.freeShippingMinimum ?? 0}
+                    onChange={(e) => setStoreSettings(prev => ({ ...prev, freeShippingMinimum: Number(e.target.value) }))}
+                  />
+                  <p className="text-[10px] text-slate-400">Set 0 if free-shipping threshold is not applicable.</p>
+                </div>
+                {[
+                  ['codEnabled', 'Cash on Delivery', 'Allow COD at checkout'],
+                  ['showOutOfStock', 'Show Out-of-Stock Products', 'Keep sold-out items visible in the storefront'],
+                  ['maintenanceMode', 'Maintenance Mode', 'Mark the storefront as temporarily unavailable'],
+                ].map(([key, title, description]) => (
+                  <label key={key} className="flex items-center justify-between gap-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-3">
+                    <span>
+                      <span className="block text-xs font-bold text-slate-700">{title}</span>
+                      <span className="block text-[10px] text-slate-400">{description}</span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(storeSettings[key])}
+                      onChange={(e) => setStoreSettings(prev => ({ ...prev, [key]: e.target.checked }))}
+                      className="h-4 w-4 accent-red-600"
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <h3 className="mb-3 text-xs font-black uppercase tracking-wider text-slate-700">Website Announcement & SEO</h3>
+              <div className="space-y-4">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-500 uppercase">Store Announcement</label>
+                  <input
+                    type="text"
+                    maxLength={160}
+                    className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-slate-50"
+                    value={storeSettings.announcementText || ''}
+                    onChange={(e) => setStoreSettings(prev => ({ ...prev, announcementText: e.target.value }))}
+                    placeholder="Example: Free delivery on bulk orders above ₹25,000"
+                  />
+                </div>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-slate-500 uppercase">SEO Page Title</label>
+                    <input
+                      type="text"
+                      maxLength={70}
+                      className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-slate-50"
+                      value={storeSettings.metaTitle || ''}
+                      onChange={(e) => setStoreSettings(prev => ({ ...prev, metaTitle: e.target.value }))}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-slate-500 uppercase">Facebook Page URL</label>
+                    <input
+                      type="url"
+                      className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-slate-50"
+                      value={storeSettings.facebookUrl || ''}
+                      onChange={(e) => setStoreSettings(prev => ({ ...prev, facebookUrl: e.target.value }))}
+                      placeholder="https://facebook.com/..."
+                    />
+                  </div>
+                  <div className="space-y-1 md:col-span-2">
+                    <label className="text-[10px] font-bold text-slate-500 uppercase">SEO Meta Description</label>
+                    <textarea
+                      rows={2}
+                      maxLength={160}
+                      className="w-full resize-none text-xs font-semibold rounded-lg border px-3 py-2 bg-slate-50"
+                      value={storeSettings.metaDescription || ''}
+                      onChange={(e) => setStoreSettings(prev => ({ ...prev, metaDescription: e.target.value }))}
+                    />
+                  </div>
+                  <div className="space-y-1 md:col-span-2">
+                    <label className="text-[10px] font-bold text-slate-500 uppercase">YouTube Channel URL</label>
+                    <input
+                      type="url"
+                      className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-slate-50"
+                      value={storeSettings.youtubeUrl || ''}
+                      onChange={(e) => setStoreSettings(prev => ({ ...prev, youtubeUrl: e.target.value }))}
+                      placeholder="https://youtube.com/@..."
+                    />
+                  </div>
+                </div>
+              </div>
             </div>
 
             <button

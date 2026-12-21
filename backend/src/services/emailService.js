@@ -1,7 +1,5 @@
 import nodemailer from 'nodemailer';
 
-const EMAIL_SYSTEM_ENABLED = process.env.EMAIL_ENABLED === 'true';
-
 const getTransporter = () => {
   // If SMTP is fully configured in environment, use it
   if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
@@ -22,7 +20,7 @@ const getTransporter = () => {
 };
 
 export const sendEmail = async ({ to, subject, text, html }) => {
-  if (!EMAIL_SYSTEM_ENABLED) {
+  if (process.env.EMAIL_ENABLED !== 'true') {
     console.log('Email system is inactive. No email was sent.');
     return { disabled: true, message: 'Email system is currently inactive.' };
   }

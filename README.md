@@ -51,7 +51,7 @@ Copy `.env.example` to `.env` in both the **root** folder and `/backend` folder:
 cp .env.example .env
 cp .env.example backend/.env
 ```
-Fill in the MySQL connection settings (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, and `DB_NAME`) plus SMTP details, JWT secrets, Cloudinary keys, and Razorpay API keys in `.env`. For account login and registration OTP, configure `MSG91_AUTH_KEY` and `MSG91_OTP_TEMPLATE_ID` from your MSG91 account. The OTP template must include `##OTP##` and be approved for delivery.
+Fill in the MySQL connection settings (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, and `DB_NAME`) plus SMTP details, JWT secrets, Cloudinary keys, and Razorpay API keys in `.env`. Keep `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET` in the backend environment only; do not put them in frontend build variables. In Admin Panel → Sales Desk → Payment Activity, check the gateway status, view verified payment activity, and enable or disable online payments. For customer login and registration OTP, set `MSG91_AUTH_KEY` and `MSG91_OTP_TEMPLATE_ID` from your MSG91 account, and configure working SMTP credentials. The approved MSG91 template must contain `##OTP##`. For local setup, update the root `.env` file (it loads before `backend/.env` and takes precedence for duplicate variables). After testing SMS and email delivery, set `OTP_AUTH_ENABLED=true` and `EMAIL_ENABLED=true` there and restart the API. Admin login remains password-only unless `ADMIN_OTP_AUTH_ENABLED=true` is explicitly set. OTP is otherwise disabled by default.
 The backend creates its MySQL tables on startup and imports existing local JSON records once. Admin and staff credentials are stored separately in `admin_users`; startup migrates existing `admin`, `manager`, and `staff` records out of `users` while preserving their password hashes. Customer accounts remain in `users`.
 
 ### 2. Install Dependencies
@@ -83,6 +83,10 @@ To book a shipment, open an order and enter the consignee city/state and parcel 
 
 ### 6. Connect AiSensy WhatsApp
 Set the same backend `INTEGRATION_ENCRYPTION_KEY`, then open Admin Panel → Integration Apps. Save the AiSensy API Campaign key and the exact name of a live API campaign that uses an approved template. At checkout, customers can optionally consent to order-related WhatsApp updates. For opted-in orders, an admin can open the order, enter template parameters in the approved template's required order, and queue the message. AiSensy's API response means queued, not delivered.
+
+### 7. Configure Razorpay webhooks
+
+Set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` in the backend environment. In the Razorpay Dashboard, add the public API URL ending in `/api/payments/webhook` and subscribe to `payment.authorized`, `payment.captured`, and `payment.failed`. The admin Payment Activity screen shows the configured test/live mode, gateway controls, payment attempts, and signed webhook events. Payment statuses are only advanced by server-side signature checks/provider events; admins cannot manually mark an unverified payment as paid.
 
 ---
 

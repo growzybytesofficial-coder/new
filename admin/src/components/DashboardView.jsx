@@ -26,17 +26,19 @@ export default function DashboardView({
   brands = [],
   testimonials = [],
   imageMap = {},
+  lowStockLimit = 10,
   setActiveTab
 }) {
   const [timeRange, setTimeRange] = useState('7d');
   const [hoveredBar, setHoveredBar] = useState(null);
+  const normalizeOrderStatus = (status) => String(status || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
 
   // Derive stats
-  const pendingOrders = orders.filter(o => o.status === 'Pending');
-  const processingOrders = orders.filter(o => o.status === 'Processing');
-  const shippedOrders = orders.filter(o => o.status === 'Shipped');
-  const cancelledOrders = orders.filter(o => o.status === 'Cancelled');
-  const deliveredOrders = orders.filter(o => o.status === 'Delivered');
+  const pendingOrders = orders.filter(o => normalizeOrderStatus(o.status) === 'pending');
+  const processingOrders = orders.filter(o => normalizeOrderStatus(o.status) === 'processing');
+  const shippedOrders = orders.filter(o => normalizeOrderStatus(o.status) === 'shipped');
+  const cancelledOrders = orders.filter(o => normalizeOrderStatus(o.status) === 'cancelled');
+  const deliveredOrders = orders.filter(o => normalizeOrderStatus(o.status) === 'delivered');
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
   const startOfTomorrow = new Date(startOfToday);
@@ -48,14 +50,14 @@ export default function DashboardView({
   const todayDeliveredRevenue = orders
     .filter((order) => {
       const createdAt = new Date(order.createdAt);
-      return order.status === 'Delivered' && !Number.isNaN(createdAt.getTime()) &&
+      return normalizeOrderStatus(order.status) === 'delivered' && !Number.isNaN(createdAt.getTime()) &&
         createdAt >= startOfToday && createdAt < startOfTomorrow;
     })
     .reduce((sum, order) => sum + (Number(order.totalAmount) || 0), 0);
 
   const dispatchOrdersCount = processingOrders.length + shippedOrders.length;
-  const returnedOrdersCount = orders.filter(o => o.status === 'Returned').length;
-  const pendingPreorderCount = orders.filter(o => o.status === 'Pre Order' || o.status === 'Preorder').length;
+  const returnedOrdersCount = orders.filter(o => normalizeOrderStatus(o.status) === 'returned').length;
+  const pendingPreorderCount = orders.filter(o => normalizeOrderStatus(o.status) === 'preorder').length;
 
   // Wholesalers and Retailers count
   const wholesalersCount = customers.filter(c => c.role === 'wholesaler' || c.role === 'manager').length;
@@ -64,7 +66,7 @@ export default function DashboardView({
 
   // Revenue collection
   const totalRevenue = orders
-    .filter(o => o.status === 'Delivered')
+    .filter(o => normalizeOrderStatus(o.status) === 'delivered')
     .reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
 
   const pendingCashback = customers.reduce((sum, customer) => sum + (Number(customer.cashbackBalance) || 0), 0);
@@ -75,6 +77,42 @@ export default function DashboardView({
   const activeProductsCount = products.filter(p => p.isActive !== false).length;
   const inactiveProductsCount = totalProductsCount - activeProductsCount;
   const outOfStockCount = products.filter(product => (Number(product.stock) || 0) <= 0).length;
+  const stockThreshold = Number.isFinite(Number(lowStockLimit)) ? Math.max(0, Number(lowStockLimit)) : 10;
+  const lowStockProducts = products
+    .filter(product => (Number(product.stock) || 0) < stockThreshold)
+    .sort((a, b) => (Number(a.stock) || 0) - (Number(b.stock) || 0))
+    .slice(0, 4);
+
+  const productCategoryByKey = new Map();
+  products.forEach((product) => {
+    const category = product.categories?.[0] || product.category || 'Other';
+    [product.slug, product.id, product.sku].filter(Boolean).forEach((key) => {
+      productCategoryByKey.set(String(key), category);
+    });
+  });
+  const deliveredUnitsByCategory = new Map();
+  deliveredOrders.forEach((order) => {
+    (Array.isArray(order.items) ? order.items : []).forEach((item) => {
+      const productKey = item.productSlug || item.slug || item.productId || item.id || item.sku;
+      const category = String(
+        (productKey && productCategoryByKey.get(String(productKey))) || item.category || 'Other'
+      ).trim();
+      const quantity = Number(item.qty ?? item.quantity ?? 1);
+      if (!Number.isFinite(quantity) || quantity <= 0) return;
+      deliveredUnitsByCategory.set(category, (deliveredUnitsByCategory.get(category) || 0) + quantity);
+    });
+  });
+  const categoryColors = ['bg-red-600', 'bg-amber-500', 'bg-emerald-500', 'bg-sky-500'];
+  const totalDeliveredUnits = Array.from(deliveredUnitsByCategory.values()).reduce((sum, quantity) => sum + quantity, 0);
+  const categorySales = Array.from(deliveredUnitsByCategory.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 4)
+    .map(([name, count], index) => ({
+      name,
+      count,
+      percent: totalDeliveredUnits ? Math.round((count / totalDeliveredUnits) * 100) : 0,
+      color: categoryColors[index],
+    }));
 
   const activeBrands = brands.filter(b => b.status === 'Active').length;
   const inactiveBrands = brands.length - activeBrands;
@@ -106,7 +144,7 @@ export default function DashboardView({
     }
 
     orders.forEach((order) => {
-      if (order.status !== 'Delivered') return;
+      if (normalizeOrderStatus(order.status) !== 'delivered') return;
       const createdAt = new Date(order.createdAt);
       if (Number.isNaN(createdAt.getTime()) || createdAt < bucket.start || createdAt >= bucket.end) return;
       bucket.value += Number(order.totalAmount) || 0;
@@ -119,8 +157,10 @@ export default function DashboardView({
   const maxChartValue = Math.max(1, ...chartData.map(d => d.value)) * 1.15;
 
   const cards = [
-    { title: 'Pending Orders', count: pendingOrders.length, desc: 'Awaiting dispatch approval', icon: Clock, color: 'text-amber-600 bg-amber-50 border-amber-200', badge: `Today ${todayOrderCount}`, tab: 'orders' },
+    { title: 'Total Orders', count: orders.length, desc: 'Orders synced from database', icon: ShoppingBag, color: 'text-blue-700 bg-blue-50 border-blue-200', badge: `Today ${todayOrderCount}`, tab: 'orders' },
+    { title: 'Pending Orders', count: pendingOrders.length, desc: 'Awaiting dispatch approval', icon: Clock, color: 'text-amber-600 bg-amber-50 border-amber-200', badge: 'Needs action', tab: 'orders' },
     { title: 'Dispatch Order', count: dispatchOrdersCount, desc: 'In processing / shipped', icon: TrendingUp, color: 'text-sky-600 bg-sky-50 border-sky-200', badge: `Active ${dispatchOrdersCount}`, tab: 'orders' },
+    { title: 'Delivered Orders', count: deliveredOrders.length, desc: 'Successfully completed orders', icon: CheckCircle, color: 'text-emerald-700 bg-emerald-50 border-emerald-200', badge: 'All time', tab: 'orders' },
     { title: 'Pending Preorder', count: pendingPreorderCount, desc: 'Awaiting stock releases', icon: Database, color: 'text-indigo-600 bg-indigo-50 border-indigo-200', badge: `Today ${pendingPreorderCount}`, tab: 'orders' },
     { title: 'Cancel Orders', count: cancelledOrders.length, desc: 'Cancelled requests', icon: Trash2, color: 'text-red-600 bg-red-50 border-red-200', badge: `Today ${cancelledOrders.filter(order => new Date(order.createdAt) >= startOfToday).length}`, tab: 'orders' },
     { title: 'Return Orders', count: returnedOrdersCount, desc: 'Return tickets', icon: RefreshCw, color: 'text-orange-600 bg-orange-50 border-orange-200', badge: `Active ${returnedOrdersCount}`, tab: 'orders' },
@@ -167,8 +207,7 @@ export default function DashboardView({
         </div>
       </div>
 
-      {/* Grid of 20 Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
         {cards.map((card, i) => {
           const IconComponent = card.icon;
           return (
@@ -291,17 +330,16 @@ export default function DashboardView({
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm flex flex-col justify-between">
           <div>
             <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Category Sales Share</h3>
-            <p className="text-xs text-slate-500">Breakdown of product category dispatch ratios</p>
+            <p className="text-xs text-slate-500">Delivered unit share from database orders</p>
           </div>
 
           <div className="space-y-4 my-4 flex-1 flex flex-col justify-center">
-            {[
-              { name: 'CCTV Solutions', percent: 45, color: 'bg-red-600', count: 18 },
-              { name: 'Power Solutions', percent: 22, color: 'bg-amber-500', count: 9 },
-              { name: 'Cables & Wiring', percent: 18, color: 'bg-emerald-500', count: 7 },
-              { name: 'Networking Accessories', percent: 15, color: 'bg-sky-500', count: 6 }
-            ].map((cat, i) => (
-              <div key={i} className="space-y-1">
+            {categorySales.length === 0 ? (
+              <p className="py-8 text-center text-xs font-semibold text-slate-400">
+                No delivered order items to report yet.
+              </p>
+            ) : categorySales.map((cat) => (
+              <div key={cat.name} className="space-y-1">
                 <div className="flex justify-between text-xs font-bold text-slate-700">
                   <span className="truncate max-w-[150px]">{cat.name}</span>
                   <span className="text-slate-400 shrink-0">{cat.count} sold ({cat.percent}%)</span>
@@ -351,11 +389,15 @@ export default function DashboardView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-semibold text-slate-700">
-                {products.slice(0, 4).map((p, i) => {
-                  const stockLevel = [5, 2, 8, 0][i] ?? 4;
+                {lowStockProducts.length === 0 ? (
+                  <tr>
+                    <td colSpan="4" className="p-6 text-center text-slate-400">No low-stock products found.</td>
+                  </tr>
+                ) : lowStockProducts.map((p, i) => {
+                  const stockLevel = Number(p.stock) || 0;
                   return (
-                    <tr key={p.id} className="hover:bg-slate-50/50 transition">
-                      <td className="p-3 font-mono text-slate-400 text-[10px]">{p.sku}</td>
+                    <tr key={p.id || p.sku || i} className="hover:bg-slate-50/50 transition">
+                      <td className="p-3 font-mono text-slate-400 text-[10px]">{p.sku || '—'}</td>
                       <td className="p-3 font-bold text-slate-900 truncate max-w-[150px]">{p.name}</td>
                       <td className="p-3 text-slate-500">{p.category}</td>
                       <td className="p-3 text-right">

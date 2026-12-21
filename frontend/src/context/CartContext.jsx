@@ -1,4 +1,5 @@
 import { createContext, useContext, useMemo, useState, useEffect } from 'react'
+import { subscribeToCatalogChanges } from '../data/liveProducts'
 
 const CartContext = createContext(null)
 
@@ -20,6 +21,20 @@ export function CartProvider({ children }) {
       console.error('Failed to save cart', e)
     }
   }, [cartItems])
+
+  useEffect(() => subscribeToCatalogChanges((products) => {
+    const productsBySlug = new Map(products.map((product) => [product.slug, product]))
+    setCartItems((previous) => {
+      let changed = false
+      const updated = previous.map((item) => {
+        const product = productsBySlug.get(item.slug)
+        if (!product || Number(product.price) === Number(item.price)) return item
+        changed = true
+        return { ...item, price: product.price }
+      })
+      return changed ? updated : previous
+    })
+  }), [])
 
   const addToCart = (product, quantity = 1, openCartDrawer = false) => {
     setCartItems((prev) => {

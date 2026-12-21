@@ -6,6 +6,8 @@ import { adminOrManager } from '../middleware/adminMiddleware.js';
 import { getOrderableProducts } from './productRoutes.js';
 import Wallet from '../models/Wallet.js';
 import { query } from '../config/db.js';
+import { calculateTaxAmount, normalizeGstRate } from '../utils/gst.js';
+import { getWholesalePrice } from '../utils/storefrontProduct.js';
 
 const router = express.Router();
 
@@ -16,13 +18,13 @@ const protectAdminRoute = async (req, res, next) => {
   });
 };
 
-const optionalProtect = (req, res, next) => {
-  if (!req.headers.authorization) return next();
-  return protect(req, res, next);
-};
-
-const calculateVerifiedOrder = async ({ items, couponApplied, submittedTotal }) => {
+export const calculateVerifiedOrder = async ({ items, couponApplied, submittedTotal }) => {
   const products = await getOrderableProducts();
+  const [stateRows] = await query('SELECT state FROM admin_state WHERE id = 1 LIMIT 1');
+  const state = stateRows.length
+    ? (typeof stateRows[0].state === 'string' ? JSON.parse(stateRows[0].state) : stateRows[0].state)
+    : {};
+  const gstRate = normalizeGstRate(state?.storeSettings?.gstRate ?? 18);
   const verifiedItems = items.map((item, index) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) {
       const error = new Error(`Cart item ${index + 1} is invalid.`);
@@ -48,17 +50,13 @@ const calculateVerifiedOrder = async ({ items, couponApplied, submittedTotal }) 
       name: product.name,
       sku: product.sku || 'N/A',
       qty,
-      price: Number(product.price) || 0,
+      price: getWholesalePrice(product),
     };
   });
 
   const subtotal = verifiedItems.reduce((sum, item) => sum + item.price * item.qty, 0);
   let discount = 0;
   if (couponApplied) {
-    const [rows] = await query('SELECT state FROM admin_state WHERE id = 1 LIMIT 1');
-    const state = rows.length
-      ? (typeof rows[0].state === 'string' ? JSON.parse(rows[0].state) : rows[0].state)
-      : {};
     const coupon = (Array.isArray(state?.coupons) ? state.coupons : []).find((entry) => (
       String(entry?.code || '').trim().toUpperCase() === String(couponApplied).trim().toUpperCase()
     ));
@@ -91,14 +89,14 @@ const calculateVerifiedOrder = async ({ items, couponApplied, submittedTotal }) 
   }
 
   const discountedSubtotal = Math.max(0, subtotal - discount);
-  const expectedTotal = discountedSubtotal + Math.round(discountedSubtotal * 0.18);
+  const expectedTotal = discountedSubtotal + calculateTaxAmount(discountedSubtotal, gstRate);
   if (Math.abs(expectedTotal - Number(submittedTotal)) > 0.02) {
     const error = new Error('Cart prices changed. Refresh your cart and review the total before paying.');
     error.statusCode = 409;
     throw error;
   }
 
-  return { items: verifiedItems, totalAmount: expectedTotal };
+  return { items: verifiedItems, totalAmount: expectedTotal, gstRate };
 };
 
 // GET /api/orders/my-orders - Get current logged-in customer's orders
@@ -123,7 +121,7 @@ router.get('/my-orders', protect, customerOnly, async (req, res) => {
 });
 
 // POST /api/orders - Create a new order
-router.post('/', optionalProtect, async (req, res) => {
+router.post('/', protect, customerOnly, async (req, res) => {
   try {
     const {
       customerName,
@@ -142,6 +140,13 @@ router.post('/', optionalProtect, async (req, res) => {
       whatsappOptIn = false,
       useWallet = false,
     } = req.body;
+
+    if (String(req.user.email || '').trim().toLowerCase() !== String(customerEmail || '').trim().toLowerCase()) {
+      return res.status(403).json({
+        success: false,
+        message: 'Use the email address linked to your signed-in customer account.',
+      });
+    }
 
     const phoneDigits = String(customerPhone || '').replace(/\D/g, '');
     const alternatePhoneDigits = String(alternatePhone || '').replace(/\D/g, '');
@@ -196,7 +201,7 @@ router.post('/', optionalProtect, async (req, res) => {
     const newOrder = await Order.create({
       orderId,
       customerName,
-      customerEmail: String(customerEmail).trim().toLowerCase(),
+      customerEmail: String(req.user.email).trim().toLowerCase(),
       customerPhone,
       alternatePhone: String(alternatePhone || '').trim() || null,
       shippingAddress: String(shippingAddress).trim(),
@@ -206,6 +211,7 @@ router.post('/', optionalProtect, async (req, res) => {
       shippingPincode: String(shippingPincode).trim(),
       items: orderItems,
       totalAmount: orderTotal,
+      gstRate: verified.gstRate,
       paymentMethod: paymentMethod || 'COD',
       couponApplied: couponApplied ? couponApplied.trim().toUpperCase() : null,
       whatsappOptIn,
@@ -415,7 +421,9 @@ router.delete('/:id', protectAdminRoute, async (req, res) => {
 // POST /api/orders/invoice/email - Send tax invoice via email
 router.post('/invoice/email', protectAdminRoute, async (req, res) => {
   try {
-    const { to, customerName, invoiceNumber, totalAmount, items } = req.body;
+    const { to, customerName, invoiceNumber, totalAmount, invoiceTotal, walletUsed, items } = req.body;
+    const walletApplied = Math.max(0, Number(walletUsed) || 0);
+    const orderTotal = Math.max(0, Number(invoiceTotal) || Number(totalAmount) + walletApplied);
 
     if (!to) {
       return res.status(400).json({
@@ -432,13 +440,15 @@ router.post('/invoice/email', protectAdminRoute, async (req, res) => {
     const emailResult = await sendEmail({
       to,
       subject: `IT SAATHI - Tax Invoice #${invoiceNumber || 'INV'}`,
-      text: `Hello ${customerName || 'Customer'},\n\nPlease find details for Tax Invoice #${invoiceNumber || 'INV'}. Total Amount: ₹${totalAmount}.\n\nThank you for choosing IT SAATHI.`,
+      text: `Hello ${customerName || 'Customer'},\n\nPlease find details for Tax Invoice #${invoiceNumber || 'INV'}. Order total: ₹${orderTotal}.${walletApplied > 0 ? ` Wallet applied: ₹${walletApplied}.` : ''} Final amount due: ₹${totalAmount}.\n\nThank you for choosing IT SAATHI.`,
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px;">
           <h2 style="color: #0066cc;">IT SAATHI - Tax Invoice</h2>
           <p>Hello <strong>${customerName || 'Customer'}</strong>,</p>
           <p>Your invoice <strong>#${invoiceNumber || 'INV'}</strong> has been processed.</p>
-          <p><strong>Total Amount:</strong> ₹${totalAmount}</p>
+          <p><strong>Order total:</strong> ₹${orderTotal}</p>
+          ${walletApplied > 0 ? `<p><strong>Wallet applied:</strong> -₹${walletApplied}</p>` : ''}
+          <p><strong>Final amount due:</strong> ₹${totalAmount}</p>
           ${itemsListHtml ? `<ul>${itemsListHtml}</ul>` : ''}
           <p>Thank you for partnering with IT SAATHI!</p>
         </div>

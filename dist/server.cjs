@@ -38,11 +38,10 @@ var emailService_exports = {};
 __export(emailService_exports, {
   sendEmail: () => sendEmail
 });
-var import_nodemailer, EMAIL_SYSTEM_ENABLED, getTransporter, sendEmail;
+var import_nodemailer, getTransporter, sendEmail;
 var init_emailService = __esm({
   "backend/src/services/emailService.js"() {
     import_nodemailer = __toESM(require("nodemailer"), 1);
-    EMAIL_SYSTEM_ENABLED = process.env.EMAIL_ENABLED === "true";
     getTransporter = () => {
       if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
         return import_nodemailer.default.createTransport({
@@ -60,7 +59,7 @@ var init_emailService = __esm({
       return null;
     };
     sendEmail = async ({ to, subject, text, html }) => {
-      if (!EMAIL_SYSTEM_ENABLED) {
+      if (process.env.EMAIL_ENABLED !== "true") {
         console.log("Email system is inactive. No email was sent.");
         return { disabled: true, message: "Email system is currently inactive." };
       }
@@ -459,6 +458,7 @@ var initializeSchema = async () => {
       shippingPincode VARCHAR(6) NOT NULL DEFAULT '',
       items JSON NOT NULL,
       totalAmount DECIMAL(12, 2) NOT NULL,
+      gstRate DECIMAL(5, 2) NULL,
       payableAmount DECIMAL(12, 2) NULL,
       walletUsed DECIMAL(12, 2) NOT NULL DEFAULT 0,
       cashbackReward DECIMAL(12, 2) NOT NULL DEFAULT 0,
@@ -470,6 +470,39 @@ var initializeSchema = async () => {
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       INDEX orders_customer_email_created_at (customerEmail, createdAt)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS payment_transactions (
+      id VARCHAR(64) PRIMARY KEY,
+      razorpayOrderId VARCHAR(64) NOT NULL UNIQUE,
+      razorpayPaymentId VARCHAR(64) NULL UNIQUE,
+      orderId VARCHAR(64) NULL,
+      customerName VARCHAR(255) NOT NULL,
+      customerEmail VARCHAR(254) NOT NULL,
+      amount DECIMAL(12, 2) NOT NULL,
+      currency VARCHAR(8) NOT NULL DEFAULT 'INR',
+      status VARCHAR(32) NOT NULL DEFAULT 'created',
+      errorCode VARCHAR(128) NULL,
+      errorDescription TEXT NULL,
+      checkoutData JSON NOT NULL,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      INDEX payment_transactions_status_created (status, createdAt),
+      INDEX payment_transactions_customer_created (customerEmail, createdAt)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS payment_events (
+      id VARCHAR(64) PRIMARY KEY,
+      transactionId VARCHAR(64) NULL,
+      providerEventId VARCHAR(128) NULL UNIQUE,
+      eventType VARCHAR(64) NOT NULL,
+      source VARCHAR(32) NOT NULL,
+      details JSON NULL,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX payment_events_transaction_created (transactionId, createdAt)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS payment_gateway_settings (
+      id TINYINT PRIMARY KEY,
+      enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
     `CREATE TABLE IF NOT EXISTS wallet_transactions (
       id VARCHAR(64) PRIMARY KEY,
@@ -544,7 +577,9 @@ var initializeSchema = async () => {
   for (const statement of statements) {
     await pool.query(statement);
   }
+  await pool.query("INSERT IGNORE INTO payment_gateway_settings (id, enabled) VALUES (1, FALSE)");
   await ensureColumns("orders", {
+    gstRate: "DECIMAL(5, 2) NULL",
     alternatePhone: "VARCHAR(32) NULL",
     nearestLandmark: "VARCHAR(255) NULL",
     shippingArea: "VARCHAR(255) NULL",
@@ -563,7 +598,16 @@ var initializeSchema = async () => {
     whatsappLastSentAt: "DATETIME NULL",
     payableAmount: "DECIMAL(12, 2) NULL",
     walletUsed: "DECIMAL(12, 2) NOT NULL DEFAULT 0",
-    cashbackReward: "DECIMAL(12, 2) NOT NULL DEFAULT 0"
+    cashbackReward: "DECIMAL(12, 2) NOT NULL DEFAULT 0",
+    paymentStatus: "VARCHAR(32) NOT NULL DEFAULT 'Unpaid'",
+    razorpayOrderId: "VARCHAR(64) NULL",
+    razorpayPaymentId: "VARCHAR(64) NULL",
+    paymentAttemptId: "VARCHAR(64) NULL"
+  });
+  await pool.query(
+    "CREATE UNIQUE INDEX orders_payment_attempt_id ON orders (paymentAttemptId)"
+  ).catch((error) => {
+    if (error.code !== "ER_DUP_KEYNAME") throw error;
   });
   await pool.query("UPDATE orders SET payableAmount = totalAmount WHERE payableAmount IS NULL");
   await ensureColumns("users", {
@@ -572,6 +616,35 @@ var initializeSchema = async () => {
     dateOfBirth: "DATE NULL",
     referralCode: "VARCHAR(64) NOT NULL DEFAULT ''"
   });
+  await ensureColumns("stock_requirements", {
+    id: "VARCHAR(64) NULL",
+    productId: "VARCHAR(191) NOT NULL DEFAULT ''",
+    productName: "VARCHAR(255) NOT NULL DEFAULT ''",
+    productSku: "VARCHAR(191) NOT NULL DEFAULT ''",
+    productSlug: "VARCHAR(255) NOT NULL DEFAULT ''",
+    customerName: "VARCHAR(255) NOT NULL DEFAULT ''",
+    customerEmail: "VARCHAR(254) NOT NULL DEFAULT ''",
+    customerPhone: "VARCHAR(32) NOT NULL DEFAULT ''",
+    quantity: "INT UNSIGNED NOT NULL DEFAULT 1",
+    notes: "TEXT NULL",
+    status: "VARCHAR(32) NOT NULL DEFAULT 'New'",
+    createdAt: "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP",
+    updatedAt: "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"
+  });
+  const [stockRequirementIdColumns] = await pool.execute(
+    `SELECT COLUMN_TYPE, IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'stock_requirements' AND COLUMN_NAME = 'id'`
+  );
+  const stockRequirementId = stockRequirementIdColumns[0];
+  if (!stockRequirementId) {
+    throw new Error("The stock_requirements table is missing its id column after schema repair.");
+  }
+  if (stockRequirementId.IS_NULLABLE === "YES" || stockRequirementId.COLUMN_TYPE.toLowerCase() !== "varchar(64)") {
+    await pool.query(
+      "UPDATE stock_requirements SET id = UUID() WHERE id IS NULL OR id = ''"
+    );
+    await pool.query("ALTER TABLE stock_requirements MODIFY COLUMN id VARCHAR(64) NOT NULL");
+  }
   await ensureColumns("saved_invoices", {
     status: "VARCHAR(16) NOT NULL DEFAULT 'saved'"
   });
@@ -811,7 +884,7 @@ var connectDB = async () => {
 var db_default = connectDB;
 
 // backend/src/app.js
-var import_express14 = __toESM(require("express"), 1);
+var import_express15 = __toESM(require("express"), 1);
 var import_cors = __toESM(require("cors"), 1);
 var import_helmet = __toESM(require("helmet"), 1);
 var import_morgan = __toESM(require("morgan"), 1);
@@ -1126,28 +1199,27 @@ var generateAdminAccessToken = (adminId) => import_jsonwebtoken.default.sign(
   process.env.JWT_ACCESS_SECRET || "fallback_access_secret_1234567890",
   { expiresIn: "15m" }
 );
-var generateRefreshToken = (userId) => {
+var generateRefreshToken = (userId, tokenType = "customer") => {
   return import_jsonwebtoken.default.sign(
-    { id: userId },
+    { id: userId, tokenType },
     process.env.JWT_REFRESH_SECRET || "fallback_refresh_secret_1234567890",
     { expiresIn: "7d" }
   );
 };
+var refreshCookieOptions = () => ({
+  expires: new Date(Date.now() + 7 * 24 * 60 * 60 * 1e3),
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: process.env.NODE_ENV === "production" ? "none" : "lax"
+});
 var sendTokenResponse = (user, statusCode, res) => {
   const accessToken = generateAccessToken(user._id);
   const refreshToken = generateRefreshToken(user._id);
-  const cookieOptions = {
-    expires: new Date(Date.now() + 7 * 24 * 60 * 60 * 1e3),
-    // 7 days
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax"
-  };
   const userObj = user.toObject();
   delete userObj.password;
   delete userObj.resetPasswordToken;
   delete userObj.resetPasswordExpire;
-  res.status(statusCode).cookie("refreshToken", refreshToken, cookieOptions).json({
+  res.status(statusCode).cookie("refreshToken", refreshToken, refreshCookieOptions()).json({
     success: true,
     accessToken,
     user: userObj
@@ -1156,7 +1228,8 @@ var sendTokenResponse = (user, statusCode, res) => {
 var sendAdminTokenResponse = (admin2, statusCode, res) => {
   const user = admin2.toObject();
   delete user.password;
-  res.status(statusCode).json({
+  const refreshToken = generateRefreshToken(admin2.id, "admin");
+  res.status(statusCode).cookie("refreshToken", refreshToken, refreshCookieOptions()).json({
     success: true,
     accessToken: generateAdminAccessToken(admin2.id),
     user
@@ -1172,7 +1245,7 @@ var import_node_crypto2 = require("node:crypto");
 var import_bcryptjs3 = __toESM(require("bcryptjs"), 1);
 init_emailService();
 var CHALLENGE_TTL_MS = 10 * 60 * 1e3;
-var OTP_AUTH_ENABLED = process.env.OTP_AUTH_ENABLED === "true";
+var isOtpEnabledForPurpose = (purpose) => purpose === "admin-login" ? process.env.ADMIN_OTP_AUTH_ENABLED === "true" : process.env.OTP_AUTH_ENABLED === "true";
 var normalizeOtpPhone = (value) => {
   let digits = String(value || "").replace(/\D/g, "");
   if (digits.startsWith("0")) digits = digits.slice(1);
@@ -1186,10 +1259,10 @@ var getConfig = () => {
   if (!authKey || !templateId) throw new Error("MSG91 OTP is not configured. Set MSG91_AUTH_KEY and MSG91_OTP_TEMPLATE_ID.");
   return { authKey, templateId };
 };
-var sendOtpToBothChannels = async ({ authKey, templateId, mobile, email, otp }) => {
-  if (!OTP_AUTH_ENABLED) throw new Error("OTP verification is currently disabled.");
-  if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) {
-    throw new Error("Email OTP is not configured. Set SMTP_HOST, SMTP_USER, and SMTP_PASS.");
+var sendOtpToBothChannels = async ({ authKey, templateId, mobile, email, otp, purpose }) => {
+  if (!isOtpEnabledForPurpose(purpose)) throw new Error("OTP verification is currently disabled.");
+  if (process.env.EMAIL_ENABLED !== "true" || !process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) {
+    throw new Error("Set EMAIL_ENABLED=true and configure SMTP_HOST, SMTP_USER, and SMTP_PASS for email OTP delivery.");
   }
   const url = new URL("https://control.msg91.com/api/v5/otp");
   url.searchParams.set("template_id", templateId);
@@ -1208,6 +1281,7 @@ var sendOtpToBothChannels = async ({ authKey, templateId, mobile, email, otp }) 
     text: `Your IT SAATHI verification code is ${otp}. It expires in 10 minutes. If you did not request this, please ignore this email.`,
     html: `<p>Your IT SAATHI verification code is:</p><p style="font-size:28px;font-weight:bold;letter-spacing:8px">${otp}</p><p>This code expires in 10 minutes. If you did not request this, please ignore this email.</p>`
   });
+  if (emailResult?.disabled) throw new Error("Email OTP is disabled. Set EMAIL_ENABLED=true to deliver OTP by email.");
   if (emailResult?.error) throw new Error(`Could not send OTP email: ${emailResult.error}`);
 };
 var beginOtpChallenge = async ({ phone, email, purpose, payload }) => {
@@ -1216,7 +1290,7 @@ var beginOtpChallenge = async ({ phone, email, purpose, payload }) => {
   const normalizedEmail = String(email || "").trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) throw new Error("A valid email address is required for OTP verification.");
   const otp = String((0, import_node_crypto2.randomInt)(1e5, 1e6));
-  await sendOtpToBothChannels({ authKey, templateId, mobile, email: normalizedEmail, otp });
+  await sendOtpToBothChannels({ authKey, templateId, mobile, email: normalizedEmail, otp, purpose });
   const challengeId = (0, import_node_crypto2.randomUUID)();
   const expiresAtMs = Date.now() + CHALLENGE_TTL_MS;
   const otpHash = await import_bcryptjs3.default.hash(otp, 10);
@@ -1285,7 +1359,14 @@ var resendOtpChallenge = async (challengeId, purpose) => {
   }
   const { authKey, templateId } = getConfig();
   const otp = String((0, import_node_crypto2.randomInt)(1e5, 1e6));
-  await sendOtpToBothChannels({ authKey, templateId, mobile: challenge.mobile, email: challenge.email, otp });
+  await sendOtpToBothChannels({
+    authKey,
+    templateId,
+    mobile: challenge.mobile,
+    email: challenge.email,
+    otp,
+    purpose
+  });
   const otpHash = await import_bcryptjs3.default.hash(otp, 10);
   await query("UPDATE otp_challenges SET otpHash = ? WHERE id = ?", [otpHash, id]);
   return { message: `A new OTP has been sent to ${challenge.mobile} and ${challenge.email}.` };
@@ -1293,8 +1374,7 @@ var resendOtpChallenge = async (challengeId, purpose) => {
 
 // backend/src/controllers/authController.js
 var import_bcryptjs4 = __toESM(require("bcryptjs"), 1);
-var OTP_AUTH_ENABLED2 = process.env.OTP_AUTH_ENABLED === "true";
-var EMAIL_SYSTEM_ENABLED2 = process.env.EMAIL_ENABLED === "true";
+var isEmailSystemEnabled = () => process.env.EMAIL_ENABLED === "true";
 var otpDisabledResponse = (res) => res.status(410).json({ success: false, message: "OTP verification is currently disabled." });
 var registerUser = asyncHandler_default(async (req, res) => {
   const {
@@ -1324,7 +1404,7 @@ var registerUser = asyncHandler_default(async (req, res) => {
   const startingStatus = role === "wholesaler" ? "PendingApproval" : "Active";
   const passwordHash = await import_bcryptjs4.default.hash(password, await import_bcryptjs4.default.genSalt(10));
   const payload = { name, email, password: passwordHash, passwordIsHashed: true, phone, companyName, panNumber, gstin, dateOfBirth, referralCode, address, city, state, area, pincode, role, startingStatus };
-  if (!OTP_AUTH_ENABLED2) {
+  if (!isOtpEnabledForPurpose("register")) {
     const user = await User_default.create({
       name,
       email,
@@ -1347,7 +1427,7 @@ var registerUser = asyncHandler_default(async (req, res) => {
   res.status(200).json({ success: true, otpRequired: true, ...challenge, message: "Verification code sent to your mobile number and email address." });
 });
 var verifyLoginOtp = asyncHandler_default(async (req, res) => {
-  if (!OTP_AUTH_ENABLED2) return otpDisabledResponse(res);
+  if (!isOtpEnabledForPurpose("login")) return otpDisabledResponse(res);
   const { challengeId, otp } = req.body;
   const challenge = await verifyOtpChallenge(challengeId, otp, "login");
   if (!challenge) return res.status(400).json({ success: false, message: "OTP is invalid, expired, or the request has expired." });
@@ -1367,7 +1447,7 @@ var adminLoginUser = asyncHandler_default(async (req, res) => {
   if (user.isBlocked || user.status !== "Active") {
     return res.status(403).json({ success: false, message: "This staff account is suspended." });
   }
-  if (!OTP_AUTH_ENABLED2) return sendAdminTokenResponse(user, 200, res);
+  if (!isOtpEnabledForPurpose("admin-login")) return sendAdminTokenResponse(user, 200, res);
   if (!user.phone) {
     return res.status(400).json({ success: false, message: "No mobile number is saved on this staff profile. Ask an administrator to add one." });
   }
@@ -1388,7 +1468,7 @@ var adminLoginUser = asyncHandler_default(async (req, res) => {
   res.status(200).json({ success: true, otpRequired: true, ...challenge, message: "Verification code sent to the mobile number and email saved on this staff profile." });
 });
 var verifyAdminLoginOtp = asyncHandler_default(async (req, res) => {
-  if (!OTP_AUTH_ENABLED2) return otpDisabledResponse(res);
+  if (!isOtpEnabledForPurpose("admin-login")) return otpDisabledResponse(res);
   const { challengeId, otp } = req.body;
   const challenge = await verifyOtpChallenge(challengeId, otp, "admin-login");
   if (!challenge) return res.status(400).json({ success: false, message: "OTP is invalid, expired, or the request has expired." });
@@ -1404,7 +1484,7 @@ var verifyAdminLoginOtp = asyncHandler_default(async (req, res) => {
   sendAdminTokenResponse(user, 200, res);
 });
 var resendLoginOtp = asyncHandler_default(async (req, res) => {
-  if (!OTP_AUTH_ENABLED2) return otpDisabledResponse(res);
+  if (!isOtpEnabledForPurpose(purpose)) return otpDisabledResponse(res);
   const { challengeId, purpose } = req.body || {};
   if (!["admin-login", "login", "register"].includes(String(purpose || ""))) {
     return res.status(400).json({ success: false, message: "Invalid OTP request." });
@@ -1413,7 +1493,7 @@ var resendLoginOtp = asyncHandler_default(async (req, res) => {
   return res.status(200).json({ success: true, message: result.message });
 });
 var verifyRegistrationOtp = asyncHandler_default(async (req, res) => {
-  if (!OTP_AUTH_ENABLED2) return otpDisabledResponse(res);
+  if (!isOtpEnabledForPurpose("register")) return otpDisabledResponse(res);
   const { challengeId, otp } = req.body;
   const challenge = await verifyOtpChallenge(challengeId, otp, "register");
   if (!challenge) return res.status(400).json({ success: false, message: "OTP is invalid, expired, or the request has expired." });
@@ -1464,7 +1544,7 @@ var loginUser = asyncHandler_default(async (req, res) => {
       message: "This account has been blocked. Please contact support."
     });
   }
-  if (!OTP_AUTH_ENABLED2) return sendTokenResponse(user, 200, res);
+  if (!isOtpEnabledForPurpose("login")) return sendTokenResponse(user, 200, res);
   let challenge;
   try {
     challenge = await beginOtpChallenge({ phone: user.phone, email: user.email, purpose: "login", payload: { userId: user.id || user._id } });
@@ -1492,20 +1572,17 @@ var refreshAccessToken = asyncHandler_default(async (req, res) => {
     res.status(401);
     throw new Error("Refresh token is invalid or expired");
   }
-  const user = await User_default.findById(decoded.id);
+  const isAdminToken = decoded.tokenType === "admin";
+  const user = isAdminToken ? await AdminUser_default.findById(decoded.id) : await User_default.findById(decoded.id);
   if (!user) {
     res.status(401);
     throw new Error("User associated with token not found");
   }
-  if (user.isBlocked) {
+  if (user.isBlocked || isAdminToken && (user.status !== "Active" || !["admin", "manager", "staff"].includes(String(user.role || "").toLowerCase()))) {
     res.status(403);
-    throw new Error("Account blocked, cannot refresh session");
+    throw new Error("Account is inactive and cannot refresh session");
   }
-  const accessToken = import_jsonwebtoken2.default.sign(
-    { id: user._id },
-    process.env.JWT_ACCESS_SECRET || "fallback_access_secret_1234567890",
-    { expiresIn: "15m" }
-  );
+  const accessToken = isAdminToken ? generateAdminAccessToken(user.id) : generateAccessToken(user._id);
   res.status(200).json({
     success: true,
     accessToken
@@ -1578,7 +1655,7 @@ var updateProfile = asyncHandler_default(async (req, res) => {
   });
 });
 var forgotPassword = asyncHandler_default(async (req, res) => {
-  if (!EMAIL_SYSTEM_ENABLED2) {
+  if (!isEmailSystemEnabled()) {
     return res.status(410).json({
       success: false,
       message: "Email password reset is currently disabled."
@@ -1797,6 +1874,9 @@ var createCustomer = asyncHandler_default(async (req, res) => {
   }
 });
 var updateCustomer = asyncHandler_default(async (req, res) => {
+  if (String(req.user.role || "").toLowerCase() !== "admin" && req.body?.role === "admin") {
+    return res.status(403).json({ success: false, message: "Only an administrator can assign the admin customer role." });
+  }
   if (Object.prototype.hasOwnProperty.call(req.body || {}, "cashbackBalance")) {
     return res.status(400).json({
       success: false,
@@ -1859,6 +1939,9 @@ var importCustomers = asyncHandler_default(async (req, res) => {
   const input = req.body?.users;
   if (!Array.isArray(input) || input.length === 0 || input.length > 500) {
     return res.status(400).json({ success: false, message: "users must be a non-empty array of at most 500 records" });
+  }
+  if (String(req.user.role || "").toLowerCase() !== "admin" && input.some((entry) => normalizeImportedCustomerRole(entry?.role) === "admin")) {
+    return res.status(403).json({ success: false, message: "Only an administrator can import admin customer roles." });
   }
   for (let index = 0; index < input.length; index += 1) {
     const validationError = validateCustomer(input[index], { creating: true, importing: true });
@@ -1998,7 +2081,7 @@ var registerValidator = [
   (0, import_express_validator2.body)("panNumber").optional({ checkFalsy: true }).trim().matches(/^[A-Z]{5}[0-9]{4}[A-Z]$/i).withMessage("Please provide a valid PAN number"),
   (0, import_express_validator2.body)("gstin").optional({ checkFalsy: true }).trim().matches(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/i).withMessage("Please provide a valid GSTIN"),
   (0, import_express_validator2.body)("dateOfBirth").optional({ checkFalsy: true }).isISO8601({ strict: true, strictSeparator: true }).withMessage("Please provide a valid date of birth").bail().custom((value) => new Date(value) <= /* @__PURE__ */ new Date()).withMessage("Date of birth cannot be in the future"),
-  (0, import_express_validator2.body)("referralCode").trim().notEmpty().withMessage("Referral code is required").bail().isLength({ max: 64 }).withMessage("Referral code cannot exceed 64 characters"),
+  (0, import_express_validator2.body)("referralCode").optional({ checkFalsy: true }).trim().isLength({ max: 64 }).withMessage("Referral code cannot exceed 64 characters"),
   (0, import_express_validator2.body)("address").trim().notEmpty().withMessage("Address is required").isLength({ max: 500 }).withMessage("Address cannot exceed 500 characters"),
   (0, import_express_validator2.body)("state").trim().notEmpty().withMessage("State is required").isLength({ max: 100 }).withMessage("State cannot exceed 100 characters"),
   (0, import_express_validator2.body)("city").trim().notEmpty().withMessage("City is required").isLength({ max: 100 }).withMessage("City cannot exceed 100 characters"),
@@ -2093,10 +2176,10 @@ router.post("/reset-password/:token", authLimiter, resetPasswordValidator, reset
 router.get("/me", protect, customerOnly, getMe);
 router.put("/profile", protect, customerOnly, updateProfileValidator, updateProfile);
 router.get("/users", protect, adminOrManager, getUsers);
-router.post("/users/import", protect, adminOnly, importCustomers);
+router.post("/users/import", protect, adminOrManager, importCustomers);
 router.post("/users", protect, adminOnly, createCustomer);
 router.delete("/users", protect, adminOnly, deleteCustomers);
-router.put("/users/:id", protect, adminOnly, updateCustomer);
+router.put("/users/:id", protect, adminOrManager, updateCustomer);
 router.delete("/users/:id", protect, adminOnly, deleteCustomer);
 var authRoutes_default = router;
 
@@ -2131,6 +2214,46 @@ var deleteByProductSlug = async (productSlug) => {
   await query("DELETE FROM product_images WHERE productSlug = ?", [productSlug]);
 };
 var ProductImage_default = { find, upsertByProductSlug, deleteByProductSlug };
+
+// backend/src/utils/storefrontProduct.js
+var getWholesalePrice = (product) => {
+  const purchaseRate = Number(product.purchaseRate ?? product.purchase_rate);
+  const supplierMargin = Number(product.supplierMargin ?? product.supplier_margin);
+  if (Number.isFinite(purchaseRate) && purchaseRate > 0 && Number.isFinite(supplierMargin)) {
+    const calculatedSalePrice = Math.round(purchaseRate * (1 + supplierMargin / 100));
+    if (calculatedSalePrice > 0) return calculatedSalePrice;
+  }
+  const salePrice = Number(product.salePrice ?? product.sale_price);
+  if (Number.isFinite(salePrice) && salePrice > 0) return salePrice;
+  const price = Number(product.price);
+  return Number.isFinite(price) ? price : 0;
+};
+var toStorefrontProduct = (product, showWholesalePrice = false) => {
+  const wholesalePrice = getWholesalePrice(product);
+  const configuredRetailPrice = Number(product.retailPrice ?? product.retail_price);
+  const hasRetailPercentage = product.retailPercentage !== void 0 && product.retailPercentage !== null || product.retail_percentage !== void 0 && product.retail_percentage !== null;
+  const retailPercentage = Number(product.retailPercentage ?? product.retail_percentage);
+  const calculatedRetailPrice = hasRetailPercentage && Number.isFinite(wholesalePrice) && wholesalePrice > 0 && Number.isFinite(retailPercentage) ? Math.round(wholesalePrice * (1 + retailPercentage / 100)) : NaN;
+  const retailPrice = Number.isFinite(calculatedRetailPrice) && calculatedRetailPrice > 0 ? calculatedRetailPrice : Number.isFinite(configuredRetailPrice) && configuredRetailPrice > 0 ? configuredRetailPrice : wholesalePrice;
+  const publicProduct = { ...product };
+  [
+    "purchaseRate",
+    "supplierMargin",
+    "retailPercentage",
+    "salePrice",
+    "retailPrice",
+    "purchase_rate",
+    "supplier_margin",
+    "retail_percentage",
+    "sale_price",
+    "retail_price"
+  ].forEach((field) => delete publicProduct[field]);
+  return {
+    ...publicProduct,
+    price: showWholesalePrice ? wholesalePrice : retailPrice,
+    retailPrice
+  };
+};
 
 // backend/src/routes/productRoutes.js
 var initialProducts = [];
@@ -2247,6 +2370,7 @@ var readSharedCatalog = async () => {
   return readFileCatalog();
 };
 var getOrderableProducts = async () => (await readSharedCatalog()).filter(isProductActive);
+var findSharedProductById = async (id) => (await readSharedCatalog()).find((product) => String(product.id) === String(id)) || null;
 var writeSharedCatalog = (products) => {
   if (!Array.isArray(products)) return false;
   try {
@@ -2263,8 +2387,14 @@ var syncDatabaseCatalog = async (products) => {
     await connection.beginTransaction();
     for (const product of products) {
       const price = Number(product.price);
+      const retailPercentage = product.retailPercentage === void 0 || product.retailPercentage === null ? 0 : Number(product.retailPercentage);
       if (!Number.isFinite(price) || price < 0) {
         throw new Error(`Product ${product.id} has an invalid price`);
+      }
+      if (!Number.isFinite(retailPercentage) || retailPercentage < -99.99 || retailPercentage > 999999.99) {
+        const error = new Error(`Product ${product.id} has an invalid retail percentage`);
+        error.statusCode = 400;
+        throw error;
       }
       const stockProvided = Object.prototype.hasOwnProperty.call(product, "stock");
       const stock = stockProvided ? Number(product.stock) : 0;
@@ -2348,7 +2478,7 @@ var syncDatabaseCatalog = async (products) => {
           product.oldPrice ?? product.old_price ?? null,
           product.purchaseRate ?? null,
           Number(product.supplierMargin) || 0,
-          Number(product.retailPercentage) || 0,
+          retailPercentage,
           product.salePrice ?? null,
           product.retailPrice ?? null,
           Math.max(1, Number(product.minSaleQty) || 1),
@@ -2401,6 +2531,10 @@ var syncDatabaseCatalog = async (products) => {
   }
 };
 var router2 = import_express2.default.Router();
+var optionalProtect = (req, res, next) => {
+  if (!req.headers.authorization) return next();
+  return protect(req, res, next);
+};
 var fileFilter = (req, file, cb) => {
   const allowedTypes = /jpeg|jpg|png|webp|gif|svg/;
   const mimetype = allowedTypes.test(file.mimetype);
@@ -2483,12 +2617,12 @@ router2.get("/categories", async (req, res) => {
     });
   }
 });
-router2.get("/featured", async (req, res) => {
+router2.get("/featured", optionalProtect, async (req, res) => {
   try {
     const imageMap = await getImageMap();
     const liveProducts = await readSharedCatalog();
     const featured = liveProducts.filter(isCustomerVisible).filter((p) => p.section === "featured" || p.badge === "Popular" || p.badge === "Best Seller").slice(0, 12).map((p) => ({
-      ...p,
+      ...toStorefrontProduct(p, req.authType === "customer"),
       image: imageMap[p.slug] || p.image || null
     }));
     res.status(200).json({
@@ -2613,7 +2747,7 @@ router2.put("/:id", protect, adminOrManager, async (req, res) => {
     });
   }
 });
-router2.get("/", async (req, res) => {
+router2.get("/", optionalProtect, async (req, res) => {
   try {
     const { search, category, section, badge, limit = 50, page = 1 } = req.query;
     const imageMap = await getImageMap();
@@ -2640,7 +2774,7 @@ router2.get("/", async (req, res) => {
     const parsedPage = Math.max(parseInt(page, 10) || 1, 1);
     const startIndex = (parsedPage - 1) * parsedLimit;
     const paginated = filtered.slice(startIndex, startIndex + parsedLimit).map((p) => ({
-      ...p,
+      ...toStorefrontProduct(p, req.authType === "customer"),
       image: imageMap[p.slug] || p.image || null
     }));
     res.status(200).json({
@@ -2675,7 +2809,7 @@ router2.get("/admin", protect, adminOrManager, async (req, res) => {
     });
   }
 });
-router2.get("/:idOrSlug", async (req, res) => {
+router2.get("/:idOrSlug", optionalProtect, async (req, res) => {
   try {
     const { idOrSlug } = req.params;
     const imageMap = await getImageMap();
@@ -2698,7 +2832,7 @@ router2.get("/:idOrSlug", async (req, res) => {
     res.status(200).json({
       success: true,
       product: {
-        ...product,
+        ...toStorefrontProduct(product, req.authType === "customer"),
         image: imageMap[product.slug] || product.image || null
       }
     });
@@ -2743,6 +2877,7 @@ var mapOrder = (row, includePrivateNote = true) => {
     _id: row.id,
     items: parseItems(row.items),
     totalAmount: Number(row.totalAmount),
+    gstRate: row.gstRate == null ? null : Number(row.gstRate),
     payableAmount: row.payableAmount == null ? Number(row.totalAmount) : Number(row.payableAmount),
     walletUsed: Number(row.walletUsed) || 0,
     cashbackReward: Number(row.cashbackReward) || 0,
@@ -2763,6 +2898,13 @@ var findById2 = async (id) => {
   );
   return rows[0] ? mapOrder(rows[0]) : null;
 };
+var findByPaymentAttemptId = async (paymentAttemptId) => {
+  const [rows] = await query(
+    "SELECT * FROM orders WHERE paymentAttemptId = ? LIMIT 1",
+    [String(paymentAttemptId)]
+  );
+  return rows[0] ? mapOrder(rows[0]) : null;
+};
 var create2 = async (data) => {
   const id = (0, import_crypto5.randomBytes)(12).toString("hex");
   const connection = await getPool().getConnection();
@@ -2771,6 +2913,16 @@ var create2 = async (data) => {
   let paymentMethod = data.paymentMethod || "COD";
   try {
     await connection.beginTransaction();
+    if (data.paymentAttemptId) {
+      const [existingOrders] = await connection.execute(
+        "SELECT * FROM orders WHERE paymentAttemptId = ? LIMIT 1",
+        [String(data.paymentAttemptId)]
+      );
+      if (existingOrders[0]) {
+        await connection.commit();
+        return mapOrder(existingOrders[0]);
+      }
+    }
     if (data.walletUserId) {
       const [users] = await connection.execute(
         "SELECT email, cashbackBalance FROM users WHERE id = ? LIMIT 1 FOR UPDATE",
@@ -2789,9 +2941,10 @@ var create2 = async (data) => {
       `INSERT INTO orders
         (id, orderId, customerName, customerEmail, customerPhone, alternatePhone, shippingAddress,
          nearestLandmark, shippingArea, shippingState, shippingPincode,
-         items, totalAmount, payableAmount, walletUsed, cashbackReward, status, paymentMethod,
-         couponApplied, trackingNumber, privateNote, whatsappOptIn)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         items, totalAmount, gstRate, payableAmount, walletUsed, cashbackReward, status, paymentMethod,
+         couponApplied, trackingNumber, privateNote, whatsappOptIn, paymentStatus,
+         razorpayOrderId, razorpayPaymentId, paymentAttemptId)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         data.orderId,
@@ -2806,6 +2959,7 @@ var create2 = async (data) => {
         data.shippingPincode,
         JSON.stringify(data.items),
         Number(data.totalAmount),
+        data.gstRate == null ? null : Number(data.gstRate),
         payableAmount,
         walletUsed,
         Number(data.cashbackReward) || 0,
@@ -2814,7 +2968,11 @@ var create2 = async (data) => {
         data.couponApplied || null,
         data.trackingNumber || null,
         data.privateNote || null,
-        data.whatsappOptIn ? 1 : 0
+        data.whatsappOptIn ? 1 : 0,
+        data.paymentStatus || (payableAmount === 0 && walletUsed > 0 ? "Paid" : "Unpaid"),
+        data.razorpayOrderId || null,
+        data.razorpayPaymentId || null,
+        data.paymentAttemptId || null
       ]
     );
     if (walletUsed > 0 && data.walletUserId) {
@@ -2960,6 +3118,15 @@ var updateStatus = async (id, status) => {
   );
   return findById2(id);
 };
+var updatePaymentStatus = async (paymentAttemptId, paymentStatus, razorpayPaymentId) => {
+  await query(
+    `UPDATE orders
+     SET paymentStatus = ?, razorpayPaymentId = COALESCE(?, razorpayPaymentId)
+     WHERE paymentAttemptId = ?`,
+    [paymentStatus, razorpayPaymentId || null, String(paymentAttemptId)]
+  );
+  return findByPaymentAttemptId(paymentAttemptId);
+};
 var deleteById = async (id) => {
   const [result] = await query(
     "DELETE FROM orders WHERE id = ? OR orderId = ?",
@@ -2967,7 +3134,19 @@ var deleteById = async (id) => {
   );
   return result.affectedRows > 0;
 };
-var Order_default = { find: find2, findById: findById2, create: create2, updateStatus, updateDetails, updateShipmozo, markWhatsappSent, upsertMany, deleteById };
+var Order_default = {
+  find: find2,
+  findById: findById2,
+  findByPaymentAttemptId,
+  create: create2,
+  updateStatus,
+  updatePaymentStatus,
+  updateDetails,
+  updateShipmozo,
+  markWhatsappSent,
+  upsertMany,
+  deleteById
+};
 
 // backend/src/models/Wallet.js
 var import_crypto6 = require("crypto");
@@ -3159,6 +3338,13 @@ var Wallet_default = {
   getRecentWalletTransactions
 };
 
+// backend/src/utils/gst.js
+var normalizeGstRate = (value) => {
+  const rate = Number(value);
+  return Number.isFinite(rate) && rate >= 0 && rate <= 100 ? rate : 18;
+};
+var calculateTaxAmount = (taxableAmount, rate) => Math.round(Number(taxableAmount) * normalizeGstRate(rate) / 100);
+
 // backend/src/routes/orderRoutes.js
 var router3 = import_express3.default.Router();
 var protectAdminRoute = async (req, res, next) => {
@@ -3166,12 +3352,11 @@ var protectAdminRoute = async (req, res, next) => {
     adminOrManager(req, res, next);
   });
 };
-var optionalProtect = (req, res, next) => {
-  if (!req.headers.authorization) return next();
-  return protect(req, res, next);
-};
 var calculateVerifiedOrder = async ({ items, couponApplied, submittedTotal }) => {
   const products = await getOrderableProducts();
+  const [stateRows] = await query("SELECT state FROM admin_state WHERE id = 1 LIMIT 1");
+  const state = stateRows.length ? typeof stateRows[0].state === "string" ? JSON.parse(stateRows[0].state) : stateRows[0].state : {};
+  const gstRate = normalizeGstRate(state?.storeSettings?.gstRate ?? 18);
   const verifiedItems = items.map((item, index) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       const error = new Error(`Cart item ${index + 1} is invalid.`);
@@ -3196,14 +3381,12 @@ var calculateVerifiedOrder = async ({ items, couponApplied, submittedTotal }) =>
       name: product.name,
       sku: product.sku || "N/A",
       qty,
-      price: Number(product.price) || 0
+      price: getWholesalePrice(product)
     };
   });
   const subtotal = verifiedItems.reduce((sum, item) => sum + item.price * item.qty, 0);
   let discount = 0;
   if (couponApplied) {
-    const [rows] = await query("SELECT state FROM admin_state WHERE id = 1 LIMIT 1");
-    const state = rows.length ? typeof rows[0].state === "string" ? JSON.parse(rows[0].state) : rows[0].state : {};
     const coupon = (Array.isArray(state?.coupons) ? state.coupons : []).find((entry) => String(entry?.code || "").trim().toUpperCase() === String(couponApplied).trim().toUpperCase());
     const minPurchase = Number(coupon?.minPurchase) || 0;
     const maxUsage = coupon?.maxUsage === void 0 || coupon?.maxUsage === null || coupon.maxUsage === "" ? null : Number(coupon.maxUsage);
@@ -3222,13 +3405,13 @@ var calculateVerifiedOrder = async ({ items, couponApplied, submittedTotal }) =>
     );
   }
   const discountedSubtotal = Math.max(0, subtotal - discount);
-  const expectedTotal = discountedSubtotal + Math.round(discountedSubtotal * 0.18);
+  const expectedTotal = discountedSubtotal + calculateTaxAmount(discountedSubtotal, gstRate);
   if (Math.abs(expectedTotal - Number(submittedTotal)) > 0.02) {
     const error = new Error("Cart prices changed. Refresh your cart and review the total before paying.");
     error.statusCode = 409;
     throw error;
   }
-  return { items: verifiedItems, totalAmount: expectedTotal };
+  return { items: verifiedItems, totalAmount: expectedTotal, gstRate };
 };
 router3.get("/my-orders", protect, customerOnly, async (req, res) => {
   try {
@@ -3247,7 +3430,7 @@ router3.get("/my-orders", protect, customerOnly, async (req, res) => {
     });
   }
 });
-router3.post("/", optionalProtect, async (req, res) => {
+router3.post("/", protect, customerOnly, async (req, res) => {
   try {
     const {
       customerName,
@@ -3266,6 +3449,12 @@ router3.post("/", optionalProtect, async (req, res) => {
       whatsappOptIn = false,
       useWallet = false
     } = req.body;
+    if (String(req.user.email || "").trim().toLowerCase() !== String(customerEmail || "").trim().toLowerCase()) {
+      return res.status(403).json({
+        success: false,
+        message: "Use the email address linked to your signed-in customer account."
+      });
+    }
     const phoneDigits = String(customerPhone || "").replace(/\D/g, "");
     const alternatePhoneDigits = String(alternatePhone || "").replace(/\D/g, "");
     if (!String(customerName || "").trim() || !String(customerEmail || "").trim() || phoneDigits.length < 10 || phoneDigits.length > 15 || alternatePhoneDigits && (alternatePhoneDigits.length < 10 || alternatePhoneDigits.length > 15) || !String(shippingAddress || "").trim() || !/^\d{6}$/.test(String(shippingPincode || "").trim()) || !String(shippingArea || "").trim() || String(shippingArea).length > 150 || !String(shippingState || "").trim() || String(shippingState).length > 100 || String(nearestLandmark || "").length > 255 || !Array.isArray(items) || items.length === 0 || items.length > 100 || typeof whatsappOptIn !== "boolean" || typeof useWallet !== "boolean" || !Number.isFinite(Number(totalAmount)) || Number(totalAmount) <= 0 || couponApplied !== void 0 && couponApplied !== null && (typeof couponApplied !== "string" || couponApplied.length > 128)) {
@@ -3302,7 +3491,7 @@ router3.post("/", optionalProtect, async (req, res) => {
     const newOrder = await Order_default.create({
       orderId,
       customerName,
-      customerEmail: String(customerEmail).trim().toLowerCase(),
+      customerEmail: String(req.user.email).trim().toLowerCase(),
       customerPhone,
       alternatePhone: String(alternatePhone || "").trim() || null,
       shippingAddress: String(shippingAddress).trim(),
@@ -3312,6 +3501,7 @@ router3.post("/", optionalProtect, async (req, res) => {
       shippingPincode: String(shippingPincode).trim(),
       items: orderItems,
       totalAmount: orderTotal,
+      gstRate: verified.gstRate,
       paymentMethod: paymentMethod || "COD",
       couponApplied: couponApplied ? couponApplied.trim().toUpperCase() : null,
       whatsappOptIn,
@@ -3485,7 +3675,9 @@ router3.delete("/:id", protectAdminRoute, async (req, res) => {
 });
 router3.post("/invoice/email", protectAdminRoute, async (req, res) => {
   try {
-    const { to, customerName, invoiceNumber, totalAmount, items } = req.body;
+    const { to, customerName, invoiceNumber, totalAmount, invoiceTotal, walletUsed, items } = req.body;
+    const walletApplied = Math.max(0, Number(walletUsed) || 0);
+    const orderTotal = Math.max(0, Number(invoiceTotal) || Number(totalAmount) + walletApplied);
     if (!to) {
       return res.status(400).json({
         success: false,
@@ -3499,7 +3691,7 @@ router3.post("/invoice/email", protectAdminRoute, async (req, res) => {
       subject: `IT SAATHI - Tax Invoice #${invoiceNumber || "INV"}`,
       text: `Hello ${customerName || "Customer"},
 
-Please find details for Tax Invoice #${invoiceNumber || "INV"}. Total Amount: \u20B9${totalAmount}.
+Please find details for Tax Invoice #${invoiceNumber || "INV"}. Order total: \u20B9${orderTotal}.${walletApplied > 0 ? ` Wallet applied: \u20B9${walletApplied}.` : ""} Final amount due: \u20B9${totalAmount}.
 
 Thank you for choosing IT SAATHI.`,
       html: `
@@ -3507,7 +3699,9 @@ Thank you for choosing IT SAATHI.`,
           <h2 style="color: #0066cc;">IT SAATHI - Tax Invoice</h2>
           <p>Hello <strong>${customerName || "Customer"}</strong>,</p>
           <p>Your invoice <strong>#${invoiceNumber || "INV"}</strong> has been processed.</p>
-          <p><strong>Total Amount:</strong> \u20B9${totalAmount}</p>
+          <p><strong>Order total:</strong> \u20B9${orderTotal}</p>
+          ${walletApplied > 0 ? `<p><strong>Wallet applied:</strong> -\u20B9${walletApplied}</p>` : ""}
+          <p><strong>Final amount due:</strong> \u20B9${totalAmount}</p>
           ${itemsListHtml ? `<ul>${itemsListHtml}</ul>` : ""}
           <p>Thank you for partnering with IT SAATHI!</p>
         </div>
@@ -3861,6 +4055,26 @@ router6.get("/content", async (req, res) => {
         instagram: {
           profileUrl: validInstagramUrl(storeSettings.instagramProfileUrl),
           postUrls: (Array.isArray(storeSettings.instagramPostUrls) ? storeSettings.instagramPostUrls : []).map(validInstagramUrl).filter((url) => url && /\/(p|reel|tv)\//i.test(new URL(url).pathname))
+        },
+        settings: {
+          storeName: String(storeSettings.storeName || "IT SAATHI"),
+          gstRate: Number(storeSettings.gstRate ?? 18),
+          storePhone: String(storeSettings.storePhone || ""),
+          storeEmail: String(storeSettings.storeEmail || ""),
+          whatsappNumber: String(storeSettings.whatsappNumber || storeSettings.storePhone || ""),
+          supportHours: String(storeSettings.supportHours || ""),
+          storeAddress: String(storeSettings.storeAddress || ""),
+          storeGstin: String(storeSettings.storeGstin || ""),
+          currencySymbol: String(storeSettings.currencySymbol || "\u20B9"),
+          freeShippingMinimum: Number(storeSettings.freeShippingMinimum ?? 0),
+          codEnabled: storeSettings.codEnabled !== false,
+          showOutOfStock: storeSettings.showOutOfStock !== false,
+          maintenanceMode: Boolean(storeSettings.maintenanceMode),
+          announcementText: String(storeSettings.announcementText || ""),
+          metaTitle: String(storeSettings.metaTitle || ""),
+          metaDescription: String(storeSettings.metaDescription || ""),
+          facebookUrl: String(storeSettings.facebookUrl || ""),
+          youtubeUrl: String(storeSettings.youtubeUrl || "")
         }
       }
     });
@@ -4723,9 +4937,522 @@ router10.post("/orders/:orderId/send", async (req, res) => {
 });
 var aisensyRoutes_default = router10;
 
-// backend/src/routes/staffRoutes.js
+// backend/src/routes/paymentRoutes.js
 var import_express11 = __toESM(require("express"), 1);
+var import_crypto11 = require("crypto");
+
+// backend/src/services/razorpayPaymentService.js
+var import_crypto10 = require("crypto");
+var import_razorpay = __toESM(require("razorpay"), 1);
+var verifyHmacSignature = (payload, signature, secret) => {
+  if (typeof payload !== "string" || typeof signature !== "string" || !secret) return false;
+  const expected = (0, import_crypto10.createHmac)("sha256", secret).update(payload).digest("hex");
+  const received = Buffer.from(signature, "hex");
+  const expectedBuffer = Buffer.from(expected, "hex");
+  return received.length === expectedBuffer.length && (0, import_crypto10.timingSafeEqual)(received, expectedBuffer);
+};
+var getRazorpayClient = () => {
+  const keyId = process.env.RAZORPAY_KEY_ID;
+  const keySecret = process.env.RAZORPAY_KEY_SECRET;
+  if (!keyId || !keySecret) {
+    const error = new Error("Razorpay credentials are not configured on the server.");
+    error.statusCode = 503;
+    throw error;
+  }
+  return new import_razorpay.default({ key_id: keyId, key_secret: keySecret });
+};
+var getRazorpayConfiguration = () => ({
+  configured: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET),
+  keyId: process.env.RAZORPAY_KEY_ID || "",
+  mode: process.env.RAZORPAY_KEY_ID?.startsWith("rzp_live_") ? "live" : "test"
+});
+
+// backend/src/routes/paymentRoutes.js
 var router11 = import_express11.default.Router();
+var protectAdminRoute3 = (req, res, next) => protect(req, res, () => adminOrManager(req, res, next));
+var protectAdminOnlyRoute = (req, res, next) => protect(req, res, () => adminOnly(req, res, next));
+var parseJson2 = (value, fallback = null) => {
+  if (value && typeof value === "object") return value;
+  if (typeof value !== "string") return fallback;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return fallback;
+  }
+};
+var getGatewayStatus = async () => {
+  const [rows] = await query("SELECT enabled FROM payment_gateway_settings WHERE id = 1 LIMIT 1");
+  const configuration = getRazorpayConfiguration();
+  const enabled = rows[0]?.enabled === true || rows[0]?.enabled === 1 || rows[0]?.enabled === "1";
+  return {
+    ...configuration,
+    enabled: enabled && configuration.configured,
+    configured: configuration.configured
+  };
+};
+var addPaymentEvent = async ({ transactionId = null, eventType, source, details = {}, providerEventId = null }) => {
+  try {
+    await query(
+      `INSERT INTO payment_events
+        (id, transactionId, providerEventId, eventType, source, details)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        (0, import_crypto11.randomBytes)(12).toString("hex"),
+        transactionId,
+        providerEventId,
+        eventType,
+        source,
+        JSON.stringify(details)
+      ]
+    );
+    return true;
+  } catch (error) {
+    if (providerEventId && error.code === "ER_DUP_ENTRY") return false;
+    throw error;
+  }
+};
+var findTransaction = async (razorpayOrderId) => {
+  const [rows] = await query(
+    "SELECT * FROM payment_transactions WHERE razorpayOrderId = ? LIMIT 1",
+    [String(razorpayOrderId)]
+  );
+  if (!rows[0]) return null;
+  return { ...rows[0], checkoutData: parseJson2(rows[0].checkoutData, {}) };
+};
+var setFailedPayment = async (transaction, payment, source, providerEventId = null) => {
+  const errorCode = String(payment.error_code || payment.error_reason || "").slice(0, 128) || null;
+  const errorDescription = String(payment.error_description || payment.error_reason || "Payment failed").slice(0, 2e3);
+  await query(
+    `UPDATE payment_transactions
+     SET status = 'failed', razorpayPaymentId = ?, errorCode = ?, errorDescription = ?
+     WHERE id = ? AND status <> 'captured'`,
+    [payment.id || null, errorCode, errorDescription, transaction.id]
+  );
+  await addPaymentEvent({
+    transactionId: transaction.id,
+    eventType: "payment.failed",
+    source,
+    providerEventId,
+    details: {
+      paymentId: payment.id || null,
+      code: errorCode,
+      description: errorDescription,
+      amount: Number(payment.amount) / 100
+    }
+  });
+};
+var matchesTransaction = (transaction, payment) => payment && payment.order_id === transaction.razorpayOrderId && Number(payment.amount) === Math.round(Number(transaction.amount) * 100) && payment.currency === transaction.currency;
+var recordSuccessfulPayment = async (transaction, payment, source, providerEventId = null) => {
+  const paidStatus = payment.status === "captured" ? "Paid" : "Authorized";
+  const currentOrder = await Order_default.findByPaymentAttemptId(transaction.id);
+  let order = currentOrder;
+  if (!order) {
+    const checkout = transaction.checkoutData;
+    try {
+      order = await Order_default.create({
+        ...checkout,
+        orderId: `JIT-${transaction.id.slice(0, 10).toUpperCase()}`,
+        totalAmount: Number(transaction.amount),
+        paymentMethod: "Razorpay",
+        paymentStatus: paidStatus,
+        razorpayOrderId: transaction.razorpayOrderId,
+        razorpayPaymentId: payment.id,
+        paymentAttemptId: transaction.id,
+        status: "Pending"
+      });
+    } catch (error) {
+      if (error.code !== "ER_DUP_ENTRY") throw error;
+      order = await Order_default.findByPaymentAttemptId(transaction.id);
+      if (!order) throw error;
+    }
+  }
+  if (payment.status === "captured" && order.paymentStatus !== "Paid") {
+    order = await Order_default.updatePaymentStatus(transaction.id, "Paid", payment.id);
+  }
+  await query(
+    `UPDATE payment_transactions
+     SET orderId = ?, razorpayPaymentId = ?,
+         status = IF(status = 'captured', status, ?),
+         errorCode = NULL, errorDescription = NULL
+     WHERE id = ?`,
+    [
+      order.orderId,
+      payment.id,
+      payment.status === "captured" ? "captured" : "authorized",
+      transaction.id
+    ]
+  );
+  await addPaymentEvent({
+    transactionId: transaction.id,
+    eventType: payment.status === "captured" ? "payment.captured" : "payment.authorized",
+    source,
+    providerEventId,
+    details: {
+      paymentId: payment.id,
+      orderId: order.orderId,
+      amount: Number(payment.amount) / 100,
+      method: payment.method || null,
+      status: payment.status
+    }
+  });
+  return order;
+};
+var validatePayment = (transaction, payment) => matchesTransaction(transaction, payment) && ["authorized", "captured"].includes(payment.status);
+router11.get("/config", async (req, res) => {
+  try {
+    const status = await getGatewayStatus();
+    return res.status(200).json({
+      success: true,
+      enabled: status.enabled,
+      keyId: status.enabled ? status.keyId : "",
+      currency: "INR"
+    });
+  } catch (error) {
+    console.error("Unable to read Razorpay configuration:", error.message);
+    return res.status(503).json({ success: false, message: "Payment configuration is temporarily unavailable." });
+  }
+});
+router11.post("/checkout", protect, customerOnly, async (req, res) => {
+  try {
+    const status = await getGatewayStatus();
+    if (!status.enabled) {
+      return res.status(503).json({ success: false, message: "Razorpay is not currently enabled." });
+    }
+    const body2 = req.body || {};
+    if (String(req.user.email || "").trim().toLowerCase() !== String(body2.customerEmail || "").trim().toLowerCase()) {
+      return res.status(403).json({
+        success: false,
+        message: "Use the email address linked to your signed-in customer account."
+      });
+    }
+    const phoneDigits = String(body2.customerPhone || "").replace(/\D/g, "");
+    const alternatePhoneDigits = String(body2.alternatePhone || "").replace(/\D/g, "");
+    if (!String(body2.customerName || "").trim() || !String(body2.customerEmail || "").trim() || phoneDigits.length < 10 || phoneDigits.length > 15 || alternatePhoneDigits && (alternatePhoneDigits.length < 10 || alternatePhoneDigits.length > 15) || !String(body2.shippingAddress || "").trim() || !/^\d{6}$/.test(String(body2.shippingPincode || "").trim()) || !String(body2.shippingArea || "").trim() || String(body2.shippingArea).length > 150 || !String(body2.shippingState || "").trim() || String(body2.shippingState).length > 100 || String(body2.nearestLandmark || "").length > 255 || !Array.isArray(body2.items) || body2.items.length === 0 || body2.items.length > 100 || body2.whatsappOptIn !== void 0 && typeof body2.whatsappOptIn !== "boolean" || body2.useWallet !== void 0 && typeof body2.useWallet !== "boolean" || body2.useWallet === true || !Number.isFinite(Number(body2.totalAmount)) || Number(body2.totalAmount) <= 0 || body2.couponApplied !== void 0 && body2.couponApplied !== null && (typeof body2.couponApplied !== "string" || body2.couponApplied.length > 128)) {
+      return res.status(400).json({
+        success: false,
+        message: body2.useWallet ? "Turn off wallet redemption to use Razorpay. Wallet redemption remains available with COD and UPI." : "Please provide valid checkout fields."
+      });
+    }
+    const verified = await calculateVerifiedOrder({
+      items: body2.items,
+      couponApplied: body2.couponApplied,
+      submittedTotal: body2.totalAmount
+    });
+    const totalAmount = Math.round(verified.totalAmount * 100) / 100;
+    const transactionId = (0, import_crypto11.randomBytes)(16).toString("hex");
+    const razorpay = getRazorpayClient();
+    const providerOrder = await razorpay.orders.create({
+      amount: Math.round(totalAmount * 100),
+      currency: "INR",
+      receipt: transactionId,
+      notes: { paymentAttemptId: transactionId }
+    });
+    const checkoutData = {
+      customerName: String(body2.customerName).trim(),
+      customerEmail: String(req.user.email).trim().toLowerCase(),
+      customerPhone: String(body2.customerPhone).trim(),
+      alternatePhone: String(body2.alternatePhone || "").trim() || null,
+      shippingAddress: String(body2.shippingAddress).trim(),
+      nearestLandmark: String(body2.nearestLandmark || "").trim() || null,
+      shippingArea: String(body2.shippingArea).trim(),
+      shippingState: String(body2.shippingState).trim(),
+      shippingPincode: String(body2.shippingPincode).trim(),
+      items: verified.items,
+      totalAmount,
+      gstRate: verified.gstRate,
+      paymentMethod: "Razorpay",
+      couponApplied: body2.couponApplied ? body2.couponApplied.trim().toUpperCase() : null,
+      whatsappOptIn: body2.whatsappOptIn === true
+    };
+    await query(
+      `INSERT INTO payment_transactions
+        (id, razorpayOrderId, customerName, customerEmail, amount, currency, status, checkoutData)
+       VALUES (?, ?, ?, ?, ?, ?, 'created', ?)`,
+      [
+        transactionId,
+        providerOrder.id,
+        checkoutData.customerName,
+        checkoutData.customerEmail,
+        totalAmount,
+        "INR",
+        JSON.stringify(checkoutData)
+      ]
+    );
+    await addPaymentEvent({
+      transactionId,
+      eventType: "checkout.created",
+      source: "checkout",
+      details: { amount: totalAmount, currency: "INR", razorpayOrderId: providerOrder.id }
+    });
+    return res.status(201).json({
+      success: true,
+      payment: {
+        transactionId,
+        orderId: providerOrder.id,
+        amount: providerOrder.amount,
+        currency: providerOrder.currency,
+        keyId: status.keyId,
+        name: checkoutData.customerName,
+        email: checkoutData.customerEmail,
+        phone: checkoutData.customerPhone
+      }
+    });
+  } catch (error) {
+    console.error("Unable to create Razorpay checkout:", error.message);
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.statusCode ? error.message : "Unable to start Razorpay checkout. Please try again."
+    });
+  }
+});
+router11.post("/verify", protect, customerOnly, async (req, res) => {
+  const {
+    razorpay_order_id: razorpayOrderId,
+    razorpay_payment_id: razorpayPaymentId,
+    razorpay_signature: razorpaySignature
+  } = req.body || {};
+  if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
+    return res.status(400).json({ success: false, message: "Razorpay payment verification fields are required." });
+  }
+  try {
+    const transaction = await findTransaction(razorpayOrderId);
+    if (!transaction) return res.status(404).json({ success: false, message: "Payment attempt not found." });
+    if (String(transaction.customerEmail || "").trim().toLowerCase() !== String(req.user.email || "").trim().toLowerCase()) {
+      return res.status(404).json({ success: false, message: "Payment attempt not found." });
+    }
+    const signatureIsValid = verifyHmacSignature(
+      `${razorpayOrderId}|${razorpayPaymentId}`,
+      razorpaySignature,
+      process.env.RAZORPAY_KEY_SECRET
+    );
+    if (!signatureIsValid) {
+      await addPaymentEvent({
+        transactionId: transaction.id,
+        eventType: "verification.rejected",
+        source: "checkout",
+        details: { reason: "invalid_signature" }
+      });
+      return res.status(400).json({ success: false, message: "Payment signature could not be verified." });
+    }
+    const payment = await getRazorpayClient().payments.fetch(razorpayPaymentId);
+    if (!validatePayment(transaction, payment)) {
+      await addPaymentEvent({
+        transactionId: transaction.id,
+        eventType: "verification.rejected",
+        source: "checkout",
+        details: { reason: "payment_details_mismatch", paymentId: razorpayPaymentId }
+      });
+      return res.status(409).json({ success: false, message: "Payment details did not match this order." });
+    }
+    const order = await recordSuccessfulPayment(transaction, payment, "checkout");
+    return res.status(200).json({
+      success: true,
+      message: "Payment verified and order placed.",
+      order
+    });
+  } catch (error) {
+    console.error("Razorpay payment verification failed:", error.message);
+    return res.status(502).json({
+      success: false,
+      message: "Payment verification is temporarily unavailable. Do not retry the payment; refresh your orders shortly."
+    });
+  }
+});
+router11.post("/failure", protect, customerOnly, async (req, res) => {
+  const { transactionId, payment } = req.body || {};
+  if (typeof transactionId !== "string" || !transactionId || !payment || typeof payment !== "object") {
+    return res.status(400).json({ success: false, message: "A payment attempt and failure response are required." });
+  }
+  try {
+    const [rows] = await query("SELECT * FROM payment_transactions WHERE id = ? AND customerEmail = ? LIMIT 1", [
+      transactionId,
+      String(req.user.email || "").trim().toLowerCase()
+    ]);
+    if (!rows[0]) return res.status(404).json({ success: false, message: "Payment attempt not found." });
+    await addPaymentEvent({
+      transactionId: rows[0].id,
+      eventType: "checkout.failure_reported",
+      source: "checkout",
+      details: {
+        paymentId: payment.id || null,
+        code: String(payment.error_code || "").slice(0, 128),
+        description: String(payment.error_description || "").slice(0, 500)
+      }
+    });
+    return res.status(200).json({ success: true });
+  } catch (error) {
+    console.error("Unable to record Razorpay payment failure:", error.message);
+    return res.status(500).json({ success: false, message: "Unable to record payment activity." });
+  }
+});
+router11.post("/cancel", protect, customerOnly, async (req, res) => {
+  const { transactionId } = req.body || {};
+  if (typeof transactionId !== "string" || !transactionId) {
+    return res.status(400).json({ success: false, message: "A payment attempt is required." });
+  }
+  try {
+    const [rows] = await query(
+      `SELECT id FROM payment_transactions
+       WHERE id = ? AND customerEmail = ? AND status = 'created' LIMIT 1`,
+      [transactionId, String(req.user.email || "").trim().toLowerCase()]
+    );
+    if (!rows[0]) return res.status(200).json({ success: true });
+    await query(
+      `UPDATE payment_transactions SET status = 'cancelled'
+       WHERE id = ? AND status = 'created'`,
+      [transactionId]
+    );
+    await addPaymentEvent({
+      transactionId,
+      eventType: "checkout.dismissed",
+      source: "checkout"
+    });
+    return res.status(200).json({ success: true });
+  } catch (error) {
+    console.error("Unable to record Razorpay checkout dismissal:", error.message);
+    return res.status(500).json({ success: false, message: "Unable to record payment activity." });
+  }
+});
+router11.post("/webhook", async (req, res) => {
+  const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+  const signature = req.get("x-razorpay-signature");
+  const providerEventId = req.get("x-razorpay-event-id") || null;
+  if (!webhookSecret) {
+    return res.status(503).json({ success: false, message: "Razorpay webhook secret is not configured." });
+  }
+  if (!Buffer.isBuffer(req.rawBody) || !verifyHmacSignature(req.rawBody.toString("utf8"), signature, webhookSecret)) {
+    return res.status(400).json({ success: false, message: "Invalid Razorpay webhook signature." });
+  }
+  try {
+    if (providerEventId) {
+      const [existingEvents] = await query(
+        "SELECT id FROM payment_events WHERE providerEventId = ? LIMIT 1",
+        [providerEventId]
+      );
+      if (existingEvents[0]) return res.status(200).json({ success: true, duplicate: true });
+    }
+    const eventType = String(req.body?.event || "unknown");
+    const payment = req.body?.payload?.payment?.entity;
+    let transaction = payment?.order_id ? await findTransaction(payment.order_id) : null;
+    if (transaction && eventType === "payment.failed") {
+      if (matchesTransaction(transaction, payment) && payment.status === "failed") {
+        await setFailedPayment(transaction, payment, "webhook", providerEventId);
+      } else {
+        await addPaymentEvent({
+          transactionId: transaction.id,
+          eventType: "webhook.rejected",
+          source: "webhook",
+          providerEventId,
+          details: { reason: "payment_details_mismatch", providerEventType: eventType }
+        });
+      }
+    } else if (transaction && ["payment.authorized", "payment.captured"].includes(eventType)) {
+      if (validatePayment(transaction, payment)) {
+        await recordSuccessfulPayment(transaction, payment, "webhook", providerEventId);
+      } else {
+        await addPaymentEvent({
+          transactionId: transaction.id,
+          eventType: "webhook.rejected",
+          source: "webhook",
+          providerEventId,
+          details: { reason: "payment_details_mismatch", providerEventType: eventType }
+        });
+      }
+    } else {
+      await addPaymentEvent({
+        transactionId: transaction?.id || null,
+        eventType,
+        source: "webhook",
+        providerEventId,
+        details: payment ? {
+          paymentId: payment.id || null,
+          orderId: payment.order_id || null,
+          status: payment.status || null
+        } : {}
+      });
+    }
+    return res.status(200).json({ success: true });
+  } catch (error) {
+    console.error("Unable to process Razorpay webhook:", error.message);
+    return res.status(500).json({ success: false, message: "Unable to process Razorpay webhook." });
+  }
+});
+router11.get("/activity", protectAdminRoute3, async (req, res) => {
+  try {
+    const [payments] = await query(
+      `SELECT id, razorpayOrderId, razorpayPaymentId, orderId, customerName, customerEmail,
+              amount, currency, status, errorCode, errorDescription, createdAt, updatedAt
+       FROM payment_transactions
+       ORDER BY createdAt DESC LIMIT 100`
+    );
+    const [events] = await query(
+      `SELECT id, transactionId, eventType, source, details, createdAt
+       FROM payment_events ORDER BY createdAt DESC LIMIT 200`
+    );
+    const settings = await getGatewayStatus();
+    return res.status(200).json({
+      success: true,
+      settings: {
+        enabled: settings.enabled,
+        configured: settings.configured,
+        mode: settings.mode,
+        keyId: settings.configured ? settings.keyId : "",
+        webhookConfigured: Boolean(process.env.RAZORPAY_WEBHOOK_SECRET)
+      },
+      payments: payments.map((payment) => ({
+        ...payment,
+        amount: Number(payment.amount) || 0
+      })),
+      events: events.map((event) => ({ ...event, details: parseJson2(event.details, {}) }))
+    });
+  } catch (error) {
+    console.error("Unable to load payment activity:", error.message);
+    return res.status(500).json({ success: false, message: "Unable to load payment activity." });
+  }
+});
+router11.put("/settings", protectAdminOnlyRoute, async (req, res) => {
+  if (typeof req.body?.enabled !== "boolean") {
+    return res.status(400).json({ success: false, message: "enabled must be a boolean." });
+  }
+  try {
+    const configuration = getRazorpayConfiguration();
+    if (req.body.enabled && !configuration.configured) {
+      return res.status(409).json({
+        success: false,
+        message: "Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET on the server before enabling payments."
+      });
+    }
+    await query(
+      `INSERT INTO payment_gateway_settings (id, enabled) VALUES (1, ?)
+       ON DUPLICATE KEY UPDATE enabled = VALUES(enabled)`,
+      [req.body.enabled ? 1 : 0]
+    );
+    await addPaymentEvent({
+      eventType: req.body.enabled ? "gateway.enabled" : "gateway.disabled",
+      source: "admin",
+      details: { changedBy: req.user?.email || "admin" }
+    });
+    const settings = await getGatewayStatus();
+    return res.status(200).json({
+      success: true,
+      settings: {
+        enabled: settings.enabled,
+        configured: settings.configured,
+        mode: settings.mode,
+        keyId: settings.configured ? settings.keyId : "",
+        webhookConfigured: Boolean(process.env.RAZORPAY_WEBHOOK_SECRET)
+      }
+    });
+  } catch (error) {
+    console.error("Unable to update Razorpay settings:", error.message);
+    return res.status(500).json({ success: false, message: "Unable to update Razorpay settings." });
+  }
+});
+var paymentRoutes_default = router11;
+
+// backend/src/routes/staffRoutes.js
+var import_express12 = __toESM(require("express"), 1);
+var router12 = import_express12.default.Router();
 var staffRoles = /* @__PURE__ */ new Set(["staff", "manager", "admin"]);
 var toStaffDto = (user) => ({
   id: user._id || user.id,
@@ -4735,11 +5462,11 @@ var toStaffDto = (user) => ({
   role: user.role,
   status: user.status || "Active"
 });
-router11.get("/", protect, adminOrManager, async (req, res) => {
+router12.get("/", protect, adminOrManager, async (req, res) => {
   const staff = (await AdminUser_default.findAll()).map(toStaffDto);
   return res.status(200).json({ success: true, staff });
 });
-router11.post("/", protect, adminOnly, async (req, res) => {
+router12.post("/", protect, adminOnly, async (req, res) => {
   const name = String(req.body.name || "").trim();
   const email = String(req.body.email || "").trim().toLowerCase();
   const password = String(req.body.password || "");
@@ -4779,7 +5506,7 @@ router11.post("/", protect, adminOnly, async (req, res) => {
   const user = await AdminUser_default.create({ name, email, password, phone, role, status: "Active", isBlocked: false });
   return res.status(201).json({ success: true, staff: toStaffDto(user) });
 });
-router11.patch("/:id/phone", protect, adminOnly, async (req, res) => {
+router12.patch("/:id/phone", protect, adminOnly, async (req, res) => {
   let phone;
   try {
     phone = `+${normalizeOtpPhone(req.body.phone)}`;
@@ -4804,7 +5531,7 @@ router11.patch("/:id/phone", protect, adminOnly, async (req, res) => {
   const user = await AdminUser_default.updateById(req.params.id, { phone });
   return res.status(200).json({ success: true, staff: toStaffDto(user) });
 });
-router11.patch("/:id/status", protect, adminOnly, async (req, res) => {
+router12.patch("/:id/status", protect, adminOnly, async (req, res) => {
   const status = String(req.body.status || "").trim();
   if (!["Active", "Suspended"].includes(status)) {
     return res.status(400).json({ success: false, message: "Status must be Active or Suspended." });
@@ -4825,7 +5552,7 @@ router11.patch("/:id/status", protect, adminOnly, async (req, res) => {
   }
   return res.status(200).json({ success: true, staff: toStaffDto(user) });
 });
-router11.delete("/:id", protect, adminOnly, async (req, res) => {
+router12.delete("/:id", protect, adminOnly, async (req, res) => {
   if (String(req.params.id) === String(req.user.id)) {
     return res.status(400).json({ success: false, message: "You cannot remove your own admin account." });
   }
@@ -4839,12 +5566,12 @@ router11.delete("/:id", protect, adminOnly, async (req, res) => {
   await AdminUser_default.deleteById(req.params.id);
   return res.status(200).json({ success: true, id: req.params.id });
 });
-var staffRoutes_default = router11;
+var staffRoutes_default = router12;
 
 // backend/src/routes/walletRoutes.js
-var import_express12 = __toESM(require("express"), 1);
-var router12 = import_express12.default.Router();
-router12.get("/", protect, customerOnly, async (req, res) => {
+var import_express13 = __toESM(require("express"), 1);
+var router13 = import_express13.default.Router();
+router13.get("/", protect, customerOnly, async (req, res) => {
   try {
     const wallet = await Wallet_default.creditEligibleDeliveredOrders(req.user.id, req.user.email);
     if (!wallet) {
@@ -4863,7 +5590,7 @@ router12.get("/", protect, customerOnly, async (req, res) => {
     });
   }
 });
-router12.get("/admin/transactions", protect, adminOrManager, async (req, res) => {
+router13.get("/admin/transactions", protect, adminOrManager, async (req, res) => {
   try {
     const transactions = await Wallet_default.getRecentWalletTransactions(req.query.limit);
     return res.status(200).json({ success: true, transactions });
@@ -4875,7 +5602,7 @@ router12.get("/admin/transactions", protect, adminOrManager, async (req, res) =>
     });
   }
 });
-router12.post("/admin/customers/:id/adjust", protect, adminOrManager, async (req, res) => {
+router13.post("/admin/customers/:id/adjust", protect, adminOrManager, async (req, res) => {
   const { amount, note } = req.body || {};
   if (!Number.isFinite(Number(amount)) || Number(amount) === 0 || note !== void 0 && (typeof note !== "string" || note.length > 255)) {
     return res.status(400).json({
@@ -4897,16 +5624,16 @@ router12.post("/admin/customers/:id/adjust", protect, adminOrManager, async (req
     });
   }
 });
-var walletRoutes_default = router12;
+var walletRoutes_default = router13;
 
 // backend/src/routes/stockRequirementRoutes.js
-var import_express13 = __toESM(require("express"), 1);
-var import_crypto10 = require("crypto");
-var router13 = import_express13.default.Router();
+var import_express14 = __toESM(require("express"), 1);
+var import_crypto12 = require("crypto");
+var router14 = import_express14.default.Router();
 var allowedStatuses = /* @__PURE__ */ new Set(["New", "Contacted", "Restocked", "Closed"]);
 var emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 var phonePattern = /^[+0-9()\-\s]{7,32}$/;
-router13.post("/", async (req, res) => {
+router14.post("/", async (req, res) => {
   const body2 = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
   const productId = String(body2.productId || "").trim();
   const customerName = String(body2.name || "").trim();
@@ -4921,11 +5648,7 @@ router13.post("/", async (req, res) => {
     });
   }
   try {
-    const [products] = await query(
-      "SELECT id, name, sku, slug, stock, isActive FROM products WHERE id = ? LIMIT 1",
-      [productId]
-    );
-    const product = products[0];
+    const product = await findSharedProductById(productId);
     if (!product) {
       return res.status(404).json({ success: false, message: "Requested product was not found." });
     }
@@ -4938,7 +5661,7 @@ router13.post("/", async (req, res) => {
         message: "This product is currently available. Refresh the page to check stock."
       });
     }
-    const id = (0, import_crypto10.randomBytes)(12).toString("hex");
+    const id = (0, import_crypto12.randomBytes)(12).toString("hex");
     await query(
       `INSERT INTO stock_requirements
         (id, productId, productName, productSku, productSlug, customerName,
@@ -4970,7 +5693,7 @@ router13.post("/", async (req, res) => {
     });
   }
 });
-router13.get("/", protect, adminOrManager, async (req, res) => {
+router14.get("/", protect, adminOrManager, async (req, res) => {
   try {
     const [requests] = await query(
       `SELECT id, productId, productName, productSku, productSlug,
@@ -4988,7 +5711,7 @@ router13.get("/", protect, adminOrManager, async (req, res) => {
     });
   }
 });
-router13.patch("/:id/status", protect, adminOrManager, async (req, res) => {
+router14.patch("/:id/status", protect, adminOrManager, async (req, res) => {
   const status = String(req.body?.status || "");
   if (!allowedStatuses.has(status)) {
     return res.status(400).json({
@@ -5026,7 +5749,7 @@ router13.patch("/:id/status", protect, adminOrManager, async (req, res) => {
     });
   }
 });
-var stockRequirementRoutes_default = router13;
+var stockRequirementRoutes_default = router14;
 
 // backend/src/middleware/errorMiddleware.js
 var notFound = (req, res, next) => {
@@ -5072,7 +5795,7 @@ var getDirname = () => {
 };
 var __dirnameResolved = getDirname();
 var repositoryRoot = import_path4.default.resolve(__dirnameResolved, "..", "..");
-var app = (0, import_express14.default)();
+var app = (0, import_express15.default)();
 app.locals.databaseReady = false;
 app.set("trust proxy", 1);
 app.use((0, import_helmet.default)({
@@ -5096,21 +5819,36 @@ app.use((0, import_cors.default)({
   },
   credentials: true
 }));
-app.use(import_express14.default.json({ limit: "10mb" }));
-app.use(import_express14.default.urlencoded({ extended: true }));
+app.use(import_express15.default.json({
+  limit: "10mb",
+  verify: (req, res, buffer) => {
+    if (req.originalUrl.startsWith("/api/payments/webhook")) {
+      req.rawBody = Buffer.from(buffer);
+    }
+  }
+}));
+app.use(import_express15.default.urlencoded({ extended: true }));
 app.use((0, import_cookie_parser.default)());
-app.use("/uploads", import_express14.default.static(import_path4.default.resolve(process.cwd(), "uploads")));
+app.use("/uploads", import_express15.default.static(import_path4.default.resolve(process.cwd(), "uploads")));
 if (process.env.NODE_ENV !== "production") {
   app.use((0, import_morgan.default)("dev"));
 } else {
   app.use((0, import_morgan.default)("combined"));
 }
-app.get(["/health", "/api/health", "/_ah/health", "/_ah/start"], (req, res) => {
+app.get(["/health", "/api/health", "/_ah/health", "/_ah/start"], async (req, res) => {
+  let databaseReady = false;
+  try {
+    await query("SELECT 1");
+    databaseReady = true;
+  } catch {
+    databaseReady = false;
+  }
+  app.locals.databaseReady = databaseReady;
   res.status(200).json({
-    status: "ok",
+    status: databaseReady ? "ok" : "degraded",
     success: true,
     message: "IT SAATHI Backend API is running smoothly",
-    database: app.locals.databaseReady ? "connected" : "unavailable",
+    database: databaseReady ? "connected" : "unavailable",
     timestamp: (/* @__PURE__ */ new Date()).toISOString()
   });
 });
@@ -5139,6 +5877,7 @@ app.use("/api/enquiries", enquiryRoutes_default);
 app.use("/api/admin/state", adminStateRoutes_default);
 app.use("/api/shipmozo", shipmozoRoutes_default);
 app.use("/api/aisensy", aisensyRoutes_default);
+app.use("/api/payments", paymentRoutes_default);
 app.use("/api/staff", staffRoutes_default);
 app.all("/api/*", (req, res) => {
   res.status(404).json({
@@ -5190,12 +5929,6 @@ var setupFrontendRouting = async (targetApp = app) => {
   if (!isProduction) {
     console.log("\u{1F680} Setting up Vite development middleware...");
     try {
-      if (import_fs4.default.existsSync(import_path4.default.join(adminDist, "index.html"))) {
-        targetApp.use("/admin", import_express14.default.static(adminDist));
-        targetApp.get(["/admin", "/admin/*"], (req, res) => {
-          res.sendFile(import_path4.default.join(adminDist, "index.html"));
-        });
-      }
       const { createServer: createViteServer } = await import("vite");
       const adminVite = await createViteServer({
         root: import_path4.default.resolve(repositoryRoot, "admin"),
@@ -5225,8 +5958,8 @@ var setupFrontendRouting = async (targetApp = app) => {
   }
   console.log(`\u{1F4E6} Serving admin build from: ${adminDist}`);
   console.log(`\u{1F4E6} Serving production build from: ${frontendDist}`);
-  targetApp.use("/admin", import_express14.default.static(adminDist));
-  targetApp.use(import_express14.default.static(frontendDist));
+  targetApp.use("/admin", import_express15.default.static(adminDist));
+  targetApp.use(import_express15.default.static(frontendDist));
   targetApp.get(["/admin", "/admin/*"], (req, res) => {
     const adminIndex = import_path4.default.join(adminDist, "index.html");
     if (import_fs4.default.existsSync(adminIndex)) {

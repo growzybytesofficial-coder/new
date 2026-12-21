@@ -22,6 +22,7 @@ import BulkActionBar from './BulkActionBar.jsx';
 import Pagination from './Pagination.jsx';
 import { orderExportColumns } from '../utils/dataTransfer.js';
 import { apiFetch } from '../utils/api.js';
+import useAdminPageSize from '../hooks/useAdminPageSize.js';
 
 export default function OrdersView({
   orders,
@@ -47,12 +48,19 @@ export default function OrdersView({
   const [aiSensyParams, setAiSensyParams] = useState('');
   const [aiSensyBusy, setAiSensyBusy] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 10;
+  const [itemsPerPage, setItemsPerPage] = useAdminPageSize(10);
+  const selectedOrderTotal = Number(selectedOrderForInvoice?.totalAmount) || 0;
+  const selectedOrderWalletUsed = Number(selectedOrderForInvoice?.walletUsed) || 0;
+  const storedPayableAmount = Number(selectedOrderForInvoice?.payableAmount);
+  const selectedOrderPayable = selectedOrderForInvoice?.payableAmount != null && Number.isFinite(storedPayableAmount)
+    ? Math.max(0, storedPayableAmount)
+    : Math.max(0, selectedOrderTotal - selectedOrderWalletUsed);
 
   // Export / Import modal states
   const [showExportModal, setShowExportModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [selectedOrderIds, setSelectedOrderIds] = useState([]);
+  const [sortOption, setSortOption] = useState('default');
 
   React.useEffect(() => {
     apiFetch('/api/shipmozo/status')
@@ -85,6 +93,14 @@ export default function OrdersView({
     const matchesStatus = orderStatusFilter === 'All' || o.status === orderStatusFilter;
 
     return matchesSearch && matchesStatus;
+  }).sort((a, b) => {
+    if (sortOption === 'customer-asc') return (a.customerName || '').localeCompare(b.customerName || '', undefined, { sensitivity: 'base' });
+    if (sortOption === 'customer-desc') return (b.customerName || '').localeCompare(a.customerName || '', undefined, { sensitivity: 'base' });
+    if (sortOption === 'order-asc') return (a.orderId || '').localeCompare(b.orderId || '', undefined, { numeric: true, sensitivity: 'base' });
+    if (sortOption === 'order-desc') return (b.orderId || '').localeCompare(a.orderId || '', undefined, { numeric: true, sensitivity: 'base' });
+    if (sortOption === 'amount-desc') return (Number(b.totalAmount) || 0) - (Number(a.totalAmount) || 0);
+    if (sortOption === 'amount-asc') return (Number(a.totalAmount) || 0) - (Number(b.totalAmount) || 0);
+    return 0;
   });
 
   // Pagination logic
@@ -97,7 +113,7 @@ export default function OrdersView({
   React.useEffect(() => {
     const visibleIds = new Set(filteredOrders.map(order => order._id));
     setSelectedOrderIds(prev => prev.filter(id => visibleIds.has(id)));
-  }, [orders, orderSearchTerm, orderStatusFilter]);
+  }, [orders, orderSearchTerm, orderStatusFilter, sortOption]);
 
   const toggleOrderSelection = (id) => {
     setSelectedOrderIds(prev => prev.includes(id) ? prev.filter(itemId => itemId !== id) : [...prev, id]);
@@ -239,6 +255,12 @@ export default function OrdersView({
     if (!selectedOrderForInvoice) return;
 
     const o = selectedOrderForInvoice;
+    const orderTotal = Number(o.totalAmount) || 0;
+    const walletUsed = Number(o.walletUsed) || 0;
+    const storedPayable = Number(o.payableAmount);
+    const payableAmount = o.payableAmount != null && Number.isFinite(storedPayable)
+      ? Math.max(0, storedPayable)
+      : Math.max(0, orderTotal - walletUsed);
     const dateStr = new Date(o.createdAt || Date.now()).toLocaleDateString('en-IN', {
       day: '2-digit',
       month: 'short',
@@ -258,7 +280,7 @@ export default function OrdersView({
       `;
     }).join('');
 
-    const taxableVal = Math.max(0, (o.totalAmount || 0) - 49);
+    const taxableVal = Math.max(0, orderTotal - 49);
 
     const printHTML = `
       <!DOCTYPE html>
@@ -477,9 +499,19 @@ export default function OrdersView({
                   <span>GST (CGST/SGST):</span>
                   <span style="font-family: monospace;">₹49</span>
                 </div>
+                <div class="totals-row">
+                  <span>Order total before wallet:</span>
+                  <span style="font-family: monospace;">₹${orderTotal.toLocaleString('en-IN')}</span>
+                </div>
+                ${walletUsed > 0 ? `
+                  <div class="totals-row">
+                    <span>Wallet applied:</span>
+                    <span style="font-family: monospace;">-₹${walletUsed.toLocaleString('en-IN')}</span>
+                  </div>
+                ` : ''}
                 <div class="totals-row grand-total">
-                  <span>Grand Total:</span>
-                  <span style="font-family: monospace;">₹${(o.totalAmount || 0).toLocaleString('en-IN')}</span>
+                  <span>Grand Total / Amount Due:</span>
+                  <span style="font-family: monospace;">₹${payableAmount.toLocaleString('en-IN')}</span>
                 </div>
               </div>
             </div>
@@ -599,6 +631,23 @@ export default function OrdersView({
               <option value="Delivered">Delivered</option>
               <option value="Cancelled">Cancelled</option>
             </select>
+            <select
+              className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 bg-white focus:outline-none"
+              value={sortOption}
+              onChange={(e) => {
+                setSortOption(e.target.value);
+                setCurrentPage(1);
+              }}
+              aria-label="Sort orders"
+            >
+              <option value="default">Default Order</option>
+              <option value="customer-asc">Customer Name: A-Z</option>
+              <option value="customer-desc">Customer Name: Z-A</option>
+              <option value="order-asc">Order ID: A-Z</option>
+              <option value="order-desc">Order ID: Z-A</option>
+              <option value="amount-desc">Amount: High-Low</option>
+              <option value="amount-asc">Amount: Low-High</option>
+            </select>
           </div>
         </div>
       </div>
@@ -637,7 +686,7 @@ export default function OrdersView({
                   <th className="px-5 py-4">Order ID & Date</th>
                   <th className="px-5 py-4">Customer Details</th>
                   <th className="px-5 py-4">Hardware Items</th>
-                  <th className="px-5 py-4">Grand Total</th>
+                  <th className="px-5 py-4">Order Total / Due</th>
                   <th className="px-5 py-4">Tracking Status</th>
                   <th className="px-5 py-4 text-right">Actions</th>
                 </tr>
@@ -796,20 +845,22 @@ export default function OrdersView({
         )}
 
         {/* Pagination */}
-        {totalPages > 1 && (
-          <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/50 px-5 py-4">
+        <div className="flex flex-col gap-3 border-t border-slate-100 bg-slate-50/50 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
             <span className="text-[11px] font-bold text-slate-500">
-              Showing {indexOfFirstItem + 1} to {Math.min(indexOfLastItem, totalItems)} of {totalItems} orders
+              Showing {totalItems ? indexOfFirstItem + 1 : 0} to {Math.min(indexOfLastItem, totalItems)} of {totalItems} orders
             </span>
-
             <Pagination
               currentPage={currentPage}
               totalPages={totalPages}
               onPageChange={setCurrentPage}
+              pageSize={itemsPerPage}
+              onPageSizeChange={(pageSize) => {
+                setItemsPerPage(pageSize);
+                setCurrentPage(1);
+              }}
               label="orders"
             />
-          </div>
-        )}
+        </div>
       </div>
 
       {/* Invoice packing modal (Printable style overlay) */}
@@ -1031,9 +1082,19 @@ export default function OrdersView({
                     <span>GST (Integrated/CGST):</span>
                     <span className="font-mono text-slate-800">₹49</span>
                   </div>
+                  <div className="flex justify-between">
+                    <span>Order total before wallet:</span>
+                    <span className="font-mono text-slate-800">₹{selectedOrderTotal.toLocaleString('en-IN')}</span>
+                  </div>
+                  {selectedOrderWalletUsed > 0 && (
+                    <div className="flex justify-between text-emerald-700">
+                      <span>Wallet applied:</span>
+                      <span className="font-mono">-₹{selectedOrderWalletUsed.toLocaleString('en-IN')}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between border-t border-dashed pt-1.5 text-slate-950 font-black text-sm">
-                    <span>Grand Total:</span>
-                    <span className="font-mono text-red-700">₹{selectedOrderForInvoice.totalAmount.toLocaleString('en-IN')}</span>
+                    <span>Grand Total / Amount Due:</span>
+                    <span className="font-mono text-red-700">₹{selectedOrderPayable.toLocaleString('en-IN')}</span>
                   </div>
                 </div>
               </div>

@@ -14,24 +14,24 @@ export const generateAdminAccessToken = (adminId) => jwt.sign(
   { expiresIn: '15m' }
 );
 
-export const generateRefreshToken = (userId) => {
+export const generateRefreshToken = (userId, tokenType = 'customer') => {
   return jwt.sign(
-    { id: userId },
+    { id: userId, tokenType },
     process.env.JWT_REFRESH_SECRET || 'fallback_refresh_secret_1234567890',
     { expiresIn: '7d' }
   );
 };
 
+const refreshCookieOptions = () => ({
+  expires: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+});
+
 export const sendTokenResponse = (user, statusCode, res) => {
   const accessToken = generateAccessToken(user._id);
   const refreshToken = generateRefreshToken(user._id);
-
-  const cookieOptions = {
-    expires: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
-  };
 
   // Remove password and other secrets before sending response
   const userObj = user.toObject();
@@ -40,7 +40,7 @@ export const sendTokenResponse = (user, statusCode, res) => {
   delete userObj.resetPasswordExpire;
 
   res.status(statusCode)
-    .cookie('refreshToken', refreshToken, cookieOptions)
+    .cookie('refreshToken', refreshToken, refreshCookieOptions())
     .json({
       success: true,
       accessToken,
@@ -51,9 +51,12 @@ export const sendTokenResponse = (user, statusCode, res) => {
 export const sendAdminTokenResponse = (admin, statusCode, res) => {
   const user = admin.toObject();
   delete user.password;
-  res.status(statusCode).json({
-    success: true,
-    accessToken: generateAdminAccessToken(admin.id),
-    user,
-  });
+  const refreshToken = generateRefreshToken(admin.id, 'admin');
+  res.status(statusCode)
+    .cookie('refreshToken', refreshToken, refreshCookieOptions())
+    .json({
+      success: true,
+      accessToken: generateAdminAccessToken(admin.id),
+      user,
+    });
 };

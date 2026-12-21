@@ -29,9 +29,11 @@ import enquiryRoutes from './routes/enquiryRoutes.js';
 import adminStateRoutes from './routes/adminStateRoutes.js';
 import shipmozoRoutes from './routes/shipmozoRoutes.js';
 import aisensyRoutes from './routes/aisensyRoutes.js';
+import paymentRoutes from './routes/paymentRoutes.js';
 import staffRoutes from './routes/staffRoutes.js';
 import walletRoutes from './routes/walletRoutes.js';
 import stockRequirementRoutes from './routes/stockRequirementRoutes.js';
+import { query } from './config/db.js';
 import { notFound, errorHandler } from './middleware/errorMiddleware.js';
 import { apiReadLimiter, apiWriteLimiter } from './middleware/rateLimitMiddleware.js';
 
@@ -51,10 +53,12 @@ app.use(cors({
   origin: (origin, callback) => {
     if (!origin || process.env.NODE_ENV !== 'production') return callback(null, true);
 
-    const allowedOrigins = [
+    const configuredOrigins = [
       process.env.CLIENT_URL || 'http://localhost:3003',
       process.env.ADMIN_URL || 'http://localhost:3003',
-    ].map((value) => {
+      ...(process.env.FLUTTER_APP_URL || '').split(','),
+    ];
+    const allowedOrigins = configuredOrigins.map((value) => {
       try {
         return new URL(value).origin;
       } catch {
@@ -62,13 +66,28 @@ app.use(cors({
       }
     });
 
-    return callback(null, allowedOrigins.includes(origin));
+    let isLocalDevelopmentOrigin = false;
+    try {
+      const hostname = new URL(origin).hostname;
+      isLocalDevelopmentOrigin = hostname === 'localhost' || hostname === '127.0.0.1';
+    } catch {
+      isLocalDevelopmentOrigin = false;
+    }
+
+    return callback(null, allowedOrigins.includes(origin) || isLocalDevelopmentOrigin);
   },
   credentials: true,
 }));
 
 // Body Parsers & Cookie Parser
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({
+  limit: '10mb',
+  verify: (req, res, buffer) => {
+    if (req.originalUrl.startsWith('/api/payments/webhook')) {
+      req.rawBody = Buffer.from(buffer);
+    }
+  },
+}));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 
@@ -84,12 +103,21 @@ if (process.env.NODE_ENV !== 'production') {
 
 // Backend API Health-check (supports Cloud Run, App Engine, and standard probes)
 // Must be registered BEFORE rate limiters to guarantee 100% reliable health responses
-app.get(['/health', '/api/health', '/_ah/health', '/_ah/start'], (req, res) => {
+app.get(['/health', '/api/health', '/_ah/health', '/_ah/start'], async (req, res) => {
+  let databaseReady = false;
+  try {
+    await query('SELECT 1');
+    databaseReady = true;
+  } catch {
+    databaseReady = false;
+  }
+  app.locals.databaseReady = databaseReady;
+
   res.status(200).json({
-    status: 'ok',
+    status: databaseReady ? 'ok' : 'degraded',
     success: true,
     message: 'IT SAATHI Backend API is running smoothly',
-    database: app.locals.databaseReady ? 'connected' : 'unavailable',
+    database: databaseReady ? 'connected' : 'unavailable',
     timestamp: new Date().toISOString(),
   });
 });
@@ -125,6 +153,7 @@ app.use('/api/enquiries', enquiryRoutes);
 app.use('/api/admin/state', adminStateRoutes);
 app.use('/api/shipmozo', shipmozoRoutes);
 app.use('/api/aisensy', aisensyRoutes);
+app.use('/api/payments', paymentRoutes);
 app.use('/api/staff', staffRoutes);
 
 // Catch-all 404 for unhandled API requests
@@ -199,18 +228,9 @@ export const setupFrontendRouting = async (targetApp = app) => {
   if (!isProduction) {
     console.log('🚀 Setting up Vite development middleware...');
     try {
-      // The admin app is built with a /admin base path, so serve its existing
-      // bundle explicitly while the storefront continues through Vite.
-      if (fs.existsSync(path.join(adminDist, 'index.html'))) {
-        targetApp.use('/admin', express.static(adminDist));
-        targetApp.get(['/admin', '/admin/*'], (req, res) => {
-          res.sendFile(path.join(adminDist, 'index.html'));
-        });
-      }
-
       const { createServer: createViteServer } = await import('vite');
 
-      // Setup admin Vite middleware at /admin
+      // Serve admin source in development instead of shadowing it with a stale build.
       const adminVite = await createViteServer({
         root: path.resolve(repositoryRoot, 'admin'),
         base: '/admin/',

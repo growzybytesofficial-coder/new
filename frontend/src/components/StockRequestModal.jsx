@@ -74,7 +74,7 @@ export default function StockRequestModal({ product, isOpen, onClose, initialQua
         role="dialog"
         aria-modal="true"
         aria-labelledby="stock-request-title"
-        className="relative my-auto w-full max-w-lg overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl"
+        className="relative my-auto max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-3xl border border-slate-200 bg-white shadow-2xl"
       >
         <button
           type="button"
@@ -85,7 +85,7 @@ export default function StockRequestModal({ product, isOpen, onClose, initialQua
           <X size={20} />
         </button>
 
-        <div className="border-b border-slate-100 bg-slate-50 p-6 pr-14">
+        <div className="border-b border-slate-100 bg-slate-50 p-5 pr-14 sm:p-6 sm:pr-14">
           <div className="mb-3 inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-red-50 text-red-600">
             {isSubmitted ? <CheckCircle2 size={22} /> : <BellRing size={22} />}
           </div>
@@ -110,13 +110,13 @@ export default function StockRequestModal({ product, isOpen, onClose, initialQua
             </button>
           </div>
         ) : (
-          <form onSubmit={submitRequest} className="space-y-4 p-6">
+          <form onSubmit={submitRequest} className="space-y-4 p-4 sm:p-6">
             <div className="rounded-xl border border-amber-100 bg-amber-50 px-4 py-3">
               <p className="text-sm font-bold text-slate-900">{product.name}</p>
               <p className="mt-1 text-xs text-slate-500">SKU: {product.sku || 'N/A'}</p>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 min-[480px]:grid-cols-2">
               <label className="block text-xs font-bold text-slate-700">
                 Your name
                 <input
@@ -126,7 +126,7 @@ export default function StockRequestModal({ product, isOpen, onClose, initialQua
                   value={form.name}
                   onChange={updateField}
                   autoComplete="name"
-                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-medium outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
+                  className="mt-1.5 w-full min-w-0 rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-medium outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
                 />
               </label>
               <label className="block text-xs font-bold text-slate-700">
@@ -140,7 +140,7 @@ export default function StockRequestModal({ product, isOpen, onClose, initialQua
                   autoComplete="tel"
                   pattern="[+0-9()\\-\\s]{7,32}"
                   title="Enter a valid phone number."
-                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-medium outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
+                  className="mt-1.5 w-full min-w-0 rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-medium outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
                 />
               </label>
             </div>
@@ -159,7 +159,7 @@ export default function StockRequestModal({ product, isOpen, onClose, initialQua
               />
             </label>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 min-[480px]:grid-cols-2">
               <label className="block text-xs font-bold text-slate-700">
                 Required quantity
                 <input
@@ -171,7 +171,7 @@ export default function StockRequestModal({ product, isOpen, onClose, initialQua
                   name="quantity"
                   value={form.quantity}
                   onChange={updateField}
-                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-medium outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
+                  className="mt-1.5 w-full min-w-0 rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-medium outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
                 />
               </label>
               <label className="block text-xs font-bold text-slate-700">
@@ -182,7 +182,7 @@ export default function StockRequestModal({ product, isOpen, onClose, initialQua
                   value={form.notes}
                   onChange={updateField}
                   placeholder="Colour, model, or other details"
-                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-medium outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
+                  className="mt-1.5 w-full min-w-0 rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-medium outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
                 />
               </label>
             </div>

@@ -28,7 +28,8 @@ import {
   Mail,
   Globe,
   Gift,
-  BellRing
+  BellRing,
+  CreditCard
 } from 'lucide-react';
 
 // Import local data and components
@@ -56,6 +57,7 @@ import OtherModulesView from './components/OtherModulesView.jsx';
 import StockRequirementsView from './components/StockRequirementsView.jsx';
 import DataManagementView from './components/DataManagementView.jsx';
 import TaxInvoiceView from './components/TaxInvoiceView.jsx';
+import PaymentsView from './components/PaymentsView.jsx';
 import Logo from './components/Logo.jsx';
 
 import './index.css';
@@ -68,6 +70,26 @@ const readStoredJson = (key, fallback) => {
     localStorage.removeItem(key);
     return fallback;
   }
+};
+
+const DatabaseStatusBadge = ({ status }) => {
+  const isConnected = status === 'connected';
+  const label = status === 'checking'
+    ? 'Checking database'
+    : isConnected
+      ? 'Database connected'
+      : 'Database unavailable';
+  const styles = isConnected
+    ? 'border-emerald-100 bg-emerald-50 text-emerald-700'
+    : status === 'checking'
+      ? 'border-amber-100 bg-amber-50 text-amber-700'
+      : 'border-red-100 bg-red-50 text-red-700';
+
+  return (
+    <span className={`rounded-full border px-2.5 py-1 text-[10px] font-black uppercase ${styles}`}>
+      {label}
+    </span>
+  );
 };
 
 const fetchDatabaseProducts = async () => {
@@ -90,6 +112,8 @@ const fetchDatabaseStaff = async () => {
 
 function AdminApp() {
   const productSyncQueue = useRef(Promise.resolve());
+  const adminStateSaveQueue = useRef(Promise.resolve());
+  const adminStateSaveVersion = useRef(0);
   const lastSavedProductSnapshot = useRef(null);
   const pendingProductSyncs = useRef(new Map());
   const persistProductCatalog = useCallback((nextProducts) => {
@@ -149,6 +173,7 @@ function AdminApp() {
   // Authentication states
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [adminUser, setAdminUser] = useState(null);
+  const [databaseConnection, setDatabaseConnection] = useState('checking');
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [adminOtpChallenge, setAdminOtpChallenge] = useState(null);
@@ -202,6 +227,20 @@ function AdminApp() {
     storeEmail: 'Support@itsaathi.com',
     lowStockLimit: 10,
     globalCashbackPercent: 2,
+    storeGstin: '',
+    storeAddress: '',
+    whatsappNumber: '+91 80060 33345',
+    supportHours: 'Mon-Sat, 9:00 AM - 7:00 PM',
+    currencySymbol: '₹',
+    freeShippingMinimum: 0,
+    codEnabled: true,
+    showOutOfStock: true,
+    maintenanceMode: false,
+    announcementText: '',
+    metaTitle: 'IT SAATHI - IT Products & CCTV Solutions',
+    metaDescription: 'Shop CCTV, networking, computer and IT products with GST billing and business support.',
+    facebookUrl: '',
+    youtubeUrl: '',
     instagramProfileUrl: '',
     instagramPostUrls: [],
   }));
@@ -240,6 +279,16 @@ function AdminApp() {
   const [toastMessage, setToastMessage] = useState('');
   const [toastType, setToastType] = useState('success');
   const [hasHydratedAdminState, setHasHydratedAdminState] = useState(false);
+  const [adminStateSaveStatus, setAdminStateSaveStatus] = useState('idle');
+  const checkDatabaseConnection = useCallback(async () => {
+    try {
+      const response = await apiFetch('/api/health');
+      const payload = await response.json();
+      setDatabaseConnection(response.ok && payload.database === 'connected' ? 'connected' : 'unavailable');
+    } catch {
+      setDatabaseConnection('unavailable');
+    }
+  }, []);
 
   const mergeStateArrays = (serverItems, localItems) => {
     const merged = Array.isArray(serverItems) ? [...serverItems] : [];
@@ -340,17 +389,19 @@ function AdminApp() {
       setSystemLogs(persistedState.systemLogs || []);
       setStoreSettings(persistedState.storeSettings || {});
       hydrationSucceeded = true;
+      return true;
     } catch (error) {
       console.error('Admin state hydration failed; keeping local state:', error.message);
       setToastMessage(`Admin data could not be loaded from the server: ${error.message}`);
       setToastType('error');
+      return false;
     } finally {
       if (hydrationSucceeded) setHasHydratedAdminState(true);
     }
   };
 
   useEffect(() => {
-    if (!hasHydratedAdminState || !isAuthenticated) return undefined;
+    if (!hasHydratedAdminState || !isAuthenticated || databaseConnection !== 'connected') return undefined;
 
     const stateToPersist = {
       products: productsList,
@@ -368,30 +419,43 @@ function AdminApp() {
       systemLogs,
       storeSettings,
     };
+    const saveVersion = ++adminStateSaveVersion.current;
+    setAdminStateSaveStatus('saving');
     const saveTimer = setTimeout(() => {
-      apiFetch('/api/admin/state', {
-        method: 'PUT',
-        headers: getHeaders(),
-        body: JSON.stringify({ state: stateToPersist }),
-      }).then(async (response) => {
+      const saveRequest = adminStateSaveQueue.current.catch(() => {}).then(async () => {
+        const response = await apiFetch('/api/admin/state', {
+          method: 'PUT',
+          headers: getHeaders(),
+          body: JSON.stringify({ state: stateToPersist }),
+        });
         const payload = await response.json().catch(() => ({}));
         if (!response.ok || !payload.success) {
           const message = payload.message || `Save failed (${response.status})`;
           throw new Error(payload.code ? `${message} (${payload.code})` : message);
         }
-      }).catch((error) => {
-        console.error('Admin state save failed:', error.message);
-        setToastMessage(`Admin data could not be saved: ${error.message}`);
-        setToastType('error');
       });
+      adminStateSaveQueue.current = saveRequest;
+      saveRequest.then(
+        () => {
+          if (adminStateSaveVersion.current === saveVersion) setAdminStateSaveStatus('saved');
+        },
+        (error) => {
+          console.error('Admin state save failed:', error.message);
+          if (adminStateSaveVersion.current === saveVersion) {
+            setAdminStateSaveStatus('error');
+            setToastMessage(`Admin data could not be saved: ${error.message}`);
+            setToastType('error');
+          }
+        }
+      );
     }, 250);
 
     return () => clearTimeout(saveTimer);
-  }, [hasHydratedAdminState, isAuthenticated, productsList, customers, categoriesList, brandsList, couponsList, bannersList, blogsList, faqsList, testimonialsList, suppliersList, logisticsZones, appsList, systemLogs, storeSettings]);
+  }, [hasHydratedAdminState, isAuthenticated, databaseConnection, productsList, customers, categoriesList, brandsList, couponsList, bannersList, blogsList, faqsList, testimonialsList, suppliersList, logisticsZones, appsList, systemLogs, storeSettings]);
 
   // Persistent local cache updates
   useEffect(() => {
-    if (!hasHydratedAdminState) return;
+    if (!hasHydratedAdminState || databaseConnection !== 'connected') return;
 
     const value = JSON.stringify(productsList);
     localStorage.setItem('admin_products', value);
@@ -409,7 +473,7 @@ function AdminApp() {
     });
 
     return () => { isCurrent = false; };
-  }, [hasHydratedAdminState, productsList, persistProductCatalog]);
+  }, [hasHydratedAdminState, databaseConnection, productsList, persistProductCatalog]);
   useEffect(() => {
     localStorage.setItem('admin_categories', JSON.stringify(categoriesList));
   }, [categoriesList]);
@@ -467,15 +531,31 @@ function AdminApp() {
   }, []);
 
   useEffect(() => {
-    if (!isAuthenticated) return undefined;
+    const handleSessionExpired = () => {
+      setIsAuthenticated(false);
+      setAdminUser(null);
+      setHasHydratedAdminState(false);
+      setAuthError('Your admin session expired. Please sign in again.');
+    };
+    window.addEventListener('admin-session-expired', handleSessionExpired);
+    return () => window.removeEventListener('admin-session-expired', handleSessionExpired);
+  }, []);
 
-    hydrateAdminState().then(() => {
+  useEffect(() => {
+    if (!isAuthenticated || databaseConnection !== 'connected' || hasHydratedAdminState) return undefined;
+    let active = true;
+    hydrateAdminState().then((hydrated) => {
+      if (!active || !hydrated) return;
       fetchProductImages();
       fetchOrders();
       fetchCustomers();
       fetchEnquiries();
     });
+    return () => { active = false; };
+  }, [isAuthenticated, databaseConnection, hasHydratedAdminState]);
 
+  useEffect(() => {
+    if (!isAuthenticated || databaseConnection !== 'connected' || !hasHydratedAdminState) return undefined;
     const refreshOrders = () => {
       if (document.visibilityState === 'visible') fetchOrders();
     };
@@ -486,7 +566,17 @@ function AdminApp() {
       window.clearInterval(refreshInterval);
       window.removeEventListener('focus', refreshOrders);
     };
-  }, [isAuthenticated]);
+  }, [isAuthenticated, databaseConnection, hasHydratedAdminState]);
+
+  useEffect(() => {
+    checkDatabaseConnection();
+    const interval = window.setInterval(checkDatabaseConnection, 30000);
+    window.addEventListener('focus', checkDatabaseConnection);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', checkDatabaseConnection);
+    };
+  }, [checkDatabaseConnection]);
 
   const getHeaders = () => {
     const token = localStorage.getItem('admin_token');
@@ -510,11 +600,13 @@ function AdminApp() {
     try {
       const response = await apiFetch('/api/products/images');
       const data = await response.json();
-      if (data.success && data.images) {
-        setImageMap(data.images);
+      if (!response.ok || !data.success || !data.images || typeof data.images !== 'object') {
+        throw new Error(data.message || `Product images request failed (${response.status})`);
       }
-    } catch (err) {
-      console.error('Error fetching images:', err);
+      setImageMap(data.images);
+    } catch (error) {
+      console.error('Error fetching images:', error);
+      showToast(error.message || 'Product images could not be loaded from the database.', 'error');
     } finally {
       setIsFetchingImages(false);
     }
@@ -548,8 +640,9 @@ function AdminApp() {
       }
       setCustomers(data.users);
       localStorage.setItem('admin_customers', JSON.stringify(data.users));
-    } catch (err) {
-      console.error('Error fetching customers:', err);
+    } catch (error) {
+      console.error('Error fetching customers:', error);
+      showToast(error.message || 'Customers could not be loaded from the database.', 'error');
     } finally {
       setIsFetchingCustomers(false);
     }
@@ -560,11 +653,13 @@ function AdminApp() {
     try {
       const response = await apiFetch('/api/enquiries', { headers: getHeaders() });
       const data = await response.json();
-      if (data.success) {
-        setEnquiries(data.enquiries || []);
+      if (!response.ok || !data.success || !Array.isArray(data.enquiries)) {
+        throw new Error(data.message || `Enquiries request failed (${response.status})`);
       }
-    } catch (err) {
-      console.error('Error fetching enquiries:', err);
+      setEnquiries(data.enquiries);
+    } catch (error) {
+      console.error('Error fetching enquiries:', error);
+      showToast(error.message || 'Enquiries could not be loaded from the database.', 'error');
     } finally {
       setIsFetchingEnquiries(false);
     }
@@ -809,6 +904,7 @@ function AdminApp() {
 
         localStorage.setItem('admin_token', token);
         localStorage.setItem('admin_user', JSON.stringify(data.user));
+        setHasHydratedAdminState(false);
         setAdminUser(data.user);
         setIsAuthenticated(true);
         showToast('Authenticated as administrative operator!');
@@ -839,6 +935,7 @@ function AdminApp() {
       }
       localStorage.setItem('admin_token', data.accessToken);
       localStorage.setItem('admin_user', JSON.stringify(data.user));
+      setHasHydratedAdminState(false);
       setAdminUser(data.user);
       setIsAuthenticated(true);
       setAdminOtpChallenge(null);
@@ -876,10 +973,14 @@ function AdminApp() {
   };
 
   const handleLogout = () => {
+    apiFetch('/api/auth/logout', { method: 'POST' }).catch((error) => {
+      console.error('Unable to clear admin refresh session:', error);
+    });
     localStorage.removeItem('admin_token');
     localStorage.removeItem('admin_user');
     setIsAuthenticated(false);
     setAdminUser(null);
+    setHasHydratedAdminState(false);
     showToast('Logged out successfully');
   };
 
@@ -1226,6 +1327,23 @@ function AdminApp() {
               </span>
               <span className="rounded-full bg-red-100 px-1.5 py-0.5 text-[9px] font-black text-red-700">GST</span>
             </button>
+            <button
+              onClick={() => {
+                setActiveTab('payments');
+                setSidebarOpen(false);
+              }}
+              className={`w-full flex items-center justify-between px-3 py-2 text-xs font-bold rounded-xl transition cursor-pointer ${
+                activeTab === 'payments'
+                  ? 'bg-red-50 text-red-700'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <CreditCard size={14} className={activeTab === 'payments' ? 'text-red-600' : 'text-slate-400'} />
+                <span>Payment Activity</span>
+              </span>
+              {activeTab === 'payments' && <ChevronRight size={10} className="text-red-500" />}
+            </button>
           </div>
 
           {/* CUSTOMERS ACCORDION */}
@@ -1345,6 +1463,12 @@ function AdminApp() {
             <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-black uppercase text-emerald-700 border border-emerald-100">
               Surveillance Node Active
             </span>
+            <DatabaseStatusBadge status={databaseConnection} />
+            {hasHydratedAdminState && (
+              <span className="text-[10px] font-bold text-slate-500">
+                Admin settings {adminStateSaveStatus === 'saving' ? 'saving…' : adminStateSaveStatus === 'error' ? 'save failed' : adminStateSaveStatus === 'saved' ? 'saved' : ''}
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-4 text-xs font-bold text-slate-600">
             <span>Store ID: <span className="text-slate-900 font-black font-mono">#ITSAATHI-99</span></span>
@@ -1355,6 +1479,16 @@ function AdminApp() {
 
         {/* Switch tab contents */}
         <div className="flex-1 p-6 md:p-8 overflow-y-auto">
+          <div className="mb-4 flex justify-end lg:hidden">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <DatabaseStatusBadge status={databaseConnection} />
+              {hasHydratedAdminState && (
+                <span className="text-[10px] font-bold text-slate-500">
+                  Admin settings {adminStateSaveStatus === 'saving' ? 'saving…' : adminStateSaveStatus === 'error' ? 'save failed' : adminStateSaveStatus === 'saved' ? 'saved' : ''}
+                </span>
+              )}
+            </div>
+          </div>
           {ordersError && (activeTab === 'dashboard' || activeTab === 'orders') && (
             <div role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
               Orders could not be refreshed: {ordersError}. New orders may not appear until the connection is restored.
@@ -1370,6 +1504,7 @@ function AdminApp() {
               brands={brandsList}
               testimonials={testimonialsList}
               imageMap={imageMap}
+              lowStockLimit={storeSettings.lowStockLimit}
               setActiveTab={setActiveTab}
             />
           )}
@@ -1398,8 +1533,11 @@ function AdminApp() {
               orders={orders}
               showToast={showToast}
               selectedOrderForInvoice={selectedOrderForInvoice}
+              gstRate={storeSettings.gstRate ?? 18}
             />
           )}
+
+          {activeTab === 'payments' && <PaymentsView showToast={showToast} />}
 
           {activeTab === 'products' && (
             <ProductsView
@@ -1487,7 +1625,7 @@ function AdminApp() {
           {activeTab === 'stock_requirements' && <StockRequirementsView />}
 
           {/* Grouped lesser tabs inside OtherModulesView */}
-          {activeTab !== 'dashboard' && activeTab !== 'orders' && activeTab !== 'products' && activeTab !== 'customers' && activeTab !== 'data_management' && activeTab !== 'stock_requirements' && (
+          {activeTab !== 'dashboard' && activeTab !== 'orders' && activeTab !== 'products' && activeTab !== 'customers' && activeTab !== 'data_management' && activeTab !== 'stock_requirements' && activeTab !== 'payments' && (
             <OtherModulesView
               activeTab={activeTab}
               staffList={staffList} setStaffList={setStaffList}

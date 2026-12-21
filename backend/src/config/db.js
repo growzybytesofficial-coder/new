@@ -375,6 +375,7 @@ const initializeSchema = async () => {
       shippingPincode VARCHAR(6) NOT NULL DEFAULT '',
       items JSON NOT NULL,
       totalAmount DECIMAL(12, 2) NOT NULL,
+      gstRate DECIMAL(5, 2) NULL,
       payableAmount DECIMAL(12, 2) NULL,
       walletUsed DECIMAL(12, 2) NOT NULL DEFAULT 0,
       cashbackReward DECIMAL(12, 2) NOT NULL DEFAULT 0,
@@ -386,6 +387,39 @@ const initializeSchema = async () => {
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       INDEX orders_customer_email_created_at (customerEmail, createdAt)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS payment_transactions (
+      id VARCHAR(64) PRIMARY KEY,
+      razorpayOrderId VARCHAR(64) NOT NULL UNIQUE,
+      razorpayPaymentId VARCHAR(64) NULL UNIQUE,
+      orderId VARCHAR(64) NULL,
+      customerName VARCHAR(255) NOT NULL,
+      customerEmail VARCHAR(254) NOT NULL,
+      amount DECIMAL(12, 2) NOT NULL,
+      currency VARCHAR(8) NOT NULL DEFAULT 'INR',
+      status VARCHAR(32) NOT NULL DEFAULT 'created',
+      errorCode VARCHAR(128) NULL,
+      errorDescription TEXT NULL,
+      checkoutData JSON NOT NULL,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      INDEX payment_transactions_status_created (status, createdAt),
+      INDEX payment_transactions_customer_created (customerEmail, createdAt)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS payment_events (
+      id VARCHAR(64) PRIMARY KEY,
+      transactionId VARCHAR(64) NULL,
+      providerEventId VARCHAR(128) NULL UNIQUE,
+      eventType VARCHAR(64) NOT NULL,
+      source VARCHAR(32) NOT NULL,
+      details JSON NULL,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX payment_events_transaction_created (transactionId, createdAt)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS payment_gateway_settings (
+      id TINYINT PRIMARY KEY,
+      enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
     `CREATE TABLE IF NOT EXISTS wallet_transactions (
       id VARCHAR(64) PRIMARY KEY,
@@ -462,8 +496,11 @@ const initializeSchema = async () => {
     await pool.query(statement);
   }
 
+  await pool.query('INSERT IGNORE INTO payment_gateway_settings (id, enabled) VALUES (1, FALSE)');
+
   // Keep upgrades additive so existing customer, order, and catalog data is preserved.
   await ensureColumns('orders', {
+    gstRate: 'DECIMAL(5, 2) NULL',
     alternatePhone: 'VARCHAR(32) NULL',
     nearestLandmark: 'VARCHAR(255) NULL',
     shippingArea: 'VARCHAR(255) NULL',
@@ -483,6 +520,15 @@ const initializeSchema = async () => {
     payableAmount: 'DECIMAL(12, 2) NULL',
     walletUsed: 'DECIMAL(12, 2) NOT NULL DEFAULT 0',
     cashbackReward: 'DECIMAL(12, 2) NOT NULL DEFAULT 0',
+    paymentStatus: "VARCHAR(32) NOT NULL DEFAULT 'Unpaid'",
+    razorpayOrderId: 'VARCHAR(64) NULL',
+    razorpayPaymentId: 'VARCHAR(64) NULL',
+    paymentAttemptId: 'VARCHAR(64) NULL',
+  });
+  await pool.query(
+    'CREATE UNIQUE INDEX orders_payment_attempt_id ON orders (paymentAttemptId)'
+  ).catch((error) => {
+    if (error.code !== 'ER_DUP_KEYNAME') throw error;
   });
   await pool.query('UPDATE orders SET payableAmount = totalAmount WHERE payableAmount IS NULL');
   await ensureColumns('users', {
@@ -491,6 +537,35 @@ const initializeSchema = async () => {
     dateOfBirth: 'DATE NULL',
     referralCode: "VARCHAR(64) NOT NULL DEFAULT ''",
   });
+  await ensureColumns('stock_requirements', {
+    id: 'VARCHAR(64) NULL',
+    productId: "VARCHAR(191) NOT NULL DEFAULT ''",
+    productName: "VARCHAR(255) NOT NULL DEFAULT ''",
+    productSku: "VARCHAR(191) NOT NULL DEFAULT ''",
+    productSlug: "VARCHAR(255) NOT NULL DEFAULT ''",
+    customerName: "VARCHAR(255) NOT NULL DEFAULT ''",
+    customerEmail: "VARCHAR(254) NOT NULL DEFAULT ''",
+    customerPhone: "VARCHAR(32) NOT NULL DEFAULT ''",
+    quantity: 'INT UNSIGNED NOT NULL DEFAULT 1',
+    notes: 'TEXT NULL',
+    status: "VARCHAR(32) NOT NULL DEFAULT 'New'",
+    createdAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
+    updatedAt: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP',
+  });
+  const [stockRequirementIdColumns] = await pool.execute(
+    `SELECT COLUMN_TYPE, IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'stock_requirements' AND COLUMN_NAME = 'id'`
+  );
+  const stockRequirementId = stockRequirementIdColumns[0];
+  if (!stockRequirementId) {
+    throw new Error('The stock_requirements table is missing its id column after schema repair.');
+  }
+  if (stockRequirementId.IS_NULLABLE === 'YES' || stockRequirementId.COLUMN_TYPE.toLowerCase() !== 'varchar(64)') {
+    await pool.query(
+      "UPDATE stock_requirements SET id = UUID() WHERE id IS NULL OR id = ''"
+    );
+    await pool.query('ALTER TABLE stock_requirements MODIFY COLUMN id VARCHAR(64) NOT NULL');
+  }
   await ensureColumns('saved_invoices', {
     status: "VARCHAR(16) NOT NULL DEFAULT 'saved'",
   });

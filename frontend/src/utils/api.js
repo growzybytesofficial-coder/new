@@ -23,6 +23,7 @@ export const apiFetch = async (path, options = {}) => {
   if (!refreshData.success || !refreshData.accessToken) return response;
 
   localStorage.setItem('user_token', refreshData.accessToken);
+  window.dispatchEvent(new Event('itsaathi-auth-state-change'));
   headers.set('Authorization', `Bearer ${refreshData.accessToken}`);
 
   return fetch(url, {

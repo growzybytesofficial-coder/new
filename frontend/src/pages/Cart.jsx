@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { 
   ShoppingCart, 
   Trash2, 
@@ -28,12 +28,29 @@ import {
 import { useCart } from '../context/CartContext'
 import { useToast } from '../context/ToastContext'
 import { useProductImages } from '../context/ProductImageContext'
+import { useStoreContent } from '../context/StoreContentContext'
 import { apiFetch } from '../utils/api.js'
+import { AUTH_STATE_EVENT_NAME } from '../data/liveProducts.js'
 import confetti from 'canvas-confetti'
 
+const loadRazorpayCheckout = () => new Promise((resolve, reject) => {
+  if (window.Razorpay) {
+    resolve()
+    return
+  }
+  const script = document.createElement('script')
+  script.src = 'https://checkout.razorpay.com/v1/checkout.js'
+  script.async = true
+  script.onload = () => resolve()
+  script.onerror = () => reject(new Error('Razorpay checkout could not be loaded.'))
+  document.body.appendChild(script)
+})
+
 export default function Cart() {
+  const navigate = useNavigate()
   const { cartItems, updateQty, removeFromCart, clearCart } = useCart()
   const { productImages } = useProductImages()
+  const { content } = useStoreContent()
   const { addToast } = useToast()
 
   // Form states
@@ -56,7 +73,18 @@ export default function Cart() {
   const [isLoadingWallet, setIsLoadingWallet] = useState(false)
   const [walletError, setWalletError] = useState('')
   const [useWallet, setUseWallet] = useState(false)
-  const token = localStorage.getItem('user_token')
+  const [razorpayEnabled, setRazorpayEnabled] = useState(false)
+  const [token, setToken] = useState(() => localStorage.getItem('user_token'))
+
+  useEffect(() => {
+    const refreshToken = () => setToken(localStorage.getItem('user_token'))
+    window.addEventListener(AUTH_STATE_EVENT_NAME, refreshToken)
+    window.addEventListener('storage', refreshToken)
+    return () => {
+      window.removeEventListener(AUTH_STATE_EVENT_NAME, refreshToken)
+      window.removeEventListener('storage', refreshToken)
+    }
+  }, [])
 
   // Coupon state
   const [couponCode, setCouponCode] = useState('')
@@ -77,11 +105,30 @@ export default function Cart() {
       : appliedCoupon.discountAmount)
     : 0
   const discountedSubtotal = Math.max(0, subtotal - couponDiscount)
-  const gstRate = 0.18 // 18% GST standard
-  const gstAmount = Math.round(discountedSubtotal * gstRate)
+  const configuredGstRate = Number(content?.settings?.gstRate ?? 18)
+  const gstRate = Number.isFinite(configuredGstRate) && configuredGstRate >= 0 && configuredGstRate <= 100
+    ? configuredGstRate
+    : 18
+  const gstAmount = Math.round(discountedSubtotal * gstRate / 100)
   const grandTotal = discountedSubtotal + gstAmount
   const walletAppliedPreview = useWallet ? Math.min(walletBalance, grandTotal) : 0
   const payablePreview = Math.max(0, grandTotal - walletAppliedPreview)
+
+  useEffect(() => {
+    let active = true
+    apiFetch('/api/payments/config')
+      .then(async (response) => {
+        const payload = await response.json()
+        if (active) setRazorpayEnabled(Boolean(response.ok && payload.success && payload.enabled))
+      })
+      .catch((error) => {
+        console.error('Unable to load payment options:', error)
+        if (active) setRazorpayEnabled(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   useEffect(() => {
     if (!token) return
@@ -178,6 +225,12 @@ export default function Cart() {
     e.preventDefault()
     setErrorMsg('')
 
+    if (!token) {
+      setErrorMsg('Please sign in to your customer account before placing an order.')
+      navigate('/account')
+      return
+    }
+
     const alternateDigits = alternatePhone.replace(/\D/g, '')
     if (!name.trim() || !email.trim() || !phone.trim() || !address.trim() || !shippingArea.trim() || !shippingState.trim() || !/^\d{6}$/.test(shippingPincode) || (alternateDigits && (alternateDigits.length < 10 || alternateDigits.length > 15))) {
       setErrorMsg('Please fill in all mandatory checkout fields.')
@@ -213,10 +266,129 @@ export default function Cart() {
         totalAmount: grandTotal
       }
 
+      if (paymentMethod === 'Razorpay') {
+        if (useWallet) {
+          setErrorMsg('Turn off wallet redemption to use Razorpay. Wallet payments remain available with COD and UPI.')
+          return
+        }
+
+        const checkoutResponse = await apiFetch('/api/payments/checkout', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(orderData),
+        })
+        const checkoutData = await checkoutResponse.json()
+        if (!checkoutResponse.ok || !checkoutData.success || !checkoutData.payment) {
+          setErrorMsg(checkoutData.message || 'Razorpay checkout could not be started.')
+          return
+        }
+
+        await loadRazorpayCheckout()
+        await new Promise((resolve) => {
+          let settled = false
+          const settle = () => {
+            if (settled) return
+            settled = true
+            resolve()
+          }
+          const reportFailure = async (failure) => {
+            const paymentFailure = failure?.error || failure
+            try {
+              await apiFetch('/api/payments/failure', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({
+                  transactionId: checkoutData.payment.transactionId,
+                  payment: {
+                    id: paymentFailure?.metadata?.payment_id || null,
+                    error_code: paymentFailure?.code || null,
+                    error_description: paymentFailure?.description || null,
+                    error_reason: paymentFailure?.reason || null,
+                  },
+                }),
+              })
+            } catch (error) {
+              console.error('Unable to record payment failure:', error)
+            }
+            setErrorMsg(paymentFailure?.description || 'Payment was not completed. You can try again.')
+            settle()
+          }
+
+          const checkout = new window.Razorpay({
+            key: checkoutData.payment.keyId,
+            amount: checkoutData.payment.amount,
+            currency: checkoutData.payment.currency,
+            name: 'IT SAATHI',
+            description: 'Order payment',
+            order_id: checkoutData.payment.orderId,
+            prefill: {
+              name: checkoutData.payment.name,
+              email: checkoutData.payment.email,
+              contact: checkoutData.payment.phone,
+            },
+            handler: async (paymentResponse) => {
+              try {
+                const verifyResponse = await apiFetch('/api/payments/verify', {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${token}`,
+                  },
+                  body: JSON.stringify(paymentResponse),
+                })
+                const verification = await verifyResponse.json()
+                if (!verifyResponse.ok || !verification.success || !verification.order) {
+                  setErrorMsg(verification.message || 'Payment status is being verified. Please check your orders before trying again.')
+                  return
+                }
+                setPlacedOrder(verification.order)
+                clearCart()
+                try {
+                  confetti({ particleCount: 80, spread: 90, origin: { y: 0.6 } })
+                } catch {}
+              } catch (error) {
+                console.error('Razorpay verification request failed:', error)
+                setErrorMsg('Payment was submitted but could not yet be verified. Do not retry; please check your orders shortly.')
+              } finally {
+                settle()
+              }
+            },
+            modal: {
+              ondismiss: async () => {
+                try {
+                  await apiFetch('/api/payments/cancel', {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      Authorization: `Bearer ${token}`,
+                    },
+                    body: JSON.stringify({ transactionId: checkoutData.payment.transactionId }),
+                  })
+                } catch (error) {
+                  console.error('Unable to record checkout dismissal:', error)
+                }
+                setErrorMsg('Payment window closed. No order has been placed.')
+                settle()
+              },
+            },
+          })
+          checkout.on('payment.failed', reportFailure)
+          checkout.open()
+        })
+        return
+      }
+
       const res = await apiFetch('/api/orders', {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify(orderData)
       })
@@ -270,13 +442,16 @@ export default function Cart() {
                 <h3 className="text-xl font-black tracking-tight text-red-700">{placedOrder.orderId}</h3>
               </div>
               <div className="text-right">
-                <span className="text-[10px] uppercase tracking-widest text-slate-500 font-bold">Grand Total</span>
-                <p className="text-2xl font-black text-slate-900 font-mono">₹{placedOrder.totalAmount.toLocaleString('en-IN')}</p>
                 {walletUsed > 0 && (
-                  <p className="mt-1 text-[11px] font-bold text-emerald-700">
-                    ₹{walletUsed.toLocaleString('en-IN')} wallet · ₹{payableAmount.toLocaleString('en-IN')} due
-                  </p>
+                  <div className="mb-2 text-[11px] font-semibold text-slate-500">
+                    <p>Order total before wallet: ₹{Number(placedOrder.totalAmount).toLocaleString('en-IN')}</p>
+                    <p className="text-emerald-700">Wallet applied: -₹{walletUsed.toLocaleString('en-IN')}</p>
+                  </div>
                 )}
+                <span className="text-[10px] uppercase tracking-widest text-slate-500 font-bold">
+                  {walletUsed > 0 ? 'Grand Total · Final Payable' : 'Grand Total'}
+                </span>
+                <p className="text-2xl font-black text-slate-900 font-mono">₹{payableAmount.toLocaleString('en-IN')}</p>
               </div>
             </div>
 
@@ -326,8 +501,15 @@ export default function Cart() {
                       ? 'Paid with Wallet'
                       : placedOrder.paymentMethod === 'COD'
                         ? 'Cash on Delivery (COD)'
-                        : 'UPI Scan & Pay'}
+                        : placedOrder.paymentMethod === 'Razorpay'
+                          ? 'Razorpay'
+                          : 'UPI Scan & Pay'}
                   </p>
+                  {placedOrder.paymentMethod === 'Razorpay' && (
+                    <p className="mt-1 text-xs font-semibold text-emerald-700">
+                      Payment status: {placedOrder.paymentStatus || 'Authorized'}
+                    </p>
+                  )}
                   {Number(placedOrder.cashbackReward) > 0 && (
                     <p className="mt-2 text-emerald-700 font-semibold">
                       Earn {Number(placedOrder.cashbackReward).toLocaleString('en-IN')} cashback after delivery.
@@ -568,13 +750,25 @@ export default function Cart() {
                   <span className="font-bold text-emerald-600">FREE</span>
                 </div>
                 <div className="flex justify-between text-slate-500">
-                  <span>GST (18% input credit eligible)</span>
+                  <span>GST ({gstRate}% input credit eligible)</span>
                   <span className="font-semibold text-slate-800">₹{gstAmount.toLocaleString('en-IN')}</span>
                 </div>
                 
+                {walletAppliedPreview > 0 && (
+                  <>
+                    <div className="border-t border-slate-100 pt-3 flex justify-between text-sm font-semibold text-slate-500">
+                      <span>Order total before wallet</span>
+                      <span>₹{grandTotal.toLocaleString('en-IN')}</span>
+                    </div>
+                    <div className="flex justify-between text-sm font-bold text-emerald-700">
+                      <span>Wallet amount applied</span>
+                      <span>-₹{walletAppliedPreview.toLocaleString('en-IN')}</span>
+                    </div>
+                  </>
+                )}
                 <div className="border-t border-slate-100 pt-3 flex justify-between text-base font-black">
-                  <span className="text-slate-900">Grand Total</span>
-                  <span className="text-red-700">₹{grandTotal.toLocaleString('en-IN')}</span>
+                  <span className="text-slate-900">Grand Total{walletAppliedPreview > 0 ? ' (after wallet)' : ''}</span>
+                  <span className="text-red-700">₹{payablePreview.toLocaleString('en-IN')}</span>
                 </div>
               </div>
 
@@ -610,7 +804,7 @@ export default function Cart() {
                               Use wallet balance
                               <span className="mt-0.5 block font-medium text-slate-500">
                                 {useWallet
-                                  ? `Apply ₹${walletAppliedPreview.toLocaleString('en-IN')} · Payable ₹${payablePreview.toLocaleString('en-IN')}`
+                                  ? `Available ₹${walletBalance.toLocaleString('en-IN')} · Applied ₹${walletAppliedPreview.toLocaleString('en-IN')} · Final payable ₹${payablePreview.toLocaleString('en-IN')}`
                                   : `Apply up to ₹${Math.min(walletBalance, grandTotal).toLocaleString('en-IN')}`}
                               </span>
                             </span>
@@ -640,6 +834,14 @@ export default function Cart() {
             {/* Checkout Form */}
             <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-md">
               <h3 className="text-lg font-black text-slate-900 mb-4 tracking-tight">Dispatch Information</h3>
+
+              {!token && (
+                <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs font-semibold text-amber-900">
+                  Sign in is required to place an order. Your cart will be kept.
+                  {' '}
+                  <Link to="/account" className="font-black underline">Sign in or create an account</Link>
+                </div>
+              )}
 
               {errorMsg && (
                 <div className="mb-4 rounded-xl bg-red-50 p-3.5 text-xs font-semibold text-red-600">
@@ -830,7 +1032,7 @@ export default function Cart() {
                 {/* Payment Method Selector */}
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Payment Method</label>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     {/* COD option */}
                     <button
                       type="button"
@@ -864,12 +1066,36 @@ export default function Cart() {
                       </div>
                       {paymentMethod === 'UPI' && <Check size={14} className="text-red-600" />}
                     </button>
+                    <button
+                      type="button"
+                      disabled={!razorpayEnabled || useWallet}
+                      onClick={() => setPaymentMethod('Razorpay')}
+                      className={`flex items-center justify-between rounded-xl border p-3 font-semibold transition ${
+                        paymentMethod === 'Razorpay'
+                          ? 'border-red-600 bg-red-50/50 text-red-700'
+                          : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                      } disabled:cursor-not-allowed disabled:opacity-50`}
+                    >
+                      <div className="flex items-center gap-2 text-xs">
+                        <CreditCard size={16} />
+                        <span>Razorpay</span>
+                      </div>
+                      {paymentMethod === 'Razorpay' && <Check size={14} className="text-red-600" />}
+                    </button>
                   </div>
                   <p className="text-[11px] text-slate-400 mt-1.5 leading-tight">
-                    {paymentMethod === 'COD' 
+                    {paymentMethod === 'COD'
                       ? 'Pay with cash upon physical delivery of IT equipment.' 
-                      : 'Scan this QR code with any UPI app to make your payment.'}
+                      : paymentMethod === 'Razorpay'
+                        ? 'Secure online payment with UPI, cards, and netbanking.'
+                        : 'Scan this QR code with any UPI app to make your payment.'}
                   </p>
+                  {!razorpayEnabled && (
+                    <p className="mt-1 text-[10px] text-slate-400">Razorpay online payments are currently unavailable.</p>
+                  )}
+                  {useWallet && (
+                    <p className="mt-1 text-[10px] text-amber-700">Turn off wallet redemption to enable Razorpay.</p>
+                  )}
                   {paymentMethod === 'UPI' && (
                     <div className="mt-3 rounded-2xl border border-slate-200 bg-slate-50 p-3">
                       <p className="mb-3 text-center text-xs font-bold text-slate-700">
@@ -893,7 +1119,7 @@ export default function Cart() {
                 {/* Place Order Button */}
                 <button
                   type="submit"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || !token}
                   className="w-full rounded-full bg-red-600 hover:bg-red-700 py-3.5 text-xs sm:text-sm font-black text-white transition focus:ring-4 focus:ring-red-100 disabled:opacity-50 mt-2 shadow-lg shadow-red-600/20 inline-flex items-center justify-center gap-2"
                 >
                   {isSubmitting ? (

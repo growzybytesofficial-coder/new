@@ -47,6 +47,26 @@ router.get('/content', async (req, res) => {
             .map(validInstagramUrl)
             .filter((url) => url && /\/(p|reel|tv)\//i.test(new URL(url).pathname)),
         },
+        settings: {
+          storeName: String(storeSettings.storeName || 'IT SAATHI'),
+          gstRate: Number(storeSettings.gstRate ?? 18),
+          storePhone: String(storeSettings.storePhone || ''),
+          storeEmail: String(storeSettings.storeEmail || ''),
+          whatsappNumber: String(storeSettings.whatsappNumber || storeSettings.storePhone || ''),
+          supportHours: String(storeSettings.supportHours || ''),
+          storeAddress: String(storeSettings.storeAddress || ''),
+          storeGstin: String(storeSettings.storeGstin || ''),
+          currencySymbol: String(storeSettings.currencySymbol || '₹'),
+          freeShippingMinimum: Number(storeSettings.freeShippingMinimum ?? 0),
+          codEnabled: storeSettings.codEnabled !== false,
+          showOutOfStock: storeSettings.showOutOfStock !== false,
+          maintenanceMode: Boolean(storeSettings.maintenanceMode),
+          announcementText: String(storeSettings.announcementText || ''),
+          metaTitle: String(storeSettings.metaTitle || ''),
+          metaDescription: String(storeSettings.metaDescription || ''),
+          facebookUrl: String(storeSettings.facebookUrl || ''),
+          youtubeUrl: String(storeSettings.youtubeUrl || ''),
+        },
       },
     });
   } catch (error) {
