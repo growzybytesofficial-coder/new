@@ -1,10 +1,11 @@
 import express from 'express';
 import Invoice from '../models/Invoice.js';
 import { protect } from '../middleware/authMiddleware.js';
-import { adminOrManager } from '../middleware/adminMiddleware.js';
+import { requireAdminPermission } from '../middleware/adminMiddleware.js';
 
 const router = express.Router();
-const admin = [protect, adminOrManager];
+const viewInvoices = [protect, requireAdminPermission('invoices', 'view')];
+const manageInvoices = [protect, requireAdminPermission('invoices', 'manage')];
 
 const invoicePayload = (body) => (
   body && body.invoice && typeof body.invoice === 'object' && !Array.isArray(body.invoice)
@@ -27,7 +28,7 @@ const validateInvoice = (invoice, index = null) => {
   return null;
 };
 
-router.get('/', ...admin, async (req, res) => {
+router.get('/', ...viewInvoices, async (req, res) => {
   try {
     const invoices = await Invoice.findAll();
     return res.status(200).json({ success: true, invoices });
@@ -40,7 +41,7 @@ router.get('/', ...admin, async (req, res) => {
   }
 });
 
-router.post('/', ...admin, async (req, res) => {
+router.post('/', ...manageInvoices, async (req, res) => {
   const invoice = invoicePayload(req.body);
   const validationError = validateInvoice(invoice);
   if (validationError) {
@@ -65,7 +66,7 @@ router.post('/', ...admin, async (req, res) => {
   }
 });
 
-router.post('/import', ...admin, async (req, res) => {
+router.post('/import', ...manageInvoices, async (req, res) => {
   const input = req.body?.invoices;
   if (!Array.isArray(input) || input.length === 0 || input.length > 500) {
     return res.status(400).json({
@@ -93,7 +94,7 @@ router.post('/import', ...admin, async (req, res) => {
   }
 });
 
-router.put('/:id', ...admin, async (req, res) => {
+router.put('/:id', ...manageInvoices, async (req, res) => {
   const invoice = invoicePayload(req.body);
   if (!invoice || typeof invoice !== 'object' || Array.isArray(invoice)) {
     return res.status(400).json({ success: false, message: 'Invoice data must be an object' });
@@ -121,7 +122,7 @@ router.put('/:id', ...admin, async (req, res) => {
   }
 });
 
-router.delete('/:id', ...admin, async (req, res) => {
+router.delete('/:id', ...manageInvoices, async (req, res) => {
   try {
     const deleted = await Invoice.deleteById(req.params.id);
     if (!deleted) return res.status(404).json({ success: false, message: 'Saved invoice not found' });

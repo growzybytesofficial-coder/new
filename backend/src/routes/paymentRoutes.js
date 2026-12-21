@@ -3,7 +3,7 @@ import { randomBytes } from 'crypto';
 import Order from '../models/Order.js';
 import { query } from '../config/db.js';
 import { protect, customerOnly } from '../middleware/authMiddleware.js';
-import { adminOnly, adminOrManager } from '../middleware/adminMiddleware.js';
+import { requireAdminPermission } from '../middleware/adminMiddleware.js';
 import { calculateVerifiedOrder } from './orderRoutes.js';
 import {
   getRazorpayClient,
@@ -13,8 +13,8 @@ import {
 
 const router = express.Router();
 
-const protectAdminRoute = (req, res, next) => protect(req, res, () => adminOrManager(req, res, next));
-const protectAdminOnlyRoute = (req, res, next) => protect(req, res, () => adminOnly(req, res, next));
+const protectAdminRoute = (req, res, next) => protect(req, res, () => requireAdminPermission('payments', 'view')(req, res, next));
+const protectAdminSettingsRoute = (req, res, next) => protect(req, res, () => requireAdminPermission('settings', 'manage')(req, res, next));
 
 const parseJson = (value, fallback = null) => {
   if (value && typeof value === 'object') return value;
@@ -509,7 +509,7 @@ router.get('/activity', protectAdminRoute, async (req, res) => {
   }
 });
 
-router.put('/settings', protectAdminOnlyRoute, async (req, res) => {
+router.put('/settings', protectAdminSettingsRoute, async (req, res) => {
   if (typeof req.body?.enabled !== 'boolean') {
     return res.status(400).json({ success: false, message: 'enabled must be a boolean.' });
   }

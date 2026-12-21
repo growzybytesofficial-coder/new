@@ -1,6 +1,6 @@
 import express from 'express';
 import { protect, customerOnly } from '../middleware/authMiddleware.js';
-import { adminOrManager } from '../middleware/adminMiddleware.js';
+import { requireAdminPermission } from '../middleware/adminMiddleware.js';
 import Wallet from '../models/Wallet.js';
 
 const router = express.Router();
@@ -25,7 +25,7 @@ router.get('/', protect, customerOnly, async (req, res) => {
   }
 });
 
-router.get('/admin/transactions', protect, adminOrManager, async (req, res) => {
+router.get('/admin/transactions', protect, requireAdminPermission('cashbacks', 'view'), async (req, res) => {
   try {
     const transactions = await Wallet.getRecentWalletTransactions(req.query.limit);
     return res.status(200).json({ success: true, transactions });
@@ -38,7 +38,7 @@ router.get('/admin/transactions', protect, adminOrManager, async (req, res) => {
   }
 });
 
-router.post('/admin/customers/:id/adjust', protect, adminOrManager, async (req, res) => {
+router.post('/admin/customers/:id/adjust', protect, requireAdminPermission('cashbacks', 'manage'), async (req, res) => {
   const { amount, note } = req.body || {};
   if (!Number.isFinite(Number(amount)) || Number(amount) === 0 ||
     (note !== undefined && (typeof note !== 'string' || note.length > 255))) {

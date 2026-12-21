@@ -21,7 +21,7 @@ const statusClass = (status) => {
   return 'bg-slate-100 text-slate-600';
 };
 
-export default function PaymentsView({ showToast }) {
+export default function PaymentsView({ showToast, canManageGateway = false }) {
   const [settings, setSettings] = useState(null);
   const [payments, setPayments] = useState([]);
   const [events, setEvents] = useState([]);
@@ -156,7 +156,8 @@ export default function PaymentsView({ showToast }) {
           <button
             type="button"
             onClick={toggleGateway}
-            disabled={isUpdating || !settings?.configured}
+            disabled={!canManageGateway || isUpdating || !settings?.configured}
+            title={!canManageGateway ? 'Store settings permission is required to change the payment gateway.' : undefined}
             className={`rounded-xl px-4 py-2.5 text-xs font-black text-white disabled:cursor-not-allowed disabled:opacity-50 ${
               settings?.enabled ? 'bg-slate-800 hover:bg-slate-900' : 'bg-emerald-600 hover:bg-emerald-700'
             }`}

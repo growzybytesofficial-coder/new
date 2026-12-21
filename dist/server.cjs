@@ -5805,17 +5805,26 @@ app.use((0, import_helmet.default)({
 app.use((0, import_cors.default)({
   origin: (origin, callback) => {
     if (!origin || process.env.NODE_ENV !== "production") return callback(null, true);
-    const allowedOrigins = [
+    const configuredOrigins = [
       process.env.CLIENT_URL || "http://localhost:3003",
-      process.env.ADMIN_URL || "http://localhost:3003"
-    ].map((value) => {
+      process.env.ADMIN_URL || "http://localhost:3003",
+      ...(process.env.FLUTTER_APP_URL || "").split(",")
+    ];
+    const allowedOrigins = configuredOrigins.map((value) => {
       try {
         return new URL(value).origin;
       } catch {
         return null;
       }
     });
-    return callback(null, allowedOrigins.includes(origin));
+    let isLocalDevelopmentOrigin = false;
+    try {
+      const hostname = new URL(origin).hostname;
+      isLocalDevelopmentOrigin = hostname === "localhost" || hostname === "127.0.0.1";
+    } catch {
+      isLocalDevelopmentOrigin = false;
+    }
+    return callback(null, allowedOrigins.includes(origin) || isLocalDevelopmentOrigin);
   },
   credentials: true
 }));

@@ -297,6 +297,7 @@ const initializeSchema = async () => {
       password VARCHAR(255) NOT NULL,
       phone VARCHAR(64) NULL,
       role VARCHAR(32) NOT NULL DEFAULT 'staff',
+      permissions JSON NULL,
       status VARCHAR(32) NOT NULL DEFAULT 'Active',
       isBlocked BOOLEAN NOT NULL DEFAULT FALSE,
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -536,6 +537,9 @@ const initializeSchema = async () => {
     panNumber: "VARCHAR(10) NOT NULL DEFAULT ''",
     dateOfBirth: 'DATE NULL',
     referralCode: "VARCHAR(64) NOT NULL DEFAULT ''",
+  });
+  await ensureColumns('admin_users', {
+    permissions: 'JSON NULL',
   });
   await ensureColumns('stock_requirements', {
     id: 'VARCHAR(64) NULL',

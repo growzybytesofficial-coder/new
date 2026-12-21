@@ -4,6 +4,7 @@ import path from 'path';
 import { query, syncCategoryCatalog, withCatalogWriteLock } from '../config/db.js';
 import { protect } from '../middleware/authMiddleware.js';
 import { adminOrManager } from '../middleware/adminMiddleware.js';
+import { hasAdminPermission } from '../utils/adminPermissions.js';
 
 const router = express.Router();
 const findProjectRoot = () => {
@@ -35,6 +36,55 @@ const defaultState = {
   enquiries: [],
   storeSettings: {},
 };
+
+const stateFieldModules = {
+  products: ['products'],
+  customers: ['customers'],
+  staff: ['data_management'],
+  categories: ['categories'],
+  brands: ['brands'],
+  coupons: ['coupons'],
+  banners: ['banners'],
+  blogs: ['blog'],
+  faqs: ['faq'],
+  testimonials: ['testimonials'],
+  suppliers: ['suppliers'],
+  logisticsZones: ['suppliers'],
+  apps: ['app_store'],
+  systemLogs: ['logs'],
+  orders: ['orders'],
+  enquiries: ['enquiry'],
+};
+const cashbackSettingsFields = new Set(['cashbackPerDeliveredOrder', 'globalCashbackPercent']);
+
+const stateForUser = (state, user) => {
+  if (String(user?.role || '').toLowerCase() === 'admin' ||
+      hasAdminPermission(user, 'data_management', 'view')) return state;
+
+  const visibleState = {};
+  for (const [field, modules] of Object.entries(stateFieldModules)) {
+    if (modules.some((moduleId) => hasAdminPermission(user, moduleId, 'view'))) {
+      visibleState[field] = state[field];
+    }
+  }
+  if (hasAdminPermission(user, 'settings', 'view')) {
+    visibleState.storeSettings = state.storeSettings;
+  } else if (hasAdminPermission(user, 'cashbacks', 'view')) {
+    visibleState.storeSettings = Object.fromEntries(
+      Object.entries(state.storeSettings || {}).filter(([key]) => cashbackSettingsFields.has(key))
+    );
+  }
+  if (state.updatedAt) visibleState.updatedAt = state.updatedAt;
+  return visibleState;
+};
+
+const sessionUserForClient = (user) => ({
+  id: user.id,
+  name: user.name,
+  email: user.email,
+  role: user.role,
+  permissions: user.permissions ?? null,
+});
 
 const ensureStateFile = () => {
   const directory = path.dirname(stateFilePath);
@@ -76,12 +126,20 @@ router.get('/', async (req, res) => {
       } catch (error) {
         console.warn('Unable to update admin state snapshot:', error.message);
       }
-      return res.status(200).json({ success: true, state });
+      return res.status(200).json({
+        success: true,
+        state: stateForUser(state, req.user),
+        user: sessionUserForClient(req.user),
+      });
     }
 
     const state = readState();
     await query('INSERT INTO admin_state (id, state) VALUES (1, ?)', [JSON.stringify(state)]);
-    return res.status(200).json({ success: true, state });
+    return res.status(200).json({
+      success: true,
+      state: stateForUser(state, req.user),
+      user: sessionUserForClient(req.user),
+    });
   } catch (error) {
     console.error('Unable to load admin state:', error.message);
     return res.status(500).json({ success: false, message: 'Unable to load admin state' });
@@ -95,8 +153,54 @@ router.put('/', async (req, res) => {
   }
 
   try {
-    const nextState = { ...defaultState, ...incomingState, updatedAt: new Date().toISOString() };
-    if (Array.isArray(nextState.categories)) {
+    const incomingFields = Object.keys(incomingState).filter((field) => field !== 'updatedAt');
+    if (!incomingFields.length || incomingFields.some((field) => (
+      !Object.prototype.hasOwnProperty.call(defaultState, field)
+    ))) {
+      return res.status(400).json({ success: false, message: 'Provide one or more valid admin state modules.' });
+    }
+    for (const field of incomingFields) {
+      const modules = stateFieldModules[field] || (field === 'storeSettings' ? ['settings', 'cashbacks'] : []);
+      const canManageField = modules.some((moduleId) => hasAdminPermission(req.user, moduleId, 'manage'));
+      if (!canManageField) {
+        return res.status(403).json({
+          success: false,
+          message: `Access denied. Manage permission is required for ${field}.`,
+          code: 'ADMIN_PERMISSION_REQUIRED',
+          module: field,
+          permission: 'manage',
+        });
+      }
+    }
+
+    const [existingRows] = await query('SELECT state FROM admin_state WHERE id = 1 LIMIT 1');
+    const currentState = existingRows.length
+      ? (typeof existingRows[0].state === 'string' ? JSON.parse(existingRows[0].state) : existingRows[0].state)
+      : readState();
+    const permittedIncomingState = { ...incomingState };
+    if (incomingState.storeSettings !== undefined &&
+        (!incomingState.storeSettings || typeof incomingState.storeSettings !== 'object' || Array.isArray(incomingState.storeSettings))) {
+      return res.status(400).json({ success: false, message: 'storeSettings must be an object.' });
+    }
+    if (!hasAdminPermission(req.user, 'settings', 'manage') &&
+        hasAdminPermission(req.user, 'cashbacks', 'manage') &&
+        incomingState.storeSettings && typeof incomingState.storeSettings === 'object') {
+      const invalidSetting = Object.keys(incomingState.storeSettings).find((key) => !cashbackSettingsFields.has(key));
+      if (invalidSetting) {
+        return res.status(403).json({
+          success: false,
+          message: 'Cashback managers can only change cashback settings.',
+          code: 'ADMIN_PERMISSION_REQUIRED',
+          module: 'cashbacks',
+          permission: 'manage',
+        });
+      }
+    }
+    const nextState = { ...defaultState, ...currentState, ...permittedIncomingState, updatedAt: new Date().toISOString() };
+    if (incomingState.storeSettings !== undefined && !hasAdminPermission(req.user, 'settings', 'manage')) {
+      nextState.storeSettings = { ...(currentState.storeSettings || {}), ...incomingState.storeSettings };
+    }
+    if (incomingFields.includes('categories') && Array.isArray(nextState.categories)) {
       await withCatalogWriteLock(() => syncCategoryCatalog(nextState.categories));
     }
     await query(
@@ -110,7 +214,7 @@ router.put('/', async (req, res) => {
     } catch (error) {
       console.warn('Unable to update admin state snapshot:', error.message);
     }
-    return res.status(200).json({ success: true, state: nextState });
+    return res.status(200).json({ success: true, state: stateForUser(nextState, req.user) });
   } catch (error) {
     console.error('Unable to write admin state file:', error);
     return res.status(500).json({

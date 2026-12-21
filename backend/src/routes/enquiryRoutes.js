@@ -1,18 +1,16 @@
 import express from 'express';
 import Enquiry from '../models/Enquiry.js';
 import { protect } from '../middleware/authMiddleware.js';
-import { adminOrManager } from '../middleware/adminMiddleware.js';
+import { requireAdminPermission } from '../middleware/adminMiddleware.js';
 
 const router = express.Router();
 
 // Protect administrative enquiry operations with an admin_users session.
-const protectAdminRoute = async (req, res, next) => {
-  return protect(req, res, () => {
-    adminOrManager(req, res, next);
-  });
-};
+const protectAdminRoute = (level = 'view') => (
+  (req, res, next) => protect(req, res, () => requireAdminPermission('enquiry', level)(req, res, next))
+);
 
-router.post('/import', protectAdminRoute, async (req, res) => {
+router.post('/import', protectAdminRoute('manage'), async (req, res) => {
   const input = req.body?.enquiries;
   if (!Array.isArray(input) || input.length === 0 || input.length > 1000) {
     return res.status(400).json({
@@ -106,7 +104,7 @@ router.post('/', async (req, res) => {
 });
 
 // GET /api/enquiries - Admin list of all customer enquiries
-router.get('/', protectAdminRoute, async (req, res) => {
+router.get('/', protectAdminRoute('view'), async (req, res) => {
   try {
     const enquiries = await Enquiry.find({});
     // Sort by newest first
@@ -126,7 +124,7 @@ router.get('/', protectAdminRoute, async (req, res) => {
 });
 
 // PUT /api/enquiries/:id/status - Admin update enquiry status
-router.put('/:id/status', protectAdminRoute, async (req, res) => {
+router.put('/:id/status', protectAdminRoute('manage'), async (req, res) => {
   try {
     const { status } = req.body;
     const allowedStatuses = ['New', 'In Progress', 'Contacted', 'Resolved', 'Closed'];
@@ -162,7 +160,7 @@ router.put('/:id/status', protectAdminRoute, async (req, res) => {
 });
 
 // DELETE /api/enquiries/:id - Admin delete enquiry
-router.delete('/:id', protectAdminRoute, async (req, res) => {
+router.delete('/:id', protectAdminRoute('manage'), async (req, res) => {
   try {
     const enquiry = await Enquiry.findById(req.params.id);
     if (!enquiry) {

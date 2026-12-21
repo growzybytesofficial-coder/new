@@ -2,7 +2,7 @@ import express from 'express';
 import Order from '../models/Order.js';
 import Wallet from '../models/Wallet.js';
 import { protect } from '../middleware/authMiddleware.js';
-import { adminOrManager } from '../middleware/adminMiddleware.js';
+import { adminOrManager, requireAdminPermission, requireAnyAdminPermission } from '../middleware/adminMiddleware.js';
 import {
   disconnectShipmozo,
   getShipmozoRecord,
@@ -44,7 +44,7 @@ const storeOrderStatusFromTracking = (status) => {
   return null;
 };
 
-router.get('/status', async (_req, res) => {
+router.get('/status', requireAnyAdminPermission(['app_store', 'orders'], 'view'), async (_req, res) => {
   try {
     const record = await getShipmozoRecord();
     return res.status(200).json({
@@ -57,7 +57,7 @@ router.get('/status', async (_req, res) => {
   }
 });
 
-router.post('/connect', async (req, res) => {
+router.post('/connect', requireAdminPermission('app_store', 'manage'), async (req, res) => {
   try {
     const publicKey = String(req.body?.publicKey || '').trim();
     const privateKey = String(req.body?.privateKey || '').trim();
@@ -85,7 +85,7 @@ router.post('/connect', async (req, res) => {
   }
 });
 
-router.get('/warehouses', async (_req, res) => {
+router.get('/warehouses', requireAdminPermission('app_store', 'view'), async (_req, res) => {
   try {
     const record = await requireConnection();
     const payload = await shipmozoRequest(record.credentials, 'get-warehouses');
@@ -96,7 +96,7 @@ router.get('/warehouses', async (_req, res) => {
   }
 });
 
-router.put('/settings', async (req, res) => {
+router.put('/settings', requireAdminPermission('app_store', 'manage'), async (req, res) => {
   try {
     const record = await requireConnection();
     const defaultWarehouseId = String(req.body?.defaultWarehouseId || '').trim();
@@ -108,7 +108,7 @@ router.put('/settings', async (req, res) => {
   }
 });
 
-router.delete('/connection', async (_req, res) => {
+router.delete('/connection', requireAdminPermission('app_store', 'manage'), async (_req, res) => {
   try {
     await disconnectShipmozo();
     return res.status(200).json({ success: true, connected: false });
@@ -117,7 +117,7 @@ router.delete('/connection', async (_req, res) => {
   }
 });
 
-router.post('/orders/:orderId/push', async (req, res) => {
+router.post('/orders/:orderId/push', requireAdminPermission('orders', 'manage'), async (req, res) => {
   try {
     const record = await requireConnection();
     const order = await Order.findById(req.params.orderId);
@@ -195,7 +195,7 @@ router.post('/orders/:orderId/push', async (req, res) => {
   }
 });
 
-router.post('/orders/:orderId/auto-assign', async (req, res) => {
+router.post('/orders/:orderId/auto-assign', requireAdminPermission('orders', 'manage'), async (req, res) => {
   try {
     const record = await requireConnection();
     const order = await Order.findById(req.params.orderId);
@@ -217,7 +217,7 @@ router.post('/orders/:orderId/auto-assign', async (req, res) => {
   }
 });
 
-router.post('/orders/:orderId/schedule-pickup', async (req, res) => {
+router.post('/orders/:orderId/schedule-pickup', requireAdminPermission('orders', 'manage'), async (req, res) => {
   try {
     const record = await requireConnection();
     const order = await Order.findById(req.params.orderId);
@@ -238,7 +238,7 @@ router.post('/orders/:orderId/schedule-pickup', async (req, res) => {
   }
 });
 
-router.post('/orders/:orderId/track', async (req, res) => {
+router.post('/orders/:orderId/track', requireAdminPermission('orders', 'manage'), async (req, res) => {
   try {
     const record = await requireConnection();
     const order = await Order.findById(req.params.orderId);
@@ -265,7 +265,7 @@ router.post('/orders/:orderId/track', async (req, res) => {
   }
 });
 
-router.get('/orders/:orderId/label', async (req, res) => {
+router.get('/orders/:orderId/label', requireAdminPermission('orders', 'manage'), async (req, res) => {
   try {
     const record = await requireConnection();
     const order = await Order.findById(req.params.orderId);

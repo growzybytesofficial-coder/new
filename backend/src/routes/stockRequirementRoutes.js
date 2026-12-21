@@ -2,7 +2,7 @@ import express from 'express';
 import { randomBytes } from 'crypto';
 import { query } from '../config/db.js';
 import { protect } from '../middleware/authMiddleware.js';
-import { adminOrManager } from '../middleware/adminMiddleware.js';
+import { requireAdminPermission } from '../middleware/adminMiddleware.js';
 import { findSharedProductById } from './productRoutes.js';
 
 const router = express.Router();
@@ -83,7 +83,7 @@ router.post('/', async (req, res) => {
   }
 });
 
-router.get('/', protect, adminOrManager, async (req, res) => {
+router.get('/', protect, requireAdminPermission('stock_requirements', 'view'), async (req, res) => {
   try {
     const [requests] = await query(
       `SELECT id, productId, productName, productSku, productSlug,
@@ -102,7 +102,7 @@ router.get('/', protect, adminOrManager, async (req, res) => {
   }
 });
 
-router.patch('/:id/status', protect, adminOrManager, async (req, res) => {
+router.patch('/:id/status', protect, requireAdminPermission('stock_requirements', 'manage'), async (req, res) => {
   const status = String(req.body?.status || '');
   if (!allowedStatuses.has(status)) {
     return res.status(400).json({

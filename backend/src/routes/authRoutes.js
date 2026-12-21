@@ -21,7 +21,7 @@ import {
   importCustomers,
 } from '../controllers/authController.js';
 import { protect, customerOnly } from '../middleware/authMiddleware.js';
-import { adminOnly, adminOrManager } from '../middleware/adminMiddleware.js';
+import { requireAdminPermission, requireAnyAdminPermission } from '../middleware/adminMiddleware.js';
 import {
   registerValidator,
   loginValidator,
@@ -49,11 +49,11 @@ router.post('/reset-password/:token', authLimiter, resetPasswordValidator, reset
 // Protected routes
 router.get('/me', protect, customerOnly, getMe);
 router.put('/profile', protect, customerOnly, updateProfileValidator, updateProfile);
-router.get('/users', protect, adminOrManager, getUsers);
-router.post('/users/import', protect, adminOrManager, importCustomers);
-router.post('/users', protect, adminOnly, createCustomer);
-router.delete('/users', protect, adminOnly, deleteCustomers);
-router.put('/users/:id', protect, adminOrManager, updateCustomer);
-router.delete('/users/:id', protect, adminOnly, deleteCustomer);
+router.get('/users', protect, requireAnyAdminPermission(['customers', 'cashbacks'], 'view'), getUsers);
+router.post('/users/import', protect, requireAdminPermission('customers', 'manage'), importCustomers);
+router.post('/users', protect, requireAdminPermission('customers', 'manage'), createCustomer);
+router.delete('/users', protect, requireAdminPermission('customers', 'manage'), deleteCustomers);
+router.put('/users/:id', protect, requireAdminPermission('customers', 'manage'), updateCustomer);
+router.delete('/users/:id', protect, requireAdminPermission('customers', 'manage'), deleteCustomer);
 
 export default router;

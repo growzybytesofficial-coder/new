@@ -38,6 +38,7 @@ export default function CustomersView({
   isFetchingCustomers = false,
   fetchCustomers,
   showToast,
+  canManageCashbacks = false,
   initialSubTab = 'all' // 'all', 'pending_approval', 'dead', 'referral', 'pending_reg'
 }) {
   const [subTab, setSubTab] = useState(initialSubTab);
@@ -536,7 +537,7 @@ export default function CustomersView({
                       {/* Cashback Balance */}
                       <td className="px-5 py-4 text-right">
                         <div className="font-black text-emerald-600 text-sm">₹{c.cashbackBalance || 0}</div>
-                        <div className="flex justify-end gap-1 mt-1">
+                        {canManageCashbacks && <div className="flex justify-end gap-1 mt-1">
                           <button
                             onClick={() => adjustCashback(c._id, 100)}
                             className="text-[9px] bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 border rounded px-1 py-0.5 font-bold transition"
@@ -549,7 +550,7 @@ export default function CustomersView({
                           >
                             -₹100
                           </button>
-                        </div>
+                        </div>}
                       </td>
 
                       {/* Referral details (Optional) */}

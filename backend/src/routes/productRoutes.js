@@ -6,7 +6,7 @@ import { v2 as cloudinary } from 'cloudinary';
 import ProductImage from '../models/ProductImage.js';
 import { getPool, query, withCatalogWriteLock } from '../config/db.js';
 import { protect } from '../middleware/authMiddleware.js';
-import { adminOrManager } from '../middleware/adminMiddleware.js';
+import { requireAdminPermission } from '../middleware/adminMiddleware.js';
 import { toStorefrontProduct } from '../utils/storefrontProduct.js';
 
 const initialProducts = [];
@@ -452,7 +452,7 @@ router.get('/featured', optionalProtect, async (req, res) => {
 });
 
 // POST /api/products/image - Upload/Insert a product image
-router.post('/image', protect, adminOrManager, upload.single('image'), async (req, res) => {
+router.post('/image', protect, requireAdminPermission('products', 'manage'), upload.single('image'), async (req, res) => {
   try {
     const { productSlug, imageUrl } = req.body;
 
@@ -504,7 +504,7 @@ router.post('/image', protect, adminOrManager, upload.single('image'), async (re
 });
 
 // GET /api/products - Get all products with filtering, search, and pagination
-router.post('/sync', protect, adminOrManager, async (req, res) => {
+router.post('/sync', protect, requireAdminPermission('products', 'manage'), async (req, res) => {
   try {
     const { products: incomingProducts } = req.body || {};
     // Existing catalog entries may have a zero price while awaiting pricing.
@@ -557,7 +557,7 @@ router.post('/sync', protect, adminOrManager, async (req, res) => {
 
 // Update one product against a fresh database snapshot so an old browser catalog
 // cannot erase other product changes while saving this edit.
-router.put('/:id', protect, adminOrManager, async (req, res) => {
+router.put('/:id', protect, requireAdminPermission('products', 'manage'), async (req, res) => {
   try {
     const product = req.body?.product;
     const productId = String(req.params.id);
@@ -661,7 +661,7 @@ router.get('/', optionalProtect, async (req, res) => {
 });
 
 // Admin catalog access includes inactive products for management and hydration.
-router.get('/admin', protect, adminOrManager, async (req, res) => {
+router.get('/admin', protect, requireAdminPermission('products', 'view'), async (req, res) => {
   try {
     const imageMap = await getImageMap();
     const products = (await readSharedCatalog()).map((product) => ({

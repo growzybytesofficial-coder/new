@@ -2,6 +2,10 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import ReactDOM from 'react-dom/client';
 import { apiFetch } from './utils/api.js';
 import {
+  ADMIN_PERMISSION_GROUPS,
+  hasAdminPermission,
+} from './utils/adminPermissions.js';
+import {
   Upload,
   ArrowDownUp,
   FolderDown,
@@ -196,6 +200,11 @@ function AdminApp() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [selectedOrderForInvoice, setSelectedOrderForInvoice] = useState(null);
+  const activePermissionModule = activeTab === 'invoice'
+    ? 'invoices'
+    : activeTab === 'logistics'
+      ? 'suppliers'
+      : activeTab;
 
   // Submenu and specialized filters
   const [productsMenuOpen, setProductsMenuOpen] = useState(true);
@@ -329,10 +338,40 @@ function AdminApp() {
         throw new Error(payload.message || `Admin state unavailable (${response.status})`);
       }
 
+      const sessionUser = payload.user || adminUser;
+      if (payload.user) {
+        setAdminUser(payload.user);
+        localStorage.setItem('admin_user', JSON.stringify(payload.user));
+      }
+      const localCachePermissions = [
+        ['admin_products', ['products']],
+        ['admin_customers', ['customers', 'cashbacks']],
+        ['admin_staff', ['staff']],
+        ['admin_categories', ['categories']],
+        ['admin_brands', ['brands']],
+        ['admin_coupons', ['coupons']],
+        ['admin_banners', ['banners']],
+        ['admin_blogs', ['blog']],
+        ['admin_faqs', ['faq']],
+        ['admin_testimonials', ['testimonials']],
+        ['admin_suppliers', ['suppliers']],
+        ['admin_logistics', ['suppliers']],
+        ['admin_apps', ['app_store']],
+        ['admin_system_logs', ['logs']],
+        ['admin_store_settings', ['settings', 'cashbacks']],
+        ['admin_orders', ['orders']],
+        ['admin_enquiries', ['enquiry']],
+      ];
+      localCachePermissions.forEach(([key, modules]) => {
+        if (!modules.some((moduleId) => hasAdminPermission(sessionUser, moduleId, 'view'))) {
+          localStorage.removeItem(key);
+        }
+      });
       const serverState = payload.state;
       const serverProducts = Array.isArray(serverState.products) ? serverState.products : [];
-      const databaseProducts = await fetchDatabaseProducts();
-      const databaseStaff = await fetchDatabaseStaff();
+      const canView = (moduleId) => hasAdminPermission(sessionUser, moduleId, 'view');
+      const databaseProducts = canView('products') ? await fetchDatabaseProducts() : [];
+      const databaseStaff = canView('staff') ? await fetchDatabaseStaff() : [];
       const persistedProducts = databaseProducts.length ? databaseProducts : serverProducts;
       const localState = {
         products: readStoredJson('admin_products', []),
@@ -351,7 +390,8 @@ function AdminApp() {
         storeSettings: readStoredJson('admin_store_settings', storeSettings),
       };
       const stateWithProducts = { ...serverState, products: persistedProducts };
-      const persistedState = serverState.updatedAt ? stateWithProducts : {
+      const isFullAdministrator = String(sessionUser?.role || '').toLowerCase() === 'admin';
+      const persistedState = !isFullAdministrator || serverState.updatedAt ? stateWithProducts : {
         ...stateWithProducts,
         products: databaseProducts.length ? persistedProducts : mergeStateArrays(persistedProducts, localState.products),
         customers: mergeStateArrays(serverState.customers, localState.customers),
@@ -403,22 +443,33 @@ function AdminApp() {
   useEffect(() => {
     if (!hasHydratedAdminState || !isAuthenticated || databaseConnection !== 'connected') return undefined;
 
-    const stateToPersist = {
-      products: productsList,
-      customers,
-      categories: categoriesList,
-      brands: brandsList,
-      coupons: couponsList,
-      banners: bannersList,
-      blogs: blogsList,
-      faqs: faqsList,
-      testimonials: testimonialsList,
-      suppliers: suppliersList,
-      logisticsZones,
-      apps: appsList,
-      systemLogs,
-      storeSettings,
-    };
+    const canManage = (moduleId) => hasAdminPermission(adminUser, moduleId, 'manage');
+    const stateToPersist = {};
+    if (canManage('products')) stateToPersist.products = productsList;
+    if (canManage('customers')) stateToPersist.customers = customers;
+    if (canManage('categories')) stateToPersist.categories = categoriesList;
+    if (canManage('brands')) stateToPersist.brands = brandsList;
+    if (canManage('coupons')) stateToPersist.coupons = couponsList;
+    if (canManage('banners')) stateToPersist.banners = bannersList;
+    if (canManage('blog')) stateToPersist.blogs = blogsList;
+    if (canManage('faq')) stateToPersist.faqs = faqsList;
+    if (canManage('testimonials')) stateToPersist.testimonials = testimonialsList;
+    if (canManage('suppliers')) {
+      stateToPersist.suppliers = suppliersList;
+      stateToPersist.logisticsZones = logisticsZones;
+    }
+    if (canManage('app_store')) stateToPersist.apps = appsList;
+    if (canManage('logs')) stateToPersist.systemLogs = systemLogs;
+    if (canManage('settings')) stateToPersist.storeSettings = storeSettings;
+    else if (canManage('cashbacks')) {
+      stateToPersist.storeSettings = Object.fromEntries(
+        Object.entries(storeSettings).filter(([key]) => ['cashbackPerDeliveredOrder', 'globalCashbackPercent'].includes(key))
+      );
+    }
+    if (!Object.keys(stateToPersist).length) {
+      setAdminStateSaveStatus('idle');
+      return undefined;
+    }
     const saveVersion = ++adminStateSaveVersion.current;
     setAdminStateSaveStatus('saving');
     const saveTimer = setTimeout(() => {
@@ -451,16 +502,21 @@ function AdminApp() {
     }, 250);
 
     return () => clearTimeout(saveTimer);
-  }, [hasHydratedAdminState, isAuthenticated, databaseConnection, productsList, customers, categoriesList, brandsList, couponsList, bannersList, blogsList, faqsList, testimonialsList, suppliersList, logisticsZones, appsList, systemLogs, storeSettings]);
+  }, [hasHydratedAdminState, isAuthenticated, databaseConnection, productsList, customers, categoriesList, brandsList, couponsList, bannersList, blogsList, faqsList, testimonialsList, suppliersList, logisticsZones, appsList, systemLogs, storeSettings, adminUser]);
 
   // Persistent local cache updates
   useEffect(() => {
-    if (!hasHydratedAdminState || databaseConnection !== 'connected') return;
-
+    if (!hasHydratedAdminState) return;
+    if (!hasAdminPermission(adminUser, 'products', 'view')) {
+      localStorage.removeItem('admin_products');
+      return;
+    }
     const value = JSON.stringify(productsList);
     localStorage.setItem('admin_products', value);
     localStorage.setItem('itsaathi_catalog_products', value);
     localStorage.setItem('itsaathi_catalog_source', 'admin');
+    if (databaseConnection !== 'connected' || !hasAdminPermission(adminUser, 'products', 'manage')) return;
+
     window.dispatchEvent(new CustomEvent('itsaathi-catalog-sync', { detail: productsList }));
 
     let isCurrent = true;
@@ -473,7 +529,7 @@ function AdminApp() {
     });
 
     return () => { isCurrent = false; };
-  }, [hasHydratedAdminState, databaseConnection, productsList, persistProductCatalog]);
+  }, [hasHydratedAdminState, databaseConnection, productsList, persistProductCatalog, adminUser]);
   useEffect(() => {
     localStorage.setItem('admin_categories', JSON.stringify(categoriesList));
   }, [categoriesList]);
@@ -546,16 +602,26 @@ function AdminApp() {
     let active = true;
     hydrateAdminState().then((hydrated) => {
       if (!active || !hydrated) return;
-      fetchProductImages();
-      fetchOrders();
-      fetchCustomers();
-      fetchEnquiries();
+      if (hasAdminPermission(adminUser, 'products', 'view')) fetchProductImages();
+      if (hasAdminPermission(adminUser, 'orders', 'view')) fetchOrders();
+      if (hasAdminPermission(adminUser, 'customers', 'view') || hasAdminPermission(adminUser, 'cashbacks', 'view')) fetchCustomers();
+      if (hasAdminPermission(adminUser, 'enquiry', 'view')) fetchEnquiries();
     });
     return () => { active = false; };
-  }, [isAuthenticated, databaseConnection, hasHydratedAdminState]);
+  }, [isAuthenticated, databaseConnection, hasHydratedAdminState, adminUser]);
 
   useEffect(() => {
-    if (!isAuthenticated || databaseConnection !== 'connected' || !hasHydratedAdminState) return undefined;
+    if (!isAuthenticated || !hasHydratedAdminState ||
+        hasAdminPermission(adminUser, activePermissionModule, 'view')) return;
+    const firstAvailable = ADMIN_PERMISSION_GROUPS
+      .flatMap((group) => group.modules)
+      .find((module) => hasAdminPermission(adminUser, module.id, 'view'));
+    setActiveTab(firstAvailable?.id || '');
+  }, [isAuthenticated, hasHydratedAdminState, adminUser, activePermissionModule]);
+
+  useEffect(() => {
+    if (!isAuthenticated || databaseConnection !== 'connected' || !hasHydratedAdminState ||
+        !hasAdminPermission(adminUser, 'orders', 'view')) return undefined;
     const refreshOrders = () => {
       if (document.visibilityState === 'visible') fetchOrders();
     };
@@ -566,7 +632,7 @@ function AdminApp() {
       window.clearInterval(refreshInterval);
       window.removeEventListener('focus', refreshOrders);
     };
-  }, [isAuthenticated, databaseConnection, hasHydratedAdminState]);
+  }, [isAuthenticated, databaseConnection, hasHydratedAdminState, adminUser]);
 
   useEffect(() => {
     checkDatabaseConnection();
@@ -1165,7 +1231,7 @@ function AdminApp() {
         <nav className="p-4 space-y-4">
           <div className="space-y-1">
             <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 px-3 block">Main Overview</span>
-            <button
+            {hasAdminPermission(adminUser, 'dashboard', 'view') && <button
               onClick={() => {
                 setActiveTab('dashboard');
                 setSidebarOpen(false);
@@ -1181,9 +1247,9 @@ function AdminApp() {
                 <span>Dashboard Overview</span>
               </span>
               {activeTab === 'dashboard' && <ChevronRight size={10} className="text-red-500" />}
-            </button>
+            </button>}
 
-            <button
+            {hasAdminPermission(adminUser, 'data_management', 'view') && <button
               onClick={() => {
                 setActiveTab('data_management');
                 setSidebarOpen(false);
@@ -1201,7 +1267,7 @@ function AdminApp() {
               <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-red-600 text-white">
                 CSV / JSON
               </span>
-            </button>
+            </button>}
           </div>
 
           {/* PRODUCTS ACCORDION */}
@@ -1221,15 +1287,15 @@ function AdminApp() {
             {productsMenuOpen && (
               <div className="pl-6 space-y-1 pr-1 border-l border-slate-100 ml-4 animate-in slide-in-from-top-1 duration-150">
                 {[
-                  { label: 'All Product', action: () => { setActiveTab('products'); setProductFilterMode('all'); setShowAddProduct(false); } },
-                  { label: 'Add Product', action: () => { setActiveTab('products'); setProductFilterMode('all'); setShowAddProduct(true); } },
-                  { label: 'Import / Export CSV', action: () => { setActiveTab('data_management'); } },
-                  { label: 'Product Review', action: () => { setActiveTab('testimonials'); } },
-                  { label: 'Out of Stock', action: () => { setActiveTab('products'); setProductFilterMode('out_of_stock'); setShowAddProduct(false); } },
-                  { label: 'Out-of-Stock Requests', action: () => { setActiveTab('stock_requirements'); } },
-                  { label: 'Inventory Management', action: () => { setActiveTab('products'); setProductFilterMode('inventory'); setShowAddProduct(false); } },
-                  { label: 'Product SEO', action: () => { setActiveTab('products'); setProductFilterMode('seo'); setShowAddProduct(false); } }
-                ].map((sub, i) => {
+                  { label: 'All Product', module: 'products', action: () => { setActiveTab('products'); setProductFilterMode('all'); setShowAddProduct(false); } },
+                  { label: 'Add Product', module: 'products', level: 'manage', action: () => { setActiveTab('products'); setProductFilterMode('all'); setShowAddProduct(true); } },
+                  { label: 'Import / Export CSV', module: 'data_management', action: () => { setActiveTab('data_management'); } },
+                  { label: 'Product Review', module: 'testimonials', action: () => { setActiveTab('testimonials'); } },
+                  { label: 'Out of Stock', module: 'products', action: () => { setActiveTab('products'); setProductFilterMode('out_of_stock'); setShowAddProduct(false); } },
+                  { label: 'Out-of-Stock Requests', module: 'stock_requirements', action: () => { setActiveTab('stock_requirements'); } },
+                  { label: 'Inventory Management', module: 'products', action: () => { setActiveTab('products'); setProductFilterMode('inventory'); setShowAddProduct(false); } },
+                  { label: 'Product SEO', module: 'products', action: () => { setActiveTab('products'); setProductFilterMode('seo'); setShowAddProduct(false); } }
+                ].filter((sub) => hasAdminPermission(adminUser, sub.module, sub.level || 'view')).map((sub, i) => {
                   const isCurrent = activeTab === 'products' && (
                     (sub.label === 'All Product' && productFilterMode === 'all' && !showAddProduct) ||
                     (sub.label === 'Add Product' && showAddProduct) ||
@@ -1279,10 +1345,10 @@ function AdminApp() {
             {ordersMenuOpen && (
               <div className="pl-6 space-y-1 pr-1 border-l border-slate-100 ml-4 animate-in slide-in-from-top-1 duration-150">
                 {[
-                  { label: 'All Orders', action: () => { setActiveTab('orders'); setOrderStatusFilter('All'); } },
-                  { label: 'Pre Order Report', action: () => { setActiveTab('orders'); setOrderStatusFilter('Pending'); } },
-                  { label: 'GST Tax Invoices', action: () => { setActiveTab('invoice'); } }
-                ].map((sub, i) => {
+                  { label: 'All Orders', module: 'orders', action: () => { setActiveTab('orders'); setOrderStatusFilter('All'); } },
+                  { label: 'Pre Order Report', module: 'orders', action: () => { setActiveTab('orders'); setOrderStatusFilter('Pending'); } },
+                  { label: 'GST Tax Invoices', module: 'invoices', action: () => { setActiveTab('invoice'); } }
+                ].filter((sub) => hasAdminPermission(adminUser, sub.module, 'view')).map((sub, i) => {
                   const isCurrent = (activeTab === 'orders' && (
                     (sub.label === 'All Orders' && orderStatusFilter === 'All') ||
                     (sub.label === 'Pre Order Report' && orderStatusFilter === 'Pending')
@@ -1310,7 +1376,7 @@ function AdminApp() {
             )}
 
             {/* Standalone Tax Invoice Direct Button */}
-            <button
+            {hasAdminPermission(adminUser, 'invoices', 'view') && <button
               onClick={() => {
                 setActiveTab('invoice');
                 setSidebarOpen(false);
@@ -1326,8 +1392,8 @@ function AdminApp() {
                 <span>GST Tax Invoices</span>
               </span>
               <span className="rounded-full bg-red-100 px-1.5 py-0.5 text-[9px] font-black text-red-700">GST</span>
-            </button>
-            <button
+            </button>}
+            {hasAdminPermission(adminUser, 'payments', 'view') && <button
               onClick={() => {
                 setActiveTab('payments');
                 setSidebarOpen(false);
@@ -1343,7 +1409,7 @@ function AdminApp() {
                 <span>Payment Activity</span>
               </span>
               {activeTab === 'payments' && <ChevronRight size={10} className="text-red-500" />}
-            </button>
+            </button>}
           </div>
 
           {/* CUSTOMERS ACCORDION */}
@@ -1363,14 +1429,14 @@ function AdminApp() {
             {customersMenuOpen && (
               <div className="pl-6 space-y-1 pr-1 border-l border-slate-100 ml-4 animate-in slide-in-from-top-1 duration-150">
                 {[
-                  { label: 'Pending Customers', action: () => { setActiveTab('customers'); setCustomerSubTab('pending_reg'); } },
-                  { label: 'All Customers', action: () => { setActiveTab('customers'); setCustomerSubTab('all'); } },
-                  { label: 'Import / Export CSV', action: () => { setActiveTab('data_management'); } },
-                  { label: 'Dead Customers', action: () => { setActiveTab('customers'); setCustomerSubTab('dead'); } },
-                  { label: 'Referral Customers', action: () => { setActiveTab('customers'); setCustomerSubTab('referral'); } },
-                  { label: 'Cashback Management', action: () => { setActiveTab('cashbacks'); } },
-                  { label: 'Pending Registration', action: () => { setActiveTab('customers'); setCustomerSubTab('pending_reg'); } }
-                ].map((sub, i) => {
+                  { label: 'Pending Customers', module: 'customers', action: () => { setActiveTab('customers'); setCustomerSubTab('pending_reg'); } },
+                  { label: 'All Customers', module: 'customers', action: () => { setActiveTab('customers'); setCustomerSubTab('all'); } },
+                  { label: 'Import / Export CSV', module: 'data_management', action: () => { setActiveTab('data_management'); } },
+                  { label: 'Dead Customers', module: 'customers', action: () => { setActiveTab('customers'); setCustomerSubTab('dead'); } },
+                  { label: 'Referral Customers', module: 'customers', action: () => { setActiveTab('customers'); setCustomerSubTab('referral'); } },
+                  { label: 'Cashback Management', module: 'cashbacks', action: () => { setActiveTab('cashbacks'); } },
+                  { label: 'Pending Registration', module: 'customers', action: () => { setActiveTab('customers'); setCustomerSubTab('pending_reg'); } }
+                ].filter((sub) => hasAdminPermission(adminUser, sub.module, 'view')).map((sub, i) => {
                   const isCurrent = (activeTab === 'customers' && (
                     (sub.label === 'Pending Customers' && customerSubTab === 'pending_reg') ||
                     (sub.label === 'All Customers' && customerSubTab === 'all') ||
@@ -1417,7 +1483,7 @@ function AdminApp() {
               { id: 'suppliers', label: 'Suppliers directory', icon: Users },
               { id: 'settings', label: 'Storefront config', icon: Settings },
               { id: 'logs', label: 'Action Logs', icon: Activity }
-            ].map(item => {
+            ].filter((item) => hasAdminPermission(adminUser, item.id, 'view')).map(item => {
               const Icon = item.icon;
               const isCurrent = activeTab === item.id;
               return (
@@ -1489,12 +1555,22 @@ function AdminApp() {
               )}
             </div>
           </div>
-          {ordersError && (activeTab === 'dashboard' || activeTab === 'orders') && (
+          {!hasHydratedAdminState && (
+            <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm font-semibold text-slate-500">
+              Loading your authorized admin modules…
+            </div>
+          )}
+          {hasHydratedAdminState && !hasAdminPermission(adminUser, activePermissionModule, 'view') && (
+            <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm font-semibold text-amber-800">
+              No admin modules are assigned to this account yet. Ask an administrator to grant access.
+            </div>
+          )}
+          {hasHydratedAdminState && ordersError && (activeTab === 'dashboard' || activeTab === 'orders') && (
             <div role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
               Orders could not be refreshed: {ordersError}. New orders may not appear until the connection is restored.
             </div>
           )}
-          {activeTab === 'dashboard' && (
+          {hasHydratedAdminState && activeTab === 'dashboard' && hasAdminPermission(adminUser, 'dashboard', 'view') && (
             <DashboardView
               orders={orders}
               customers={customers}
@@ -1509,7 +1585,8 @@ function AdminApp() {
             />
           )}
 
-          {activeTab === 'orders' && (
+          {hasHydratedAdminState && activeTab === 'orders' && hasAdminPermission(adminUser, 'orders', 'view') && (
+            <fieldset disabled={!hasAdminPermission(adminUser, 'orders', 'manage')} className="min-w-0 border-0 p-0">
             <OrdersView
               orders={orders}
               setOrders={setOrders}
@@ -1526,20 +1603,29 @@ function AdminApp() {
                 setActiveTab('invoice');
               }}
             />
+            </fieldset>
           )}
 
-          {activeTab === 'invoice' && (
+          {hasHydratedAdminState && activeTab === 'invoice' && hasAdminPermission(adminUser, 'invoices', 'view') && (
+            <fieldset disabled={!hasAdminPermission(adminUser, 'invoices', 'manage')} className="min-w-0 border-0 p-0">
             <TaxInvoiceView
               orders={orders}
               showToast={showToast}
               selectedOrderForInvoice={selectedOrderForInvoice}
               gstRate={storeSettings.gstRate ?? 18}
             />
+            </fieldset>
           )}
 
-          {activeTab === 'payments' && <PaymentsView showToast={showToast} />}
+          {hasHydratedAdminState && activeTab === 'payments' && hasAdminPermission(adminUser, 'payments', 'view') && (
+            <PaymentsView
+              showToast={showToast}
+              canManageGateway={hasAdminPermission(adminUser, 'settings', 'manage')}
+            />
+          )}
 
-          {activeTab === 'products' && (
+          {hasHydratedAdminState && activeTab === 'products' && hasAdminPermission(adminUser, 'products', 'view') && (
+            <fieldset disabled={!hasAdminPermission(adminUser, 'products', 'manage')} className="min-w-0 border-0 p-0">
             <ProductsView
               products={productsList}
               setProducts={setProductsList}
@@ -1564,20 +1650,24 @@ function AdminApp() {
               setShowAddProduct={setShowAddProduct}
               categoryRecords={categoriesList}
             />
+            </fieldset>
           )}
 
-          {activeTab === 'customers' && (
+          {hasHydratedAdminState && activeTab === 'customers' && hasAdminPermission(adminUser, 'customers', 'view') && (
+            <fieldset disabled={!hasAdminPermission(adminUser, 'customers', 'manage')} className="min-w-0 border-0 p-0">
             <CustomersView
               customers={customers}
               setCustomers={setCustomers}
               isFetchingCustomers={isFetchingCustomers}
               fetchCustomers={fetchCustomers}
               showToast={showToast}
+              canManageCashbacks={hasAdminPermission(adminUser, 'cashbacks', 'manage')}
               initialSubTab={customerSubTab}
             />
+            </fieldset>
           )}
 
-          {activeTab === 'data_management' && (
+          {hasHydratedAdminState && activeTab === 'data_management' && hasAdminPermission(adminUser, 'data_management', 'view') && (
             <DataManagementView
               products={productsList}
               setProductsList={setProductsList}
@@ -1619,13 +1709,19 @@ function AdminApp() {
               storeSettings={storeSettings}
               setStoreSettings={setStoreSettings}
               showToast={showToast}
+              canManage={hasAdminPermission(adminUser, 'data_management', 'manage')}
             />
           )}
 
-          {activeTab === 'stock_requirements' && <StockRequirementsView />}
+          {hasHydratedAdminState && activeTab === 'stock_requirements' && hasAdminPermission(adminUser, 'stock_requirements', 'view') && (
+            <fieldset disabled={!hasAdminPermission(adminUser, 'stock_requirements', 'manage')} className="min-w-0 border-0 p-0">
+              <StockRequirementsView />
+            </fieldset>
+          )}
 
           {/* Grouped lesser tabs inside OtherModulesView */}
-          {activeTab !== 'dashboard' && activeTab !== 'orders' && activeTab !== 'products' && activeTab !== 'customers' && activeTab !== 'data_management' && activeTab !== 'stock_requirements' && activeTab !== 'payments' && (
+          {hasHydratedAdminState && activeTab !== 'dashboard' && activeTab !== 'orders' && activeTab !== 'products' && activeTab !== 'customers' && activeTab !== 'data_management' && activeTab !== 'stock_requirements' && activeTab !== 'payments' && activeTab !== 'invoice' && hasAdminPermission(adminUser, activePermissionModule, 'view') && (
+            <fieldset disabled={!hasAdminPermission(adminUser, activePermissionModule, 'manage')} className="min-w-0 border-0 p-0">
             <OtherModulesView
               activeTab={activeTab}
               staffList={staffList} setStaffList={setStaffList}
@@ -1646,6 +1742,7 @@ function AdminApp() {
               enquiries={enquiries} setEnquiries={setEnquiries}
               showToast={showToast}
             />
+            </fieldset>
           )}
         </div>
       </main>

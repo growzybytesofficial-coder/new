@@ -80,7 +80,8 @@ export default function DataManagementView({
   fetchProductImages,
   storeSettings = {},
   setStoreSettings,
-  showToast
+  showToast,
+  canManage = true
 }) {
   // Modal states
   const [activeImportType, setActiveImportType] = useState(null);
@@ -456,21 +457,25 @@ export default function DataManagementView({
             Full Backup (JSON)
           </button>
 
-          <button
-            onClick={() => restoreInputRef.current?.click()}
-            disabled={isRestoring}
-            className="inline-flex items-center gap-2 rounded-2xl bg-red-600 text-white px-5 py-3 text-xs font-black shadow-lg shadow-red-900/40 hover:bg-red-500 transition hover:scale-105 active:scale-95 disabled:opacity-50"
-          >
-            <FolderUp size={16} />
-            {isRestoring ? 'Restoring...' : 'Restore Backup'}
-          </button>
-          <input
-            ref={restoreInputRef}
-            type="file"
-            accept=".json,application/json"
-            onChange={handleFullRestore}
-            className="hidden"
-          />
+          {canManage && (
+            <>
+              <button
+                onClick={() => restoreInputRef.current?.click()}
+                disabled={isRestoring}
+                className="inline-flex items-center gap-2 rounded-2xl bg-red-600 text-white px-5 py-3 text-xs font-black shadow-lg shadow-red-900/40 hover:bg-red-500 transition hover:scale-105 active:scale-95 disabled:opacity-50"
+              >
+                <FolderUp size={16} />
+                {isRestoring ? 'Restoring...' : 'Restore Backup'}
+              </button>
+              <input
+                ref={restoreInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={handleFullRestore}
+                className="hidden"
+              />
+            </>
+          )}
         </div>
       </div>
 
@@ -512,15 +517,17 @@ export default function DataManagementView({
                   Export Data
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setActiveImportType(mod.id)}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-red-50 text-red-700 border border-red-200 py-2.5 px-4 text-xs font-bold hover:bg-red-100 transition shadow-sm"
-                >
-                  <Upload size={14} />
-                  Import Data
-                </button>
-                {mod.id === 'products' && (
+                {canManage && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveImportType(mod.id)}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-red-50 text-red-700 border border-red-200 py-2.5 px-4 text-xs font-bold hover:bg-red-100 transition shadow-sm"
+                  >
+                    <Upload size={14} />
+                    Import Data
+                  </button>
+                )}
+                {canManage && mod.id === 'products' && (
                   <button
                     type="button"
                     onClick={() => setActiveImportType('vyapar_stock')}

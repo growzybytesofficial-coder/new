@@ -27,6 +27,57 @@ import {
   Mail,
   Sliders
 } from 'lucide-react';
+import {
+  ADMIN_PERMISSION_IDS,
+  ADMIN_PERMISSION_GROUPS,
+  createEmptyAdminPermissions,
+  normalizeAdminPermissions,
+  resolveAdminPermissions,
+} from '../utils/adminPermissions.js';
+
+const PermissionEditor = ({ permissions, onChange }) => (
+  <div className="max-h-80 space-y-3 overflow-y-auto rounded-lg border border-slate-200 bg-white p-3">
+    <p className="text-[10px] leading-relaxed text-slate-500">
+      View allows opening and reading a module. Manage includes View and allows changes. Full backup/restore grants broad access across all modules.
+    </p>
+    {ADMIN_PERMISSION_GROUPS.map((group) => (
+      <div key={group.label}>
+        <h4 className="mb-1 text-[9px] font-black uppercase tracking-wide text-slate-500">{group.label}</h4>
+        <div className="space-y-1">
+          {group.modules.map((module) => {
+            const value = permissions[module.id] || { view: false, manage: false };
+            const disabled = module.adminOnly;
+            return (
+              <div key={module.id} className="grid grid-cols-[minmax(0,1fr)_52px_58px] items-center gap-1 text-[10px]">
+                <span className={disabled ? 'text-slate-400' : 'font-semibold text-slate-700'}>{module.label}</span>
+                <label className="flex items-center gap-1 text-slate-500">
+                  <input
+                    type="checkbox"
+                    checked={value.view}
+                    disabled={disabled}
+                    onChange={(event) => onChange(module.id, 'view', event.target.checked)}
+                    aria-label={`${module.label} view access`}
+                  />
+                  View
+                </label>
+                <label className="flex items-center gap-1 text-slate-500">
+                  <input
+                    type="checkbox"
+                    checked={value.manage}
+                    disabled={disabled}
+                    onChange={(event) => onChange(module.id, 'manage', event.target.checked)}
+                    aria-label={`${module.label} manage access`}
+                  />
+                  Manage
+                </label>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    ))}
+  </div>
+);
 
 export default function OtherModulesView({
   activeTab,
@@ -55,6 +106,10 @@ export default function OtherModulesView({
   const [newStaffPhone, setNewStaffPhone] = useState('');
   const [newStaffPassword, setNewStaffPassword] = useState('');
   const [newStaffRole, setNewStaffRole] = useState('staff');
+  const [newStaffPermissions, setNewStaffPermissions] = useState(createEmptyAdminPermissions);
+  const [editingStaffId, setEditingStaffId] = useState(null);
+  const [staffPermissionDraft, setStaffPermissionDraft] = useState(createEmptyAdminPermissions);
+  const [isSavingStaffPermissions, setIsSavingStaffPermissions] = useState(false);
   const [isRegisteringStaff, setIsRegisteringStaff] = useState(false);
   const [staffPhoneDrafts, setStaffPhoneDrafts] = useState({});
 
@@ -152,12 +207,23 @@ export default function OtherModulesView({
       showToast('Provide a name, valid email, mobile number, and password with at least 8 characters.', 'error');
       return;
     }
+    if (!ADMIN_PERMISSION_IDS.some((moduleId) => moduleId !== 'staff' && newStaffPermissions[moduleId]?.view)) {
+      showToast('Select at least one module permission before registering this staff account.', 'error');
+      return;
+    }
     setIsRegisteringStaff(true);
     try {
       const response = await apiFetch('/api/staff', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: newStaffName.trim(), email: newStaffEmail.trim(), phone: newStaffPhone.trim(), password: newStaffPassword, role: newStaffRole }),
+        body: JSON.stringify({
+          name: newStaffName.trim(),
+          email: newStaffEmail.trim(),
+          phone: newStaffPhone.trim(),
+          password: newStaffPassword,
+          role: newStaffRole,
+          permissions: newStaffPermissions,
+        }),
       });
       const payload = await response.json();
       if (!response.ok || !payload.success || !payload.staff) {
@@ -170,10 +236,48 @@ export default function OtherModulesView({
       setNewStaffEmail('');
       setNewStaffPhone('');
       setNewStaffPassword('');
+      setNewStaffPermissions(createEmptyAdminPermissions());
     } catch (error) {
       showToast(error.message || 'Staff login could not be created.', 'error');
     } finally {
       setIsRegisteringStaff(false);
+    }
+  };
+
+  const updatePermissionDraft = (setDraft, moduleId, level, enabled) => {
+    setDraft((current) => {
+      const permissions = normalizeAdminPermissions(current);
+      const next = { ...permissions[moduleId] };
+      if (level === 'manage') {
+        next.manage = enabled;
+        if (enabled) next.view = true;
+      } else {
+        next.view = enabled;
+        if (!enabled) next.manage = false;
+      }
+      return { ...permissions, [moduleId]: next };
+    });
+  };
+
+  const saveStaffPermissions = async (member) => {
+    setIsSavingStaffPermissions(true);
+    try {
+      const response = await apiFetch(`/api/staff/${encodeURIComponent(member.id)}/permissions`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ permissions: staffPermissionDraft }),
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success || !payload.staff) {
+        throw new Error(payload.message || 'Could not save staff permissions.');
+      }
+      setStaffList((current) => current.map((item) => item.id === member.id ? payload.staff : item));
+      setEditingStaffId(null);
+      showToast(`Access permissions saved for ${member.name}.`);
+    } catch (error) {
+      showToast(error.message || 'Could not save staff permissions.', 'error');
+    } finally {
+      setIsSavingStaffPermissions(false);
     }
   };
 
@@ -700,50 +804,95 @@ export default function OtherModulesView({
                 </thead>
                 <tbody className="divide-y font-semibold text-slate-700">
                   {staffList.map(s => (
-                    <tr key={s.id} className="hover:bg-slate-50/50">
-                      <td className="p-3">
-                        <div className="font-bold text-slate-900">{s.name}</div>
-                        <div className="text-[10px] text-slate-400 font-mono mt-0.5">{s.email}</div>
-                        <div className="mt-2 flex max-w-xs gap-1.5">
-                          <input
-                            type="tel"
-                            required
-                            placeholder="+91 mobile number"
-                            aria-label={`Mobile number for ${s.name}`}
-                            className="min-w-0 flex-1 rounded border px-2 py-1 text-[10px] font-semibold"
-                            value={staffPhoneDrafts[s.id] ?? s.phone ?? ''}
-                            onChange={(e) => setStaffPhoneDrafts((current) => ({ ...current, [s.id]: e.target.value }))}
-                          />
-                          <button type="button" onClick={() => saveStaffPhone(s)} className="text-[10px] font-bold text-red-600 hover:underline">Save phone</button>
-                        </div>
-                      </td>
-                      <td className="p-3">
-                        <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-black uppercase ${
-                          s.role === 'admin' ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-600'
-                        }`}>
-                          {s.role}
-                        </span>
-                      </td>
-                      <td className="p-3">
-                        <span className={`inline-block h-2 w-2 rounded-full mr-1.5 ${s.status === 'Active' ? 'bg-emerald-500' : 'bg-red-500'}`} />
-                        {s.status}
-                      </td>
-                      <td className="p-3 text-right space-x-2">
-                        <button
-                          onClick={() => toggleStaffStatus(s)}
-                          className="text-[10px] font-black text-slate-700 hover:underline cursor-pointer"
-                        >
-                          {s.status === 'Active' ? 'Suspend' : 'Reinstate'}
-                        </button>
-                        <button
-                          onClick={() => deleteStaff(s.id, s.name)}
-                          className="text-[10px] font-black text-red-600 hover:text-red-700 hover:underline cursor-pointer inline-flex items-center gap-0.5"
-                          title="Remove staff member"
-                        >
-                          <Trash2 size={11} />
-                        </button>
-                      </td>
-                    </tr>
+                    <React.Fragment key={s.id}>
+                      <tr className="hover:bg-slate-50/50">
+                        <td className="p-3">
+                          <div className="font-bold text-slate-900">{s.name}</div>
+                          <div className="text-[10px] text-slate-400 font-mono mt-0.5">{s.email}</div>
+                          <div className="mt-2 flex max-w-xs gap-1.5">
+                            <input
+                              type="tel"
+                              required
+                              placeholder="+91 mobile number"
+                              aria-label={`Mobile number for ${s.name}`}
+                              className="min-w-0 flex-1 rounded border px-2 py-1 text-[10px] font-semibold"
+                              value={staffPhoneDrafts[s.id] ?? s.phone ?? ''}
+                              onChange={(e) => setStaffPhoneDrafts((current) => ({ ...current, [s.id]: e.target.value }))}
+                            />
+                            <button type="button" onClick={() => saveStaffPhone(s)} className="text-[10px] font-bold text-red-600 hover:underline">Save phone</button>
+                          </div>
+                        </td>
+                        <td className="p-3">
+                          <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-black uppercase ${
+                            s.role === 'admin' ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-600'
+                          }`}>
+                            {s.role}
+                          </span>
+                          {s.role !== 'admin' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingStaffId(s.id);
+                                setStaffPermissionDraft(resolveAdminPermissions(s));
+                              }}
+                              className="mt-1 block text-[10px] font-bold text-blue-700 hover:underline"
+                            >
+                              Edit module access
+                            </button>
+                          )}
+                          {s.role === 'admin' && <span className="mt-1 block text-[9px] text-slate-400">Full access</span>}
+                        </td>
+                        <td className="p-3">
+                          <span className={`inline-block h-2 w-2 rounded-full mr-1.5 ${s.status === 'Active' ? 'bg-emerald-500' : 'bg-red-500'}`} />
+                          {s.status}
+                        </td>
+                        <td className="p-3 text-right space-x-2">
+                          <button
+                            onClick={() => toggleStaffStatus(s)}
+                            className="text-[10px] font-black text-slate-700 hover:underline cursor-pointer"
+                          >
+                            {s.status === 'Active' ? 'Suspend' : 'Reinstate'}
+                          </button>
+                          <button
+                            onClick={() => deleteStaff(s.id, s.name)}
+                            className="text-[10px] font-black text-red-600 hover:text-red-700 hover:underline cursor-pointer inline-flex items-center gap-0.5"
+                            title="Remove staff member"
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        </td>
+                      </tr>
+                      {editingStaffId === s.id && (
+                        <tr>
+                          <td colSpan={4} className="bg-slate-50 p-4">
+                            <div className="mx-auto max-w-2xl space-y-3">
+                              <h4 className="text-xs font-black text-slate-800">Module access for {s.name}</h4>
+                              <PermissionEditor
+                                permissions={staffPermissionDraft}
+                                onChange={(moduleId, level, enabled) => updatePermissionDraft(setStaffPermissionDraft, moduleId, level, enabled)}
+                              />
+                              <div className="flex justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingStaffId(null)}
+                                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[10px] font-bold text-slate-600"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isSavingStaffPermissions}
+                                  onClick={() => saveStaffPermissions(s)}
+                                  className="rounded-lg bg-red-600 px-3 py-2 text-[10px] font-bold text-white disabled:opacity-60"
+                                >
+                                  {isSavingStaffPermissions ? 'Saving…' : 'Save access'}
+                                </button>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
                   ))}
                 </tbody>
               </table>
@@ -807,21 +956,28 @@ export default function OtherModulesView({
               </div>
 
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-slate-500 uppercase">Access Role Authority</label>
+                <label className="text-[10px] font-bold text-slate-500 uppercase">Base Role (access is selected below)</label>
                 <select
                   className="w-full text-xs font-bold rounded-lg border px-3 py-2 bg-white focus:outline-none"
                   value={newStaffRole}
                   onChange={(e) => setNewStaffRole(e.target.value)}
                 >
                   <option value="staff">Standard Operator (Staff)</option>
-                  <option value="manager">Catalog Manager (Manager)</option>
-                  <option value="admin">System Administrator (Admin)</option>
+                  <option value="manager">Manager (module access is selected below)</option>
                 </select>
               </div>
 
+              <p className="text-[10px] leading-relaxed text-slate-500">
+                New accounts start without module access. Select at least one View or Manage permission before registering.
+              </p>
+              <PermissionEditor
+                permissions={newStaffPermissions}
+                onChange={(moduleId, level, enabled) => updatePermissionDraft(setNewStaffPermissions, moduleId, level, enabled)}
+              />
+
               <button
                 type="submit"
-                disabled={isRegisteringStaff}
+                disabled={isRegisteringStaff || !ADMIN_PERMISSION_IDS.some((moduleId) => moduleId !== 'staff' && newStaffPermissions[moduleId]?.view)}
                 className="w-full py-2 bg-red-600 text-white hover:bg-red-700 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60"
               >
                 <PlusCircle size={13} />

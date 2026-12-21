@@ -1,7 +1,7 @@
 import express from 'express';
 import Order, { markWhatsappSent } from '../models/Order.js';
 import { protect } from '../middleware/authMiddleware.js';
-import { adminOrManager } from '../middleware/adminMiddleware.js';
+import { adminOrManager, requireAdminPermission, requireAnyAdminPermission } from '../middleware/adminMiddleware.js';
 import { deleteIntegrationRecord, getIntegrationRecord, saveIntegrationRecord } from '../services/integrationCredentialStore.js';
 import { sendAiSensyTemplate } from '../services/aisensyService.js';
 
@@ -15,7 +15,7 @@ const respondError = (res, error) => res.status(error.statusCode || 502).json({
   ...(error.aisTraceId ? { aisTraceId: error.aisTraceId } : {}),
 });
 
-router.get('/config', async (_req, res) => {
+router.get('/config', requireAnyAdminPermission(['app_store', 'orders'], 'view'), async (_req, res) => {
   try {
     const record = await getIntegrationRecord(PROVIDER);
     return res.status(200).json({
@@ -29,7 +29,7 @@ router.get('/config', async (_req, res) => {
   }
 });
 
-router.post('/config', async (req, res) => {
+router.post('/config', requireAdminPermission('app_store', 'manage'), async (req, res) => {
   try {
     const current = await getIntegrationRecord(PROVIDER);
     const apiKey = String(req.body?.apiKey || current?.credentials?.apiKey || '').trim();
@@ -45,7 +45,7 @@ router.post('/config', async (req, res) => {
   }
 });
 
-router.delete('/config', async (_req, res) => {
+router.delete('/config', requireAdminPermission('app_store', 'manage'), async (_req, res) => {
   try {
     await deleteIntegrationRecord(PROVIDER);
     return res.status(200).json({ success: true, connected: false });
@@ -54,7 +54,7 @@ router.delete('/config', async (_req, res) => {
   }
 });
 
-router.post('/orders/:orderId/send', async (req, res) => {
+router.post('/orders/:orderId/send', requireAdminPermission('orders', 'manage'), async (req, res) => {
   try {
     const record = await getIntegrationRecord(PROVIDER);
     if (!record?.credentials?.apiKey) {

@@ -2,7 +2,7 @@ import express from 'express';
 import jwt from 'jsonwebtoken';
 import Order from '../models/Order.js';
 import { protect, customerOnly } from '../middleware/authMiddleware.js';
-import { adminOrManager } from '../middleware/adminMiddleware.js';
+import { requireAdminPermission } from '../middleware/adminMiddleware.js';
 import { getOrderableProducts } from './productRoutes.js';
 import Wallet from '../models/Wallet.js';
 import { query } from '../config/db.js';
@@ -12,11 +12,9 @@ import { getWholesalePrice } from '../utils/storefrontProduct.js';
 const router = express.Router();
 
 // Protect administrative order operations with an admin_users session.
-const protectAdminRoute = async (req, res, next) => {
-  return protect(req, res, () => {
-    adminOrManager(req, res, next);
-  });
-};
+const protectAdminRoute = (level = 'view', moduleId = 'orders') => (
+  (req, res, next) => protect(req, res, () => requireAdminPermission(moduleId, level)(req, res, next))
+);
 
 export const calculateVerifiedOrder = async ({ items, couponApplied, submittedTotal }) => {
   const products = await getOrderableProducts();
@@ -235,7 +233,7 @@ router.post('/', protect, customerOnly, async (req, res) => {
 });
 
 // GET /api/orders - Get all orders (Admin only)
-router.get('/', protectAdminRoute, async (req, res) => {
+router.get('/', protectAdminRoute('view'), async (req, res) => {
   try {
     const orders = await Order.find({});
     // Sort orders by newest first
@@ -254,7 +252,7 @@ router.get('/', protectAdminRoute, async (req, res) => {
   }
 });
 
-router.post('/import', protectAdminRoute, async (req, res) => {
+router.post('/import', protectAdminRoute('manage'), async (req, res) => {
   const input = req.body?.orders;
   if (!Array.isArray(input) || input.length === 0 || input.length > 1000) {
     return res.status(400).json({
@@ -319,7 +317,7 @@ router.post('/import', protectAdminRoute, async (req, res) => {
   }
 });
 
-router.put('/:id/details', protectAdminRoute, async (req, res) => {
+router.put('/:id/details', protectAdminRoute('manage'), async (req, res) => {
   const { trackingNumber, privateNote } = req.body || {};
   if ((trackingNumber !== undefined && trackingNumber !== null &&
       (typeof trackingNumber !== 'string' || trackingNumber.length > 128)) ||
@@ -348,7 +346,7 @@ router.put('/:id/details', protectAdminRoute, async (req, res) => {
 });
 
 // PUT /api/orders/:id/status - Update order status (Admin only)
-router.put('/:id/status', protectAdminRoute, async (req, res) => {
+router.put('/:id/status', protectAdminRoute('manage'), async (req, res) => {
   try {
     const { status } = req.body;
     const allowedStatuses = ['Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled', 'Returned'];
@@ -392,7 +390,7 @@ router.put('/:id/status', protectAdminRoute, async (req, res) => {
 });
 
 // DELETE /api/orders/:id - Cancel/Delete order (Admin only)
-router.delete('/:id', protectAdminRoute, async (req, res) => {
+router.delete('/:id', protectAdminRoute('manage'), async (req, res) => {
   try {
     // Check if order exists
     const order = await Order.findById(req.params.id);
@@ -419,7 +417,7 @@ router.delete('/:id', protectAdminRoute, async (req, res) => {
 });
 
 // POST /api/orders/invoice/email - Send tax invoice via email
-router.post('/invoice/email', protectAdminRoute, async (req, res) => {
+router.post('/invoice/email', protectAdminRoute('manage', 'invoices'), async (req, res) => {
   try {
     const { to, customerName, invoiceNumber, totalAmount, invoiceTotal, walletUsed, items } = req.body;
     const walletApplied = Math.max(0, Number(walletUsed) || 0);

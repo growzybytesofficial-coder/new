@@ -1,8 +1,9 @@
 import express from 'express';
 import AdminUser from '../models/AdminUser.js';
 import { protect } from '../middleware/authMiddleware.js';
-import { adminOnly, adminOrManager } from '../middleware/adminMiddleware.js';
+import { adminOnly, requireAdminPermission } from '../middleware/adminMiddleware.js';
 import { normalizeOtpPhone } from '../services/msg91OtpService.js';
+import { ADMIN_PERMISSION_IDS, normalizeAdminPermissions } from '../utils/adminPermissions.js';
 
 const router = express.Router();
 const staffRoles = new Set(['staff', 'manager', 'admin']);
@@ -12,10 +13,11 @@ const toStaffDto = (user) => ({
   email: user.email,
   phone: user.phone || '',
   role: user.role,
+  permissions: user.permissions ?? null,
   status: user.status || 'Active',
 });
 
-router.get('/', protect, adminOrManager, async (req, res) => {
+router.get('/', protect, requireAdminPermission('staff', 'view'), async (req, res) => {
   const staff = (await AdminUser.findAll()).map(toStaffDto);
   return res.status(200).json({ success: true, staff });
 });
@@ -25,6 +27,7 @@ router.post('/', protect, adminOnly, async (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
   const password = String(req.body.password || '');
   const role = String(req.body.role || 'staff').trim().toLowerCase();
+  const permissions = normalizeAdminPermissions(req.body.permissions);
   let phone;
 
   if (name.length < 2 || name.length > 100) {
@@ -44,6 +47,15 @@ router.post('/', protect, adminOnly, async (req, res) => {
   if (!staffRoles.has(role)) {
     return res.status(400).json({ success: false, message: 'Choose a valid staff role.' });
   }
+  if (role !== 'admin' && !permissions) {
+    return res.status(400).json({ success: false, message: 'Choose valid staff module permissions.' });
+  }
+  if (role !== 'admin' && !ADMIN_PERMISSION_IDS.some((moduleId) => moduleId !== 'staff' && permissions[moduleId].view)) {
+    return res.status(400).json({ success: false, message: 'Grant at least one module permission to the new account.' });
+  }
+  if (role !== 'admin' && permissions.staff.view) {
+    return res.status(400).json({ success: false, message: 'Staff account administration is restricted to administrators.' });
+  }
   if (await AdminUser.findByEmail(email)) {
     return res.status(409).json({ success: false, message: 'An account already exists with this email.' });
   }
@@ -55,7 +67,12 @@ router.post('/', protect, adminOnly, async (req, res) => {
     return res.status(409).json({ success: false, message: 'This mobile number is already assigned to another staff profile.' });
   }
 
-  const user = await AdminUser.create({ name, email, password, phone, role, status: 'Active', isBlocked: false });
+  const user = await AdminUser.create({
+    name, email, password, phone, role,
+    permissions: role === 'admin' ? null : permissions,
+    status: 'Active',
+    isBlocked: false,
+  });
   return res.status(201).json({ success: true, staff: toStaffDto(user) });
 });
 
@@ -78,6 +95,25 @@ router.patch('/:id/phone', protect, adminOnly, async (req, res) => {
     return res.status(409).json({ success: false, message: 'This mobile number is already assigned to another staff profile.' });
   }
   const user = await AdminUser.updateById(req.params.id, { phone });
+  return res.status(200).json({ success: true, staff: toStaffDto(user) });
+});
+
+router.patch('/:id/permissions', protect, adminOnly, async (req, res) => {
+  const permissions = normalizeAdminPermissions(req.body?.permissions);
+  if (!permissions) {
+    return res.status(400).json({ success: false, message: 'Choose valid staff module permissions.' });
+  }
+  if (permissions.staff.view) {
+    return res.status(400).json({ success: false, message: 'Staff account administration is restricted to administrators.' });
+  }
+  const existingUser = await AdminUser.findById(req.params.id);
+  if (!existingUser || !staffRoles.has(String(existingUser.role || '').toLowerCase())) {
+    return res.status(404).json({ success: false, message: 'Staff account not found.' });
+  }
+  if (String(existingUser.role).toLowerCase() === 'admin') {
+    return res.status(400).json({ success: false, message: 'Administrator accounts always have full access.' });
+  }
+  const user = await AdminUser.updateById(req.params.id, { permissions });
   return res.status(200).json({ success: true, staff: toStaffDto(user) });
 });
 

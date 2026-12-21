@@ -1,6 +1,18 @@
 import bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
 import { query } from '../config/db.js';
+import { normalizeAdminPermissions } from '../utils/adminPermissions.js';
+
+const parsePermissions = (value) => {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+  if (typeof value !== 'string') return null;
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+};
 
 const toRecord = (row, includePassword = false) => {
   if (!row) return null;
@@ -11,6 +23,7 @@ const toRecord = (row, includePassword = false) => {
     email: row.email,
     phone: row.phone || '',
     role: row.role,
+    permissions: parsePermissions(row.permissions),
     status: row.status,
     isBlocked: Boolean(row.isBlocked),
     createdAt: row.createdAt,
@@ -27,6 +40,7 @@ const toRecord = (row, includePassword = false) => {
     email: record.email,
     phone: record.phone,
     role: record.role,
+    permissions: record.permissions,
     status: record.status,
     isBlocked: record.isBlocked,
     createdAt: record.createdAt,
@@ -55,20 +69,26 @@ const AdminUser = {
     const password = await bcrypt.hash(data.password, await bcrypt.genSalt(10));
     const id = data.id || randomBytes(12).toString('hex');
     await query(
-      `INSERT INTO admin_users (id, name, email, password, phone, role, status, isBlocked)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO admin_users (id, name, email, password, phone, role, permissions, status, isBlocked)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [id, String(data.name).trim(), String(data.email).trim().toLowerCase(), password,
-        data.phone || null, data.role || 'staff', data.status || 'Active', data.isBlocked ? 1 : 0]
+        data.phone || null, data.role || 'staff',
+        data.permissions == null ? null : JSON.stringify(normalizeAdminPermissions(data.permissions)),
+        data.status || 'Active', data.isBlocked ? 1 : 0]
     );
     return this.findById(id);
   },
 
   async updateById(id, fields) {
-    const allowed = ['name', 'email', 'phone', 'role', 'status', 'isBlocked'];
+    const allowed = ['name', 'email', 'phone', 'role', 'status', 'isBlocked', 'permissions'];
     const entries = Object.entries(fields).filter(([key]) => allowed.includes(key));
     if (!entries.length) return this.findById(id);
     const assignments = entries.map(([key]) => `\`${key}\` = ?`).join(', ');
-    const values = entries.map(([key, value]) => key === 'isBlocked' ? (value ? 1 : 0) : value);
+    const values = entries.map(([key, value]) => {
+      if (key === 'isBlocked') return value ? 1 : 0;
+      if (key === 'permissions') return JSON.stringify(normalizeAdminPermissions(value));
+      return value;
+    });
     await query(`UPDATE admin_users SET ${assignments}, updatedAt = CURRENT_TIMESTAMP WHERE id = ?`, [...values, String(id)]);
     return this.findById(id);
   },
