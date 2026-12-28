@@ -13,6 +13,8 @@ export default function ShipmozoIntegration({ showToast }) {
 
   const loadStatus = async () => {
     setIsLoading(true)
+    setError('')
+    setWarehouses([])
     try {
       const response = await apiFetch('/api/shipmozo/status')
       const data = await response.json()
@@ -21,7 +23,8 @@ export default function ShipmozoIntegration({ showToast }) {
       if (data.connected) {
         const warehouseResponse = await apiFetch('/api/shipmozo/warehouses')
         const warehouseData = await warehouseResponse.json()
-        if (warehouseResponse.ok && warehouseData.success) setWarehouses(warehouseData.warehouses || [])
+        if (!warehouseResponse.ok || !warehouseData.success) throw new Error(warehouseData.message || 'Unable to load pickup warehouses')
+        setWarehouses(warehouseData.warehouses || [])
       }
     } catch (loadError) {
       setError(loadError.message)
@@ -103,7 +106,7 @@ export default function ShipmozoIntegration({ showToast }) {
         {isLoading ? <LoaderCircle size={16} className="animate-spin text-slate-400" /> : (
           <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-black uppercase ${status.connected ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
             {status.connected ? <CheckCircle2 size={12} /> : <CircleAlert size={12} />}
-            {status.connected ? 'Connected' : 'Not connected'}
+            {status.connected ? (error ? 'Check connection' : 'Verified') : 'Not connected'}
           </span>
         )}
       </div>
@@ -117,6 +120,7 @@ export default function ShipmozoIntegration({ showToast }) {
               <ShieldCheck size={15} className="mt-0.5 shrink-0" />
               <p>API keys are encrypted on the server. Shipment bookings are started manually from each order.</p>
             </div>
+            {!isLoading && !warehouses.length && <p role="status" className="text-xs text-amber-700">Add a pickup warehouse in Shipmozo and refresh this page before booking.</p>}
             <label className="block space-y-1.5">
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Default pickup warehouse</span>
               <select
@@ -132,6 +136,9 @@ export default function ShipmozoIntegration({ showToast }) {
                 ))}
               </select>
             </label>
+            <button type="button" disabled={isSaving || isLoading} onClick={loadStatus} className="mr-2 rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
+              Verify live connection
+            </button>
             <button type="button" disabled={isSaving} onClick={disconnect} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:border-red-200 hover:text-red-600 disabled:opacity-50">
               <Unplug size={14} /> Disconnect Shipmozo
             </button>

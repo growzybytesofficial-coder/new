@@ -15,6 +15,7 @@ export default defineConfig({
     proxy: {
       '/api': backendTarget,
       '/uploads': backendTarget,
+      '/cart-photos': backendTarget,
     },
   },
   build: {

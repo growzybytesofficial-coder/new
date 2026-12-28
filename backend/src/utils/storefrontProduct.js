@@ -1,8 +1,9 @@
+import { applyPricePercentage } from '../../../shared/price.mjs';
 export const getWholesalePrice = (product) => {
   const purchaseRate = Number(product.purchaseRate ?? product.purchase_rate);
   const supplierMargin = Number(product.supplierMargin ?? product.supplier_margin);
   if (Number.isFinite(purchaseRate) && purchaseRate > 0 && Number.isFinite(supplierMargin)) {
-    const calculatedSalePrice = Math.round(purchaseRate * (1 + supplierMargin / 100));
+    const calculatedSalePrice = applyPricePercentage(purchaseRate, supplierMargin);
     if (calculatedSalePrice > 0) return calculatedSalePrice;
   }
 
@@ -21,7 +22,7 @@ export const toStorefrontProduct = (product, showWholesalePrice = false) => {
   const retailPercentage = Number(product.retailPercentage ?? product.retail_percentage);
   const calculatedRetailPrice = hasRetailPercentage && Number.isFinite(wholesalePrice) && wholesalePrice > 0 &&
     Number.isFinite(retailPercentage)
-    ? Math.round(wholesalePrice * (1 + retailPercentage / 100))
+    ? applyPricePercentage(wholesalePrice, retailPercentage)
     : NaN;
   const retailPrice = Number.isFinite(calculatedRetailPrice) && calculatedRetailPrice > 0
     ? calculatedRetailPrice

@@ -3,7 +3,7 @@ let refreshRequest = null;
 
 const refreshAdminToken = () => {
   if (!refreshRequest) {
-    refreshRequest = fetch(`${apiBaseUrl}/api/auth/refresh`, {
+    refreshRequest = fetch(`${apiBaseUrl}/api/auth/admin-refresh`, {
       method: 'POST',
       credentials: 'include',
     })
@@ -46,8 +46,8 @@ export const apiFetch = async (path, options = {}) => {
   const response = await requestWithToken(path, options, token);
   const isLoginRequest = path.startsWith('/api/auth/admin-login') ||
     path.startsWith('/api/auth/verify-admin-login-otp') ||
-    path.startsWith('/api/auth/refresh') ||
-    path.startsWith('/api/auth/logout');
+    path.startsWith('/api/auth/admin-refresh') ||
+    path.startsWith('/api/auth/admin-logout');
   if (response.status !== 401 || !token || isLoginRequest) return response;
 
   const refreshStatus = await refreshAdminToken();

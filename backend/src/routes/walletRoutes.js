@@ -39,7 +39,15 @@ router.get('/admin/transactions', protect, requireAdminPermission('cashbacks', '
 });
 
 router.post('/admin/customers/:id/adjust', protect, requireAdminPermission('cashbacks', 'manage'), async (req, res) => {
-  const { amount, note } = req.body || {};
+  let { amount, note, expectedBalance, newBalance } = req.body || {};
+  if (expectedBalance !== undefined || newBalance !== undefined) {
+    const valid = value => Number.isFinite(value) && value >= 0 && value < 1e10 && Number(value.toFixed(2)) === value;
+    if (!valid(expectedBalance) || !valid(newBalance) || newBalance === expectedBalance) {
+      return res.status(400).json({ success: false, message: 'Enter a different non-negative balance with up to two decimal places.' });
+    }
+    amount = (Math.round(newBalance * 100) - Math.round(expectedBalance * 100)) / 100;
+    note = 'Cashback correction: INR ' + expectedBalance.toFixed(2) + ' to INR ' + newBalance.toFixed(2);
+  }
   if (!Number.isFinite(Number(amount)) || Number(amount) === 0 ||
     (note !== undefined && (typeof note !== 'string' || note.length > 255))) {
     return res.status(400).json({
@@ -49,7 +57,7 @@ router.post('/admin/customers/:id/adjust', protect, requireAdminPermission('cash
   }
 
   try {
-    const adjustment = await Wallet.adjustWalletBalance(req.params.id, Number(amount), note);
+    const adjustment = await Wallet.adjustWalletBalance(req.params.id, Number(amount), note, expectedBalance);
     return res.status(200).json({
       success: true,
       message: 'Wallet balance updated successfully.',

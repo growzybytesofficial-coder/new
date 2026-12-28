@@ -113,7 +113,7 @@ export const creditEligibleDeliveredOrders = async (userId, email) => {
   return getWalletSummary(userId);
 };
 
-export const adjustWalletBalance = async (userId, amount, note = 'Admin wallet adjustment') => {
+export const adjustWalletBalance = async (userId, amount, note = 'Admin wallet adjustment', expectedBalance) => {
   const adjustment = Number(amount);
   if (!Number.isFinite(adjustment) || adjustment === 0) {
     const error = new Error('Adjustment amount must be a non-zero number');
@@ -137,6 +137,9 @@ export const adjustWalletBalance = async (userId, amount, note = 'Admin wallet a
     }
 
     const currentBalance = Number(users[0].cashbackBalance) || 0;
+    if (expectedBalance !== undefined && currentBalance !== expectedBalance) {
+      throw Object.assign(new Error('Balance changed. Close the editor and reopen it to review the latest amount.'), { statusCode: 409 });
+    }
     if (type === 'debit' && currentBalance < absoluteAmount) {
       const error = new Error('Adjustment cannot exceed the available wallet balance');
       error.statusCode = 400;
@@ -148,7 +151,7 @@ export const adjustWalletBalance = async (userId, amount, note = 'Admin wallet a
        SET cashbackBalance = cashbackBalance + ?,
            usedCashback = usedCashback + ?
        WHERE id = ?`,
-      [adjustment, type === 'debit' ? absoluteAmount : 0, String(userId)]
+      [adjustment, expectedBalance === undefined && type === 'debit' ? absoluteAmount : 0, String(userId)]
     );
     await connection.execute(
       `INSERT INTO wallet_transactions

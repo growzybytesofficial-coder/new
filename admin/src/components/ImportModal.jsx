@@ -23,6 +23,7 @@ import {
   arrayToXml,
   arrayToExcelBlob
 } from '../utils/dataTransfer.js';
+import { normalizeOrderImportStatus } from '../../../shared/orderImport.mjs';
 
 const parseCustomerAddresses = (value) => {
   if (Array.isArray(value)) return value;
@@ -153,6 +154,23 @@ export default function ImportModal({
             createdAt: r.createdat || r.registration_date || r.registrationdate || new Date().toISOString()
           };
         } else if (type === 'orders') {
+          const rawItems = r.items;
+          let items = [];
+          if (Array.isArray(rawItems)) {
+            items = rawItems;
+          } else if (typeof rawItems === 'string' && rawItems.trim()) {
+            try {
+              const parsedItems = JSON.parse(rawItems);
+              if (!Array.isArray(parsedItems)) throw new Error();
+              items = parsedItems;
+            } catch {
+              throw new Error(`Order row ${idx + 2} has an invalid Items value. Use a JSON array or leave it blank.`);
+            }
+          }
+          const rawAmount = r.totalamount ?? r.total_amount ?? r.grand_total_inr ??
+            r.grand_total ?? r.grandtotalinr ?? r.total ?? r.amount ?? 0;
+          const amount = Number(String(rawAmount).replace(/[₹,\s]/g, ''));
+          const rawStatus = r.status || r.order_status;
           return {
             _id: r._id || r.order_id || r.orderid || `order-import-${Date.now()}-${idx}`,
             orderId: r.orderid || r.order_id || `ITS-IMP-${Date.now().toString().slice(-5)}-${idx}`,
@@ -162,11 +180,11 @@ export default function ImportModal({
             shippingAddress: r.shippingaddress || r.delivery_address || 'India',
             shippingPincode: r.shippingpincode || r.shipping_pincode || r.pincode || '',
             paymentMethod: r.paymentmethod || r.payment_mode || 'COD',
-            totalAmount: Number(r.totalamount || r.grand_total || 0),
-            status: r.status || r.order_status || 'Delivered',
+            totalAmount: amount,
+            status: rawStatus ? normalizeOrderImportStatus(rawStatus) || rawStatus : 'Delivered',
             trackingNumber: r.trackingnumber || r.courier_tracking_no || '',
             createdAt: r.createdat || r.order_date || new Date().toISOString(),
-            items: r.items || []
+            items
           };
         }
         return r;

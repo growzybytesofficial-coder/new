@@ -15,12 +15,8 @@ export const registerValidator = [
     .withMessage('Email is required')
     .isEmail()
     .withMessage('Please provide a valid email address')
-    .normalizeEmail(),
-  body('password')
-    .notEmpty()
-    .withMessage('Password is required')
-    .isLength({ min: 6 })
-    .withMessage('Password must be at least 6 characters long'),
+    .toLowerCase(),
+  body('role').optional().isIn(['customer', 'wholesaler']).withMessage('Invalid customer type'),
   body('phone')
     .trim()
     .notEmpty()
@@ -109,26 +105,6 @@ export const loginValidator = [
   validateRequest,
 ];
 
-export const forgotPasswordValidator = [
-  body('email')
-    .trim()
-    .notEmpty()
-    .withMessage('Email is required')
-    .isEmail()
-    .withMessage('Please provide a valid email address')
-    .normalizeEmail(),
-  validateRequest,
-];
-
-export const resetPasswordValidator = [
-  body('password')
-    .notEmpty()
-    .withMessage('Password is required')
-    .isLength({ min: 6 })
-    .withMessage('Password must be at least 6 characters long'),
-  validateRequest,
-];
-
 export const updateProfileValidator = [
   body('name')
     .optional()
@@ -143,13 +119,5 @@ export const updateProfileValidator = [
     .trim()
     .isMobilePhone()
     .withMessage('Please provide a valid phone number'),
-  body('currentPassword')
-    .optional()
-    .notEmpty()
-    .withMessage('Current password is required to change password'),
-  body('newPassword')
-    .optional()
-    .isLength({ min: 6 })
-    .withMessage('New password must be at least 6 characters long'),
   validateRequest,
 ];

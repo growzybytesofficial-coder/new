@@ -1,3 +1,4 @@
+import { useStoreContact } from '../context/StoreContentContext.jsx'
 import { useState } from 'react'
 import {
   ArrowRight,
@@ -11,24 +12,24 @@ import {
 } from 'lucide-react'
 import { apiFetch } from '../utils/api.js'
 
-const contactCards = [
+const contactCards = (contact) => [
   {
     title: 'Call for instant support',
-    value: '80060 33345',
-    href: 'tel:8006033345',
+    value: contact.phone,
+    href: contact.tel,
     icon: Phone,
     note: 'Direct discussion for orders and urgent requirements',
   },
   {
     title: 'Email for bulk inquiry',
-    value: 'Support@itsaathi.com',
-    href: 'mailto:Support@itsaathi.com',
+    value: contact.email,
+    href: contact.mail,
     icon: Mail,
     note: 'Best for quotations, bulk supply and product details',
   },
   {
     title: 'Service coverage',
-    value: 'India-wide support',
+    value: contact.settings.storeAddress || 'India-wide support',
     href: '#',
     icon: MapPin,
     note: 'Product inquiry and business supply assistance across India',
@@ -54,6 +55,7 @@ const trustPoints = [
 ]
 
 export default function Contact() {
+  const contact = useStoreContact()
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -139,7 +141,7 @@ export default function Contact() {
       }
     } catch (err) {
       console.error('Contact form submission error:', err)
-      setError(err.message || 'Failed to submit inquiry. Please call or WhatsApp us directly at 8006033345.')
+      setError(err.message || `Failed to submit inquiry. Please call ${contact.phone}.`)
     } finally {
       setSubmitting(false)
     }
@@ -179,7 +181,7 @@ export default function Contact() {
             </div>
 
             <div className="mt-8 grid gap-4">
-              {contactCards.map((item) => {
+              {contactCards(contact).map((item) => {
                 const Icon = item.icon
                 const isClickable = item.href !== '#'
 
@@ -237,7 +239,7 @@ export default function Contact() {
                 </div>
 
                 <a
-                  href="tel:8006033345"
+                  href={contact.tel}
                   className="inline-flex items-center justify-center gap-2 rounded-full bg-white px-6 py-3 text-sm font-bold text-slate-950 transition hover:bg-red-600 hover:text-white"
                 >
                   <Phone size={18} />

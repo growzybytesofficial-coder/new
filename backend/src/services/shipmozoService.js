@@ -20,6 +20,7 @@ export const shipmozoRequest = async (credentials, endpoint, { method = 'GET', b
   });
 
   const response = await fetch(url, {
+    redirect: 'error',
     method,
     headers: {
       'Content-Type': 'application/json',
@@ -30,9 +31,13 @@ export const shipmozoRequest = async (credentials, endpoint, { method = 'GET', b
     signal: AbortSignal.timeout(30000),
   });
 
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok || String(payload?.result) === '0') {
-    const error = new Error(payload?.message || `Shipmozo request failed (${response.status})`);
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !payload || typeof payload !== 'object' || !Object.keys(payload).length ||
+      String(payload.result) === '0' || payload.result === false || payload.success === false) {
+    const details = payload?.data?.error ?? payload?.errors ?? payload?.error;
+    const messages = (typeof details === 'string' ? [details] : Object.values(details || {}).flat())
+      .filter(value => typeof value === 'string' && value.trim());
+    const error = new Error(messages.join(' ') || payload?.message || `Shipmozo request failed (${response.status})`);
     error.statusCode = response.status >= 400 && response.status < 500 ? 400 : 502;
     throw error;
   }

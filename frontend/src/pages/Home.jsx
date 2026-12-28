@@ -1,4 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useStoreContact } from '../context/StoreContentContext.jsx'
+import { catalogHighlights } from '../utils/catalogHighlights.js'
+import { useState, useEffect, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowRight,
@@ -28,26 +30,12 @@ import {
 } from 'lucide-react'
 import { readCatalogProductsSync, subscribeToCatalogChanges } from '../data/liveProducts'
 import ProductCard from '../components/ProductCard'
-import Logo from '../components/Logo'
+import { formatPriceAmount } from '../../../shared/price.mjs'
+import NetworkGraphic from '../components/NetworkGraphic'
 import { useCart } from '../context/CartContext'
 import { useToast } from '../context/ToastContext'
-import confetti from 'canvas-confetti'
-import { useStoreContent } from '../context/StoreContentContext.jsx'
 
-const partnerBrands = [
-  'CP PLUS',
-  'HIKVISION',
-  'DAHUA',
-  'TP-LINK',
-  'D-LINK',
-  'SEAGATE SKYHAWK',
-  'WD PURPLE',
-  'SCHNEIDER',
-  'SECUREYE',
-  'HONEYWELL',
-  'NETGEAR',
-  'FRONTECH',
-]
+import { useStoreContent } from '../context/StoreContentContext.jsx'
 
 const servicePoints = [
   {
@@ -63,8 +51,8 @@ const servicePoints = [
     color: 'from-emerald-500 to-teal-500',
   },
   {
-    title: '100% Genuine Warranty',
-    text: 'All technical accessories and power units backed by official manufacturer warranty.',
+    title: 'Testing Warranty',
+    text: 'Testing Warranty is included with every product.',
     icon: ShieldCheck,
     color: 'from-blue-500 to-indigo-500',
   },
@@ -143,56 +131,6 @@ const categoryCards = [
   },
 ]
 
-const stats = [
-  { value: '1,500+', label: 'Catalog Products', suffix: 'In Stock' },
-  { value: '10,000+', label: 'Orders Shipped', suffix: 'Pan-India' },
-  { value: '4.9 / 5', label: 'Customer Rating', suffix: 'Google Verified' },
-  { value: '24/7', label: 'WhatsApp Helpdesk', suffix: 'Instant Reply' },
-]
-
-const testimonials = [
-  {
-    name: 'Shivam Gupta',
-    role: 'Managing Director, Delhi Electronics',
-    quote: 'We have been ordering Cat6 cables, BNC connectors, and 12V power adapters in bulk from IT SAATHI. Unbeatable wholesale prices, top copper quality, and ultra-reliable dispatch.',
-    rating: 5,
-    city: 'New Delhi',
-  },
-  {
-    name: 'Rajiv Sharma',
-    role: 'Lead CCTV Project Contractor',
-    quote: 'The 16-channel SMPS power boxes and CP Plus camera accessories are consistently durable. Not a single power failure across 40+ site installations.',
-    rating: 5,
-    city: 'Meerut, UP',
-  },
-  {
-    name: 'Ankur Yadav',
-    role: 'IT Infrastructure Engineer',
-    quote: 'Superb customer guidance from Adarsh Jain and the team. Whenever we need urgent gigabit switches or HDMI extenders, they arrange rapid delivery.',
-    rating: 5,
-    city: 'Noida',
-  },
-]
-
-const faqItems = [
-  {
-    question: 'What kind of products are available on IT SAATHI?',
-    answer: 'The catalog is packed with CCTV camera accessories, BNC/DC connectors, power supplies (SMPS), 12V heavy adapters, Cat6/Cat5e networking cables, routers, switches, hard drives, HDMI/VGA converters, and installation tools for technicians and resellers.',
-  },
-  {
-    question: 'Do you offer GST Invoices for B2B input tax credit?',
-    answer: 'Yes! All orders can be generated with a comprehensive GST Tax Invoice. Enter your Company Name & GSTIN during checkout, and the system automatically issues compliant invoices.',
-  },
-  {
-    question: 'How fast will my order be dispatched?',
-    answer: 'Orders placed before 4:00 PM are dispatched on the same business day. Delivery across north India typically takes 1-2 business days, and 3-4 days nationwide.',
-  },
-  {
-    question: 'Can I purchase in bulk or request a custom wholesale quotation?',
-    answer: 'Absolutely. Click on our WhatsApp button or call +91 80060 33345 to connect directly with our wholesale team for dealer slab discounts and bulk container rates.',
-  },
-]
-
 const blogSlug = (post) => String(post.slug || post.title || post.id || '')
   .toLowerCase()
   .trim()
@@ -200,6 +138,7 @@ const blogSlug = (post) => String(post.slug || post.title || post.id || '')
   .replace(/^-|-$/g, '')
 
 export default function Home() {
+  const contact = useStoreContact()
   const [activeTab, setActiveTab] = useState('trending')
   const [openFaqIdx, setOpenFaqIdx] = useState(0)
   const [heroSearch, setHeroSearch] = useState('')
@@ -232,7 +171,7 @@ export default function Home() {
 
   const visibleBrands = siteContent
     ? siteContent.brands.map((brand) => brand.name).filter(Boolean)
-    : partnerBrands
+    : []
   const visibleCategoryCards = siteContent
     ? siteContent.categories
       .slice()
@@ -254,7 +193,7 @@ export default function Home() {
         }
       })
       .filter((category) => category.title)
-    : categoryCards
+    : []
   const visibleTestimonials = siteContent
     ? siteContent.testimonials.map((item) => ({
         name: item.reviewer || item.name || 'Customer',
@@ -263,30 +202,33 @@ export default function Home() {
         rating: Math.max(0, Math.min(5, Number(item.rating) || 0)),
         city: item.city || '',
       }))
-    : testimonials
+    : []
   const visibleFaqItems = siteContent
     ? siteContent.faqs.map((item) => ({ question: item.question || '', answer: item.answer || '' }))
-    : faqItems
+    : []
 
-  // Filtered products for tabs
-  const tabProducts = products
-    .filter((item) => {
-      if (activeTab === 'trending') return item.section === 'featured' || item.badge === 'Best Seller'
-      if (activeTab === 'deals') return item.oldPrice && item.oldPrice > item.price
-      if (activeTab === 'cctv') return (item.categories || [item.category]).some((category) => category === 'CCTV Range' || category === 'Cables Range')
-      if (activeTab === 'power') return (item.categories || [item.category]).some((category) => category === 'Power Solutions' || category === 'Converters')
-      return true
-    })
-    .slice(0, 8)
+  const stats = [
+    { value: products.length, label: 'Catalog Products', suffix: 'Available to browse' },
+    { value: products.filter(p => Number(p.stock) > 0).length, label: 'In Stock', suffix: 'Products' },
+    { value: visibleBrands.length, label: 'Brands', suffix: 'Active partners' },
+    { value: visibleCategoryCards.length, label: 'Categories', suffix: 'Shop by department' },
+  ]
 
-  const flashDeals = products
-    .filter((item) => item.oldPrice && item.oldPrice > item.price)
-    .slice(0, 4)
+  const highlights = useMemo(() => catalogHighlights(products), [products])
+  const tabProducts = highlights[activeTab]
+  const flashDeals = highlights.flash
+
+  const [searchFocused, setSearchFocused] = useState(false)
+  const term = heroSearch.trim().toLowerCase()
+  const matches = searchFocused && term ? products.filter(item =>
+    [item.name, item.sku, ...(item.categories || [item.category])].some(value =>
+      String(value || '').toLowerCase().includes(term))
+  ).slice(0, 5) : []
 
   return (
-    <div className="space-y-16 sm:space-y-24">
+    <div className="store-home space-y-12 sm:space-y-16">
       {/* 1. HERO SECTION WITH DYNAMIC BADGES & GLASS CARDS */}
-      <section className="relative overflow-hidden pt-8 pb-12 sm:pt-14 sm:pb-20">
+      <section className="network-intro relative pt-8 sm:pt-14">
         <div className="container-main relative grid items-center gap-12 lg:grid-cols-[1.1fr_0.9fr]">
           {/* Left Column: Heading & Interactive Search */}
           <div className="space-y-6">
@@ -302,15 +244,17 @@ export default function Home() {
             </div>
 
             <h1 className="text-4xl font-black leading-[1.12] tracking-tight text-slate-900 sm:text-5xl lg:text-6xl">
-              Power Your Network & Security With <span className="text-transparent bg-clip-text bg-gradient-to-r from-red-700 via-red-600 to-orange-600">IT SAATHI</span>
+              Power your network with <span className="text-transparent bg-clip-text bg-gradient-to-r from-red-700 via-red-600 to-orange-600">IT SAATHI</span>
             </h1>
 
             <p className="text-base leading-relaxed text-slate-600 sm:text-lg max-w-xl">
-              India's high-reliability distributor of heavy-duty CCTV power supplies, networking switches, 3+1 copper coaxial cables, and high-performance adapters at true wholesale rates.
+              Shop CCTV power supplies, network switches, copper cables and adapters at wholesale prices.
             </p>
 
             {/* Live Search & Quick Jump */}
-            <div className="p-2 rounded-2xl bg-white border border-slate-200 shadow-xl shadow-slate-900/5 max-w-lg">
+            <div className="relative z-20 p-2 rounded-2xl bg-white border border-slate-200 shadow-xl shadow-slate-900/5 max-w-lg"
+              onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setSearchFocused(false) }}
+              onKeyDown={e => { if (e.key === 'Escape') setSearchFocused(false) }}>
               <form
                 onSubmit={(e) => {
                   e.preventDefault()
@@ -320,13 +264,16 @@ export default function Home() {
                 }}
                 className="flex items-center gap-2"
               >
-                <div className="relative flex-1">
+                <div className="relative min-w-0 flex-1">
                   <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
                     value={heroSearch}
-                    onChange={(e) => setHeroSearch(e.target.value)}
-                    placeholder="Search 12V SMPS, BNC pins, Cat6 wire, HDMI..."
+                    aria-label="Search the catalog"
+                    autoComplete="off"
+                    onFocus={() => setSearchFocused(true)}
+                    onChange={e => { setHeroSearch(e.target.value); setSearchFocused(true) }}
+                    placeholder="Search cables, switches, adapters..."
                     className="w-full bg-transparent pl-10 pr-3 py-2.5 text-xs sm:text-sm font-semibold text-slate-800 placeholder-slate-400 outline-none"
                   />
                 </div>
@@ -337,6 +284,22 @@ export default function Home() {
                   Search
                 </button>
               </form>
+              {matches.length > 0 && (
+                <div className="catalog-suggestions" aria-label="Matching products">
+                  {matches.map(item => (
+                    <Link key={item.id} to={`/product/${item.slug}`}>
+                      <span className="min-w-0">
+                        <strong className="block truncate">{item.name}</strong>
+                        <small className="text-slate-500">{item.sku}</small>
+                      </span>
+                      <strong className="shrink-0 text-red-700">₹{formatPriceAmount(item.price)}</strong>
+                    </Link>
+                  ))}
+                  <Link to={`/shop?search=${encodeURIComponent(heroSearch.trim())}`} className="font-bold text-red-700">
+                    View all matches <ArrowRight size={15} />
+                  </Link>
+                </div>
+              )}
             </div>
 
             {/* Quick Actions */}
@@ -345,18 +308,18 @@ export default function Home() {
                 Explore Full Catalog <ArrowRight className="ml-2" size={18} />
               </Link>
               <Link to="/about" className="btn-secondary px-6 py-3.5 text-sm font-bold">
-                About Adarsh Jain & Store
+                About IT Saathi
               </Link>
             </div>
 
             {/* Live Stats Counters */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4 gap-3 pt-4">
               {stats.map((item) => (
                 <div
                   key={item.label}
                   className="rounded-2xl border border-slate-200/90 bg-white/90 p-4 shadow-sm backdrop-blur-sm transition hover:-translate-y-1 hover:shadow-md hover:border-red-200"
                 >
-                  <div className="text-2xl font-black text-red-700 tracking-tight">{item.value}</div>
+                  <div className="text-xl sm:text-2xl font-black text-red-700 tracking-tight">{item.value}</div>
                   <div className="text-xs font-bold text-slate-800 mt-0.5">{item.label}</div>
                   <div className="text-[10px] text-slate-400 font-medium">{item.suffix}</div>
                 </div>
@@ -364,68 +327,7 @@ export default function Home() {
             </div>
           </div>
 
-          {/* Right Column: Hero Visual Card with Dynamic Glow */}
-          <div className="relative">
-            <div className="relative rounded-[32px] overflow-hidden border border-slate-200/90 bg-white p-6 sm:p-8 text-slate-900 shadow-xl shadow-slate-900/5">
-              {/* Background gradient pattern */}
-              <div className="absolute inset-0 bg-gradient-to-br from-red-50/60 via-white to-slate-50/90" />
-              <div className="absolute -right-20 -top-20 h-64 w-64 rounded-full bg-red-100/40 blur-3xl animate-pulse" />
-
-              <div className="relative z-10 space-y-6">
-                <div className="flex items-center justify-between">
-                  <span className="rounded-full bg-blue-50 border border-blue-200 px-3.5 py-1 text-xs font-black uppercase tracking-wider text-blue-700">
-                    ⚡ Official Partner
-                  </span>
-                  <div className="flex items-center gap-1 text-amber-500 text-xs font-bold">
-                    <Star size={14} className="fill-amber-400 text-amber-400" />
-                    <span className="text-slate-700">Top Rated Store</span>
-                  </div>
-                </div>
-
-                {/* Official Brand Logo Block */}
-                <div className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm">
-                  <Logo variant="horizontal" size="md" isDarkBg={false} />
-                </div>
-
-                <div>
-                  <h3 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight leading-tight">
-                    Smart Tech, Trusted Service
-                  </h3>
-                  <p className="text-xs sm:text-sm text-slate-600 mt-2 leading-relaxed">
-                    Direct warehouse supply for high-demand CCTV infrastructure, power conversion, copper wiring, and server room equipment.
-                  </p>
-                </div>
-
-                {/* Highlight Matrix */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="rounded-2xl bg-slate-50 p-4 border border-slate-200/80 shadow-xs">
-                    <div className="text-[11px] font-bold text-red-700 uppercase">Focus Hardware</div>
-                    <div className="text-sm font-black text-slate-900 mt-1">CCTV & Power Supplies</div>
-                    <div className="text-[10px] text-slate-500 mt-0.5">Heavy gauge copper alloys</div>
-                  </div>
-                  <div className="rounded-2xl bg-slate-50 p-4 border border-slate-200/80 shadow-xs">
-                    <div className="text-[11px] font-bold text-amber-700 uppercase">Wholesale Slab</div>
-                    <div className="text-sm font-black text-slate-900 mt-1">Direct Dealer Margins</div>
-                    <div className="text-[10px] text-slate-500 mt-0.5">Verified B2B invoices</div>
-                  </div>
-                </div>
-
-                {/* Instant Helpline Card */}
-                <div className="rounded-2xl bg-gradient-to-r from-red-600 to-orange-600 p-4 flex items-center justify-between text-white shadow-md shadow-red-600/20">
-                  <div>
-                    <div className="text-xs font-bold uppercase tracking-wider opacity-90">Direct Orders & Inquiries</div>
-                    <div className="text-lg font-black tracking-wide mt-0.5">+91 80060 33345</div>
-                  </div>
-                  <a
-                    href="tel:8006033345"
-                    className="rounded-full bg-white text-slate-900 px-4 py-2 text-xs font-black hover:bg-slate-50 transition shadow"
-                  >
-                    Call Desk
-                  </a>
-                </div>
-              </div>
-            </div>
-          </div>
+          <NetworkGraphic />
         </div>
       </section>
 
@@ -493,7 +395,7 @@ export default function Home() {
           </div>
 
           {/* Flash Deal Cards */}
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6 pt-8">
+          <div className="store-grid grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6 pt-8">
             {flashDeals.map((prod) => (
               <ProductCard key={prod.id} product={prod} />
             ))}
@@ -525,7 +427,7 @@ export default function Home() {
               <Link
                 key={cat.title}
                 to={`/shop?category=${encodeURIComponent(cat.slug)}`}
-                className="group relative flex flex-col justify-between rounded-3xl border border-slate-200/90 bg-white p-6 shadow-sm transition-all duration-300 hover:-translate-y-1.5 hover:shadow-xl hover:border-red-300"
+                className="department-link group relative flex flex-col justify-between rounded-3xl border border-slate-200/90 bg-white p-6 shadow-sm transition-all duration-300 hover:-translate-y-1.5 hover:shadow-xl hover:border-red-300"
               >
                 <div>
                   <div className="flex items-center justify-between">
@@ -568,13 +470,14 @@ export default function Home() {
           {/* Interactive Filter Pills */}
           <div className="flex flex-wrap gap-2 rounded-2xl bg-slate-100 p-1.5 border border-slate-200">
             {[
-              { id: 'trending', label: '🔥 Best Sellers' },
+              { id: 'trending', label: highlights.label },
               { id: 'deals', label: '⚡ Discounted' },
               { id: 'cctv', label: '📹 CCTV Essentials' },
               { id: 'power', label: '🔌 Power & SMPS' },
             ].map((tab) => (
               <button
                 key={tab.id}
+                aria-pressed={activeTab === tab.id}
                 onClick={() => setActiveTab(tab.id)}
                 className={`rounded-xl px-4 py-2 text-xs font-extrabold transition-all duration-200 ${
                   activeTab === tab.id
@@ -589,7 +492,10 @@ export default function Home() {
         </div>
 
         {/* Product Grid */}
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="store-grid grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
+          {!tabProducts.length && <p role="status" className="col-span-full py-4 text-center text-sm text-slate-500">
+            {products.length ? 'No products in stock for this selection.' : 'Loading catalog...'}
+          </p>}
           {tabProducts.map((product) => (
             <ProductCard key={product.id} product={product} />
           ))}
@@ -597,7 +503,7 @@ export default function Home() {
 
         <div className="mt-10 text-center">
           <Link to="/shop" className="btn-primary px-8 py-3.5 text-sm font-black shadow-xl shadow-red-950/20">
-            Explore All 1,500+ Hardware Products <ArrowRight size={16} className="ml-2" />
+            Explore {products.length ? products.length.toLocaleString('en-IN') : 'All'} Hardware Products <ArrowRight size={16} className="ml-2" />
           </Link>
         </div>
       </section>
@@ -753,7 +659,7 @@ export default function Home() {
 
           <div className="flex flex-col sm:flex-row gap-3 shrink-0">
             <a
-              href="https://wa.me/918006033345?text=Hello%20IT%20SAATHI%2C%20I%20would%20like%20to%20request%20a%20bulk%20wholesale%20quotation."
+              href={`https://wa.me/${contact.whatsapp}?text=Hello%20IT%20SAATHI%2C%20I%20would%20like%20to%20request%20a%20bulk%20wholesale%20quotation.`}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center justify-center gap-2 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white px-7 py-3.5 text-xs sm:text-sm font-black shadow-lg transition-all hover:scale-105 active:scale-95"

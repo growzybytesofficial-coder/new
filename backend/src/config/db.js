@@ -304,6 +304,32 @@ const initializeSchema = async () => {
       updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       INDEX admin_users_phone (phone)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS password_recoveries (
+      id CHAR(36) PRIMARY KEY,
+      userId VARCHAR(64) NOT NULL,
+      method VARCHAR(16) NOT NULL,
+      binding CHAR(64) NOT NULL,
+      secretHash CHAR(64) NULL,
+      state VARCHAR(16) NOT NULL,
+      attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+      createdMs BIGINT NOT NULL,
+      expiresMs BIGINT NOT NULL,
+      verifiedMs BIGINT NULL,
+      usedMs BIGINT NULL,
+      INDEX recovery_user_time (userId, createdMs),
+      INDEX recovery_expiry (expiresMs)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS customer_otp_activity (
+      id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+      email VARCHAR(320) NOT NULL,
+      lastFour CHAR(4) NOT NULL,
+      purpose VARCHAR(16) NOT NULL,
+      channel VARCHAR(24) NOT NULL,
+      status VARCHAR(16) NOT NULL,
+      resent BOOLEAN NOT NULL,
+      createdMs BIGINT NOT NULL,
+      INDEX otp_activity_time (createdMs)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
     `CREATE TABLE IF NOT EXISTS otp_challenges (
       id VARCHAR(36) PRIMARY KEY,
       mobile VARCHAR(16) NOT NULL,
@@ -314,6 +340,14 @@ const initializeSchema = async () => {
       lastResentAtMs BIGINT NULL,
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       INDEX otp_challenges_expiry (expiresAtMs)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    // Independent of catalog sync: a NULL photo records an explicit admin removal.
+    `CREATE TABLE IF NOT EXISTS product_photo_files (
+      productId VARCHAR(191) PRIMARY KEY,
+      revision CHAR(32) NOT NULL UNIQUE,
+      mediaType VARCHAR(40) NULL,
+      photo MEDIUMBLOB NULL,
+      updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
     `CREATE TABLE IF NOT EXISTS product_images (
       id VARCHAR(64) PRIMARY KEY,
@@ -337,6 +371,7 @@ const initializeSchema = async () => {
       minSaleQty INT UNSIGNED NOT NULL DEFAULT 1,
       stockAlertQty INT UNSIGNED NOT NULL DEFAULT 10,
       cashbackPercentage DECIMAL(8, 2) NOT NULL DEFAULT 0,
+      bulkPricing JSON NULL,
       boxSize DECIMAL(10, 2) NOT NULL DEFAULT 1,
       preOrderStatus BOOLEAN NOT NULL DEFAULT FALSE,
       preOrderDays INT UNSIGNED NOT NULL DEFAULT 0,
@@ -388,6 +423,21 @@ const initializeSchema = async () => {
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       INDEX orders_customer_email_created_at (customerEmail, createdAt)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS customer_messages (
+      customerId VARCHAR(64) PRIMARY KEY,
+      message VARCHAR(500) NOT NULL,
+      updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      FOREIGN KEY (customerId) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS order_bills (
+      orderKey VARCHAR(64) PRIMARY KEY,
+      ownerEmail VARCHAR(254) NOT NULL,
+      billName VARCHAR(120) NOT NULL,
+      mediaType VARCHAR(32) NOT NULL,
+      fileData MEDIUMBLOB NOT NULL,
+      updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      FOREIGN KEY (orderKey) REFERENCES orders(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
     `CREATE TABLE IF NOT EXISTS payment_transactions (
       id VARCHAR(64) PRIMARY KEY,
@@ -501,6 +551,7 @@ const initializeSchema = async () => {
 
   // Keep upgrades additive so existing customer, order, and catalog data is preserved.
   await ensureColumns('orders', {
+    billingAddress: 'TEXT NULL',
     gstRate: 'DECIMAL(5, 2) NULL',
     alternatePhone: 'VARCHAR(32) NULL',
     nearestLandmark: 'VARCHAR(255) NULL',
@@ -533,6 +584,7 @@ const initializeSchema = async () => {
   });
   await pool.query('UPDATE orders SET payableAmount = totalAmount WHERE payableAmount IS NULL');
   await ensureColumns('users', {
+    sessionVersion: 'INT UNSIGNED NOT NULL DEFAULT 0',
     usedCashback: 'DECIMAL(12, 2) NOT NULL DEFAULT 0',
     panNumber: "VARCHAR(10) NOT NULL DEFAULT ''",
     dateOfBirth: 'DATE NULL',
@@ -573,7 +625,13 @@ const initializeSchema = async () => {
   await ensureColumns('saved_invoices', {
     status: "VARCHAR(16) NOT NULL DEFAULT 'saved'",
   });
+  await ensureColumns('customer_otp_activity', {
+    expiresAtMs: 'BIGINT NULL',
+    verifiedMs: 'BIGINT NULL',
+    providerMessageId: 'VARCHAR(255) NULL',
+  });
   await ensureColumns('otp_challenges', {
+    activityId: 'BIGINT UNSIGNED NULL UNIQUE',
     email: 'VARCHAR(254) NULL',
     otpHash: 'VARCHAR(255) NULL',
     resendCount: 'INT NOT NULL DEFAULT 0',
@@ -593,6 +651,7 @@ const initializeSchema = async () => {
     minSaleQty: 'INT UNSIGNED NOT NULL DEFAULT 1',
     stockAlertQty: 'INT UNSIGNED NOT NULL DEFAULT 10',
     cashbackPercentage: 'DECIMAL(8, 2) NOT NULL DEFAULT 0',
+    bulkPricing: 'JSON NULL',
     boxSize: 'DECIMAL(10, 2) NOT NULL DEFAULT 1',
     preOrderStatus: 'BOOLEAN NOT NULL DEFAULT FALSE',
     preOrderDays: 'INT UNSIGNED NOT NULL DEFAULT 0',
@@ -721,60 +780,50 @@ const migrateAdminUsers = async () => {
   );
 };
 
-export const syncCategoryCatalog = async (categories) => {
+export const syncCategoryCatalog = async (categories, connection) => {
   if (!Array.isArray(categories)) throw new Error('Categories must be an array');
-  const connection = await getPool().getConnection();
-  try {
-    await connection.beginTransaction();
-    const incomingIds = [];
-    for (const category of categories) {
-      const id = String(category?.id || '').trim();
-      const name = String(category?.name || '').trim();
-      if (!id || !name) continue;
-      incomingIds.push(id);
-      const [existing] = await connection.execute('SELECT name FROM categories WHERE id = ? LIMIT 1', [id]);
-      const oldName = String(existing[0]?.name || '').trim();
-      if (oldName && oldName.toLowerCase() !== name.toLowerCase()) {
-        await connection.execute('UPDATE products SET category = ? WHERE category = ?', [name, oldName]);
-      }
-      await connection.execute(
-        `INSERT INTO categories (id, name, status, displayOrder) VALUES (?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE name = VALUES(name), status = VALUES(status), displayOrder = VALUES(displayOrder)`,
-        [id, name, category.status || 'Active', Number(category.displayOrder) || 0]
-      );
+  const incomingIds = [];
+  for (const category of categories) {
+    const id = String(category?.id || '').trim();
+    const name = String(category?.name || '').trim();
+    if (!id || !name) continue;
+    incomingIds.push(id);
+    const [existing] = await connection.execute('SELECT name FROM categories WHERE id = ? LIMIT 1', [id]);
+    const oldName = String(existing[0]?.name || '').trim();
+    if (oldName && oldName.toLowerCase() !== name.toLowerCase()) {
+      await connection.execute('UPDATE products SET category = ? WHERE category = ?', [name, oldName]);
     }
-    const canonicalByName = new Map();
-    for (const category of categories) {
-      const id = String(category?.id || '').trim();
-      const name = String(category?.name || '').trim();
-      const key = name.toLowerCase();
-      if (id && key && !canonicalByName.has(key)) canonicalByName.set(key, id);
-    }
-    const [storedCategories] = await connection.execute('SELECT id, name FROM categories');
-    for (const stored of storedCategories) {
-      const canonicalId = canonicalByName.get(String(stored.name || '').trim().toLowerCase());
-      if (!canonicalId || canonicalId === stored.id) continue;
-      await connection.execute(
-        `INSERT IGNORE INTO product_categories (productId, categoryId)
-         SELECT productId, ? FROM product_categories WHERE categoryId = ?`,
-        [canonicalId, stored.id]
-      );
-      await connection.execute('DELETE FROM product_categories WHERE categoryId = ?', [stored.id]);
-    }
-    if (incomingIds.length) {
-      await connection.execute(
-        `UPDATE categories c SET status = 'Inactive'
-         WHERE c.id NOT IN (${incomingIds.map(() => '?').join(',')})
-           AND NOT EXISTS (SELECT 1 FROM product_categories pc WHERE pc.categoryId = c.id)`,
-        incomingIds
-      );
-    }
-    await connection.commit();
-  } catch (error) {
-    await connection.rollback();
-    throw error;
-  } finally {
-    connection.release();
+    await connection.execute(
+      `INSERT INTO categories (id, name, status, displayOrder) VALUES (?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE name = VALUES(name), status = VALUES(status), displayOrder = VALUES(displayOrder)`,
+      [id, name, category.status || 'Active', Number(category.displayOrder) || 0]
+    );
+  }
+  const canonicalByName = new Map();
+  for (const category of categories) {
+    const id = String(category?.id || '').trim();
+    const name = String(category?.name || '').trim();
+    const key = name.toLowerCase();
+    if (id && key && !canonicalByName.has(key)) canonicalByName.set(key, id);
+  }
+  const [storedCategories] = await connection.execute('SELECT id, name FROM categories');
+  for (const stored of storedCategories) {
+    const canonicalId = canonicalByName.get(String(stored.name || '').trim().toLowerCase());
+    if (!canonicalId || canonicalId === stored.id) continue;
+    await connection.execute(
+      `INSERT IGNORE INTO product_categories (productId, categoryId)
+       SELECT productId, ? FROM product_categories WHERE categoryId = ?`,
+      [canonicalId, stored.id]
+    );
+    await connection.execute('DELETE FROM product_categories WHERE categoryId = ?', [stored.id]);
+  }
+  if (incomingIds.length) {
+    await connection.execute(
+      `UPDATE categories c SET status = 'Inactive'
+       WHERE c.id NOT IN (${incomingIds.map(() => '?').join(',')})
+         AND NOT EXISTS (SELECT 1 FROM product_categories pc WHERE pc.categoryId = c.id)`,
+      incomingIds
+    );
   }
 };
 
@@ -794,6 +843,9 @@ const connectDB = async () => {
   }
 
   pool = mysql.createPool({
+    ...(process.env.DB_SERVER_PUBLIC_KEY_PATH
+      ? { serverPublicKey: fs.readFileSync(process.env.DB_SERVER_PUBLIC_KEY_PATH, 'utf8') }
+      : {}),
     host: DB_HOST,
     port: DB_PORT,
     user: DB_USER,

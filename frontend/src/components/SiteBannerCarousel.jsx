@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, ArrowRight } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Pause, Play } from 'lucide-react'
 import { useStoreContent } from '../context/StoreContentContext.jsx'
 
 const bannerLink = (link) => {
@@ -21,33 +21,51 @@ export default function SiteBannerCarousel() {
   const banners = (Array.isArray(content?.banners) ? content.banners : [])
     .slice()
     .sort((a, b) => Number(a.priority || 0) - Number(b.priority || 0))
+  const touch = useRef(null)
+  const swiped = useRef(false)
+  function finishSwipe(event) {
+    const start = touch.current
+    touch.current = null
+    if (!start || event.touches.length || banners.length < 2) return
+    const end = event.changedTouches[0]
+    const dx = end.clientX - start.clientX
+    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(end.clientY - start.clientY) * 1.5) return
+    swiped.current = true
+    setActiveIndex(i => (i + (dx < 0 ? 1 : -1) + banners.length) % banners.length)
+  }
   const [activeIndex, setActiveIndex] = useState(0)
 
   useEffect(() => {
     if (activeIndex >= banners.length) setActiveIndex(0)
   }, [activeIndex, banners.length])
 
+  const [paused, setPaused] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [focused, setFocused] = useState(false)
   useEffect(() => {
-    if (banners.length < 2) return undefined
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const stop = () => { if (media.matches) setPaused(true) }
+    media.addEventListener('change', stop)
+    return () => media.removeEventListener('change', stop)
+  }, [])
+  useEffect(() => {
+    if (paused || focused || banners.length < 2) return undefined
     const timer = setInterval(() => {
       setActiveIndex((index) => (index + 1) % banners.length)
-    }, 5000)
+    }, 7000)
     return () => clearInterval(timer)
-  }, [banners.length])
+  }, [banners.length, paused, focused, activeIndex])
 
   if (!banners.length) return null
 
-  const banner = banners[activeIndex]
+  const banner = banners[activeIndex] || banners[0]
   const destination = bannerLink(banner.link)
+  // Existing branded artwork includes a headline on its left half.
+  const branded = banner.image?.includes('/itsaathi/banners/')
   const contentBlock = (
-    <div className="relative z-10 mx-auto flex min-h-[280px] max-w-7xl items-center px-6 py-12 sm:min-h-[360px] sm:px-10 lg:min-h-[420px] lg:px-16">
-      <div className="max-w-2xl text-white">
-        <span className="inline-flex rounded-full border border-white/30 bg-white/10 px-3 py-1 text-[10px] font-black uppercase tracking-[0.18em] backdrop-blur">
-          IT SAATHI • Featured
-        </span>
-        <h2 className="mt-4 text-3xl font-black leading-tight drop-shadow sm:text-5xl">
-          {banner.title}
-        </h2>
+    <div className="spotlight-inner container-main">
+      <div key={banner.id || activeIndex} className="spotlight-copy">
+        <div className="spotlight-label"><i /> IT SAATHI &nbsp; / &nbsp; FEATURED</div>
+        <h2>{banner.title}</h2>
         {banner.description && (
           <p className="mt-3 max-w-xl text-sm leading-6 text-white/90 sm:text-base">
             {banner.description}
@@ -65,17 +83,28 @@ export default function SiteBannerCarousel() {
   return (
     <section
       aria-label="Featured banners"
-      className="relative isolate overflow-hidden bg-slate-950"
+      onPointerDown={() => { swiped.current = false }}
+      onTouchStart={event => {
+        swiped.current = false
+        touch.current = event.touches.length === 1 ? event.touches[0] : null
+      }}
+      onTouchEnd={finishSwipe}
+      onTouchCancel={() => { touch.current = null }}
+      onClickCapture={event => {
+        if (swiped.current && event.detail) {
+          event.preventDefault()
+          event.stopPropagation()
+        }
+        swiped.current = false
+      }}
+      className="store-spotlight"
+      onFocusCapture={(event) => setFocused(event.target.matches(':focus-visible'))}
+      onBlurCapture={() => setFocused(false)}
     >
-      {banner.image && (
-        <img
-          key={banner.image}
-          src={banner.image}
-          alt=""
-          className="absolute inset-0 h-full w-full object-cover"
-        />
-      )}
-      <div className="absolute inset-0 bg-gradient-to-r from-slate-950/90 via-slate-950/55 to-slate-950/20" />
+      <div className={branded ? 'spotlight-art spotlight-branded' : 'spotlight-art'} aria-hidden="true">
+        {banner.image && <img key={banner.image} src={banner.image} alt="" fetchPriority="high" />}
+      </div>
+      <div className="spotlight-lines" aria-hidden="true" />
       {destination?.to ? (
         <Link to={destination.to} className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-white">
           {contentBlock}
@@ -87,36 +116,28 @@ export default function SiteBannerCarousel() {
       ) : contentBlock}
 
       {banners.length > 1 && (
-        <>
-          <button
-            type="button"
-            aria-label="Previous banner"
-            onClick={() => setActiveIndex((index) => (index - 1 + banners.length) % banners.length)}
-            className="absolute left-3 top-1/2 z-20 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/20 text-white backdrop-blur transition hover:bg-white/35 sm:left-6"
-          >
-            <ArrowLeft size={17} />
+        <div className="spotlight-controls container-main">
+          <button type="button" aria-label="Previous banner"
+            onClick={() => setActiveIndex((activeIndex + banners.length - 1) % banners.length)}>
+            <ArrowLeft size={16} />
           </button>
-          <button
-            type="button"
-            aria-label="Next banner"
-            onClick={() => setActiveIndex((index) => (index + 1) % banners.length)}
-            className="absolute right-3 top-1/2 z-20 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/20 text-white backdrop-blur transition hover:bg-white/35 sm:right-6"
-          >
-            <ArrowRight size={17} />
-          </button>
-          <div className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 gap-2">
+          <div className="spotlight-pages">
             {banners.map((item, index) => (
-              <button
-                key={item.id || index}
-                type="button"
-                aria-label={`Show banner ${index + 1}`}
-                aria-current={index === activeIndex}
-                onClick={() => setActiveIndex(index)}
-                className={`h-2 rounded-full transition-all ${index === activeIndex ? 'w-7 bg-white' : 'w-2 bg-white/60'}`}
-              />
+              <button key={item.id || index} type="button" aria-label={`Show banner ${index + 1}`}
+                aria-current={index === activeIndex} onClick={() => setActiveIndex(index)}>
+                <span />
+              </button>
             ))}
           </div>
-        </>
+          <button type="button" aria-label="Next banner"
+            onClick={() => setActiveIndex((activeIndex + 1) % banners.length)}>
+            <ArrowRight size={16} />
+          </button>
+          <button type="button" aria-label={paused ? 'Play banners' : 'Pause banners'}
+            onClick={() => setPaused(!paused)}>
+            {paused ? <Play size={14} /> : <Pause size={14} />}
+          </button>
+        </div>
       )}
     </section>
   )

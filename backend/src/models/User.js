@@ -44,6 +44,7 @@ const toBoolean = (value) => value === true || value === 1 || value === '1';
 class UserRecord {
   constructor(row, includePassword = false) {
     this._id = row.id;
+    Object.defineProperty(this, 'sessionVersion', { value: Number(row.sessionVersion || 0) });
     Object.defineProperty(this, 'id', { get: () => this._id });
     for (const field of userFields) {
       this[field] = field === 'addresses' ? parseAddresses(row[field]) : row[field];
@@ -148,8 +149,23 @@ export const findByResetToken = async (token) => {
 };
 
 export const findAll = async () => {
-  const [rows] = await query('SELECT * FROM users ORDER BY createdAt DESC');
-  return rows.map((row) => toRecord(row).toObject());
+  // Use the same email association as /orders/my-orders. Billing follows
+  // the dashboard's delivered invoice total, including wallet payments.
+  const [rows] = await query(`
+    SELECT u.*, totals.ordersPlaced, totals.deliveredBilling
+    FROM users u
+    LEFT JOIN (
+      SELECT LOWER(TRIM(customerEmail)) AS accountEmail, COUNT(*) AS ordersPlaced,
+        SUM(CASE WHEN LOWER(TRIM(status)) = 'delivered' THEN totalAmount ELSE 0 END) AS deliveredBilling
+      FROM orders GROUP BY LOWER(TRIM(customerEmail))
+    ) totals ON totals.accountEmail = LOWER(TRIM(u.email))
+    ORDER BY u.createdAt DESC, u.id DESC
+  `);
+  return rows.map(row => ({
+    ...toRecord(row).toObject(),
+    orderCount: Number(row.ordersPlaced ?? 0),
+    totalSpent: Number(row.deliveredBilling ?? 0),
+  }));
 };
 
 export const create = async (data) => {

@@ -1,3 +1,4 @@
+import ProductPhoto from '../../../shared/ProductPhoto.jsx'
 import { useMemo, useState, useEffect } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
 import {
@@ -13,7 +14,6 @@ import {
   Check,
   Flame,
   Star,
-  Sparkles,
   Layers,
   ArrowUpDown,
   ShoppingBag,
@@ -30,6 +30,7 @@ import { useToast } from '../context/ToastContext'
 import { useProductImages } from '../context/ProductImageContext'
 import { useStoreContent } from '../context/StoreContentContext.jsx'
 
+const alphabetical = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 const sortOptions = [
   { value: 'default', label: 'Featured & Popular' },
   { value: 'price-low', label: 'Price: Low to High' },
@@ -42,8 +43,7 @@ export default function Shop() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('All')
-  const [sortBy, setSortBy] = useState('default')
-  const [priceMax, setPriceMax] = useState(5000)
+  const [sortBy, setSortBy] = useState('name')
   const [inStockOnly, setInStockOnly] = useState(false)
   const [onSaleOnly, setOnSaleOnly] = useState(false)
   const [viewMode, setViewMode] = useState('grid') // 'grid' or 'list'
@@ -62,8 +62,8 @@ export default function Shop() {
   useEffect(() => {
     const urlCat = searchParams.get('category')
     const urlSearch = searchParams.get('search')
-    if (urlCat) setCategory(urlCat)
-    if (urlSearch) setSearch(urlSearch)
+    setCategory(urlCat || 'All')
+    setSearch(urlSearch || '')
   }, [searchParams])
 
   useEffect(() => {
@@ -77,18 +77,30 @@ export default function Shop() {
       const configured = Array.isArray(content?.categories)
         ? [...content.categories]
           .filter((item) => item?.name)
-          .sort((a, b) => (Number(a.displayOrder) || 0) - (Number(b.displayOrder) || 0))
           .map((item) => String(item.name).trim())
         : products.flatMap((item) => item.categories || [item.category]).filter(Boolean)
-      return ['All', ...new Set(configured)]
+      const names = [...configured, ...products.flatMap(item => item.categories || [item.category])]
+      return ['All', ...[...new Set(names.filter(Boolean))].sort(alphabetical.compare)]
     },
     [content?.categories, products]
   )
 
-  const maxPossiblePrice = useMemo(() => {
-    const values = products.map((p) => Number(p.price) || 0)
-    return values.length ? Math.max(...values, 1000) : 1000
-  }, [products])
+  useEffect(() => {
+    setPageLimit(24)
+  }, [search, category, sortBy, onSaleOnly, inStockOnly])
+
+  useEffect(() => {
+    if (!mobileFiltersOpen) return
+    const desktop = window.matchMedia('(min-width: 1024px)')
+    const close = () => setMobileFiltersOpen(false)
+    const dialog = document.getElementById('shop-filters')
+    dialog.showModal()
+    desktop.addEventListener('change', close)
+    return () => {
+      desktop.removeEventListener('change', close)
+      dialog.close()
+    }
+  }, [mobileFiltersOpen])
 
   const filteredProducts = useMemo(() => {
     let filtered = [...products]
@@ -108,8 +120,8 @@ export default function Shop() {
       )
     }
 
-    if (priceMax < maxPossiblePrice) {
-      filtered = filtered.filter((item) => Number(item.price) <= priceMax)
+    if (inStockOnly) {
+      filtered = filtered.filter(item => Number(item.stock) > 0)
     }
 
     if (onSaleOnly) {
@@ -127,76 +139,48 @@ export default function Shop() {
         return discB - discA
       })
     } else if (sortBy === 'name') {
-      filtered.sort((a, b) => a.name.localeCompare(b.name))
+      filtered.sort((a, b) => alphabetical.compare(a.name, b.name))
     }
 
     return filtered
-  }, [products, search, category, sortBy, priceMax, onSaleOnly, maxPossiblePrice])
+  }, [products, search, category, sortBy, inStockOnly, onSaleOnly])
 
   const paginatedProducts = filteredProducts.slice(0, pageLimit)
 
   const hasActiveFilters =
     search.trim() !== '' ||
     category !== 'All' ||
-    sortBy !== 'default' ||
-    priceMax < maxPossiblePrice ||
+    sortBy !== 'name' ||
+    inStockOnly ||
     onSaleOnly
 
   const clearFilters = () => {
     setSearch('')
     setCategory('All')
-    setSortBy('default')
-    setPriceMax(maxPossiblePrice)
+    setSortBy('name')
+    setInStockOnly(false)
     setOnSaleOnly(false)
     setSearchParams({})
     setMobileFiltersOpen(false)
   }
 
+  const stockFilter = (
+    <label className="flex min-h-10 items-center gap-3 cursor-pointer text-xs font-bold text-slate-700">
+      <input type="checkbox" checked={inStockOnly} onChange={e => setInStockOnly(e.target.checked)} className="size-5 accent-red-600" />
+      In stock only
+    </label>
+  )
+
   return (
-    <div className="space-y-8 pb-16">
-      {/* Header Banner */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-red-50/70 via-white to-slate-50 border-b border-slate-200/80 py-12 text-slate-900 shadow-xs">
-        <div className="container-main relative">
-          <div className="max-w-3xl space-y-3">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-red-100 border border-red-200 px-3.5 py-1 text-xs font-black uppercase tracking-wider text-red-700">
-              <Sparkles size={13} /> Complete Wholesale Catalog
-            </span>
-            <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-slate-900">
-              Hardware Products & Accessories
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-600 max-w-xl leading-relaxed">
-              Explore CCTV infrastructure, high-frequency connectors, heavy SMPS converters, multi-gigabit Ethernet cabling, and installation tools with live pricing.
-            </p>
-          </div>
-
-          <div className="mt-8 grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="rounded-2xl bg-white p-4 border border-slate-200 shadow-xs">
-              <div className="text-2xl font-black text-red-600">{products.length}+</div>
-              <div className="text-xs font-bold text-slate-800 mt-0.5">Live Products</div>
-            </div>
-            <div className="rounded-2xl bg-white p-4 border border-slate-200 shadow-xs">
-              <div className="text-2xl font-black text-amber-600">{categories.length - 1}</div>
-              <div className="text-xs font-bold text-slate-800 mt-0.5">Hardware Categories</div>
-            </div>
-            <div className="rounded-2xl bg-white p-4 border border-slate-200 shadow-xs">
-              <div className="text-2xl font-black text-emerald-600">100%</div>
-              <div className="text-xs font-bold text-slate-800 mt-0.5">Genuine Certification</div>
-            </div>
-            <div className="rounded-2xl bg-white p-4 border border-slate-200 shadow-xs">
-              <div className="text-2xl font-black text-blue-600">Same Day</div>
-              <div className="text-xs font-bold text-slate-800 mt-0.5">Dispatch Available</div>
-            </div>
-          </div>
-        </div>
-      </section>
-
+    <div className="shop-page pt-4 sm:pt-8 pb-16">
       {/* Main Shop Container */}
       <div className="container-main">
+        <h1 className="sr-only">Shop</h1>
         {/* Top Control Bar (Search, Active Tags, Sort, View Switcher) */}
         <div className="rounded-3xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm space-y-4">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             {/* Search Input */}
-            <div className="relative flex-1 max-w-md">
+            <div className="relative min-w-0 flex-1 lg:max-w-md">
               <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
@@ -216,7 +200,7 @@ export default function Shop() {
             </div>
 
             {/* Sort & View Switches */}
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="shop-controls flex flex-wrap items-center gap-3">
               {/* Mobile Filter Toggle */}
               <button
                 onClick={() => setMobileFiltersOpen(true)}
@@ -289,6 +273,11 @@ export default function Shop() {
                   </button>
                 </span>
               )}
+              {inStockOnly && (
+                <button onClick={() => setInStockOnly(false)} className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
+                  In stock only <X size={12} />
+                </button>
+              )}
               {onSaleOnly && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-3 py-1 text-xs font-bold text-amber-800">
                   On Sale Only
@@ -359,6 +348,7 @@ export default function Shop() {
             {/* Quick Filter Toggles */}
             <div className="space-y-3 pt-4 border-t border-slate-100">
               <h4 className="text-xs font-black uppercase tracking-wider text-slate-400">Special Filters</h4>
+              {stockFilter}
               <label className="flex items-center gap-3 cursor-pointer text-xs font-bold text-slate-700">
                 <input
                   type="checkbox"
@@ -372,9 +362,9 @@ export default function Shop() {
           </aside>
 
           {/* Product Results Stage */}
-          <div className="lg:col-span-3 space-y-6">
+          <div className="min-w-0 lg:col-span-3 space-y-5">
             {/* Quick Category Scrollbar on Top of Results */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
+            <div className="category-strip flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
               {categories.map((cat) => (
                 <button
                   key={cat}
@@ -414,7 +404,7 @@ export default function Shop() {
                 </button>
               </div>
             ) : viewMode === 'grid' ? (
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-6">
+              <div className="store-grid grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-5">
                 {paginatedProducts.map((product) => (
                   <ProductCard
                     key={product.id}
@@ -427,18 +417,13 @@ export default function Shop() {
               /* Compact List View */
               <div className="space-y-4">
                 {paginatedProducts.map((product) => {
-                  const img = productImages[product.slug] || product.image || null
                   return (
                     <div
                       key={product.id}
                       className="flex flex-col sm:flex-row items-center gap-5 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm transition hover:shadow-md hover:border-red-200"
                     >
                       <div className="h-32 w-32 shrink-0 rounded-2xl bg-slate-50 border border-slate-200 p-2 flex items-center justify-center overflow-hidden">
-                        {img ? (
-                          <img src={img} alt={product.name} className="h-full w-full object-contain" />
-                        ) : (
-                          <span className="font-bold text-red-600 text-xs">IT SAATHI</span>
-                        )}
+                        <ProductPhoto product={product} images={productImages} className="h-full w-full object-contain" />
                       </div>
 
                       <div className="flex-1 min-w-0">
@@ -453,9 +438,6 @@ export default function Shop() {
                         >
                           {product.name}
                         </Link>
-                        <p className="text-xs text-slate-500 line-clamp-2 mt-1">
-                          {product.short || product.desc}
-                        </p>
                       </div>
 
                       <div className="shrink-0 text-right flex flex-col items-end gap-3 w-full sm:w-auto">
@@ -515,14 +497,14 @@ export default function Shop() {
 
       {/* Mobile Filters Drawer */}
       {mobileFiltersOpen && (
-        <div className="fixed inset-0 z-50 overflow-hidden lg:hidden">
+        <dialog id="shop-filters" aria-label="Shop filters" onCancel={() => setMobileFiltersOpen(false)} className="fixed inset-0 h-dvh max-h-none w-full max-w-none bg-transparent">
           <div
             onClick={() => setMobileFiltersOpen(false)}
             className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm animate-fade-in"
           />
-          <div className="fixed inset-y-0 right-0 max-w-full flex pl-10">
-            <div className="w-screen max-w-sm bg-white p-6 shadow-2xl flex flex-col justify-between">
-              <div className="space-y-6 overflow-y-auto">
+          <div className="filter-sheet fixed inset-y-0 right-0 flex w-[min(94vw,380px)]">
+            <div className="w-full bg-white p-4 sm:p-6 shadow-2xl flex flex-col justify-between">
+              <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain pb-5">
                 <div className="flex items-center justify-between pb-4 border-b border-slate-100">
                   <div className="flex items-center gap-2">
                     <SlidersHorizontal size={18} className="text-red-600" />
@@ -547,7 +529,6 @@ export default function Shop() {
                           key={cat}
                           onClick={() => {
                             setCategory(cat)
-                            setMobileFiltersOpen(false)
                           }}
                           className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold text-left transition ${
                             isSelected ? 'bg-red-600 text-white' : 'text-slate-700 hover:bg-slate-100'
@@ -577,7 +558,7 @@ export default function Shop() {
                   </select>
                 </div>
 
-                {/* Special Toggle */}
+                {stockFilter}
                 <div>
                   <label className="flex items-center gap-3 cursor-pointer text-xs font-bold text-slate-700">
                     <input
@@ -591,7 +572,7 @@ export default function Shop() {
                 </div>
               </div>
 
-              <div className="pt-4 border-t border-slate-100 space-y-2">
+              <div className="shrink-0 pt-4 border-t border-slate-100 space-y-2">
                 <button
                   onClick={() => setMobileFiltersOpen(false)}
                   className="w-full btn-primary py-3 text-xs justify-center font-black"
@@ -609,7 +590,7 @@ export default function Shop() {
               </div>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
 
       {/* Embedded Quick View Modal */}

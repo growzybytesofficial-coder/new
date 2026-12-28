@@ -36,7 +36,7 @@ export const protect = asyncHandler(async (req, res, next) => {
     ? await AdminUser.findById(decoded.id)
     : await User.findById(decoded.id);
 
-  if (!user) {
+  if (!user || (!isAdminToken && Number(decoded.sessionVersion ?? 0) !== user.sessionVersion)) {
     return res.status(401).json({
       success: false,
       message: 'Not authorized, user not found',
@@ -61,7 +61,7 @@ export const protect = asyncHandler(async (req, res, next) => {
 
 export const customerOnly = (req, res, next) => {
   if (req.authType !== 'customer') {
-    return res.status(403).json({ success: false, message: 'This endpoint is for customer accounts only.' });
+    return res.status(401).json({ success: false, message: 'Please sign in with your customer account.' });
   }
   next();
 };

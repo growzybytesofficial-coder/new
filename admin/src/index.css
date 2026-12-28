@@ -1,4 +1,16 @@
 @import "tailwindcss";
+@source "../../shared/customerRankings.mjs";
+
+@media screen and (width < 64rem) {
+  html:has([aria-controls="admin-navigation"][aria-expanded="true"]) {
+    overflow: hidden;
+  }
+
+  /* Prevent mobile Safari from zooming the page when a field receives focus. */
+  input:not([type="checkbox"], [type="radio"]), select, textarea {
+    font-size: 16px;
+  }
+}
 
 @media print {
   /* Hide background controls and UI during native window printing */

@@ -1,3 +1,6 @@
+import ProductPhoto, { photoSources } from '../../../shared/ProductPhoto.jsx'
+import './ProductsView.css';
+import { formatPriceAmount } from '../../../shared/price.mjs';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Search,
@@ -119,6 +122,12 @@ export default function ProductsView({
     showToast(`Product listing status toggled to ${isActive ? 'Active' : 'Inactive'}`);
   };
 
+  const [failedPhotos, setFailedPhotos] = useState({})
+  const hasPhoto = product => {
+    const [src] = photoSources(product, imageMap)
+    return !!src && failedPhotos[product.id] !== src
+  }
+
   // Filter products based on search, filters, and sidebar specific mode
   const filteredProducts = products.filter((product) => {
     const matchesSearch =
@@ -127,9 +136,12 @@ export default function ProductsView({
 
     const matchesCategory = selectedCategory === 'All' || (product.categories || [product.category]).includes(selectedCategory);
 
-    const hasImage = !!(imageMap[product.slug] || product.image);
+    const hasImage = hasPhoto(product);
     const matchesStatus =
       selectedStatus === 'All' ||
+      (selectedStatus === 'Active' && product.isActive !== false) ||
+      (selectedStatus === 'Inactive' && product.isActive === false) ||
+      (selectedStatus === 'SoldOut' && Number(product.stock) <= 0) ||
       (selectedStatus === 'With' && hasImage) ||
       (selectedStatus === 'Without' && !hasImage);
 
@@ -168,7 +180,7 @@ export default function ProductsView({
     setSelectedProductIds(prev => prev.filter(id => visibleIds.has(id)));
   }, [searchTerm, selectedCategory, selectedStatus, productFilterMode, products]);
 
-  const withImageCount = Object.keys(imageMap).length;
+  const withImageCount = products.filter(hasPhoto).length;
   const imageCoveragePercent = Math.round((withImageCount / products.length) * 100) || 0;
 
   // Form submit handler
@@ -369,10 +381,10 @@ export default function ProductsView({
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-200">
+    <div className="product-catalog min-w-0 space-y-4">
       
       {/* Title block */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+      <div className="catalog-heading flex flex-col gap-3">
         <div>
           <h1 className="text-2xl font-black text-slate-900 tracking-tight">
             {productFilterMode === 'out_of_stock' && '⚠️ Out of Stock & Reorder Alerts'}
@@ -384,7 +396,7 @@ export default function ProductsView({
             {productFilterMode === 'out_of_stock' && 'Review catalog items running extremely low on safety warehouse counts.'}
             {productFilterMode === 'inventory' && 'Batch-adjust warehouse stocks, log inventory corrections, and configure safety thresholds.'}
             {productFilterMode === 'seo' && 'Configure custom Google search titles, descriptions, and keywords to rank on tech search.'}
-            {productFilterMode === 'all' && 'Associate HD images, modify warehouse stock quantities, and adjust visibility settings for IT SAATHI devices.'}
+            {productFilterMode === 'all' && 'Manage prices, photos, stock and visibility.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -417,7 +429,7 @@ export default function ProductsView({
       </div>
 
       {/* Tabs selector */}
-      <div className="flex flex-wrap border-b gap-1">
+      <div className="grid grid-cols-2 sm:flex sm:flex-wrap border-b gap-1">
         {[
           { id: 'all', label: 'All Catalog' },
           { id: 'out_of_stock', label: 'Out of Stock Alerts' },
@@ -439,7 +451,7 @@ export default function ProductsView({
       </div>
 
       {/* Statistics widgets */}
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="catalog-metrics grid gap-3 sm:grid-cols-3">
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Catalog SKU Count</span>
           <div className="mt-2 flex items-baseline gap-2">
@@ -462,7 +474,7 @@ export default function ProductsView({
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Image Sync Coverage</span>
             <button 
-              onClick={fetchProductImages} 
+              onClick={() => { setFailedPhotos({}); fetchProductImages() }} 
               className={`text-slate-400 hover:text-red-600 transition ${isFetchingImages ? 'animate-spin' : ''}`}
               title="Sync with cloud imagery database"
             >
@@ -480,12 +492,12 @@ export default function ProductsView({
 
       {/* Filters panels */}
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-        <div className="flex flex-col gap-3 md:flex-row md:items-center justify-between">
+        <div className="catalog-filters grid min-w-0 gap-3">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
             <input
               type="text"
-              placeholder="Search products by brand, name, specification or SKU code..."
+              placeholder="Search name, brand or SKU"
               className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-4 text-xs font-semibold text-slate-800 transition focus:border-red-500 focus:outline-none"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
@@ -500,7 +512,7 @@ export default function ProductsView({
 
             <select
               className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 bg-white focus:outline-none"
-              value={selectedCategory}
+              aria-label="Filter by category" value={selectedCategory}
               onChange={(e) => setSelectedCategory(e.target.value)}
             >
               {categories.map((cat) => (
@@ -512,10 +524,13 @@ export default function ProductsView({
 
             <select
               className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 bg-white focus:outline-none"
-              value={selectedStatus}
+              aria-label="Filter by product status" value={selectedStatus}
               onChange={(e) => setSelectedStatus(e.target.value)}
             >
-              <option value="All">All Image States</option>
+              <option value="All">All Products</option>
+              <option value="Active">Active</option>
+              <option value="Inactive">Inactive</option>
+              <option value="SoldOut">Out of Stock</option>
               <option value="With">Has Image Only</option>
               <option value="Without">No Image Only</option>
             </select>
@@ -541,7 +556,7 @@ export default function ProductsView({
       </div>
 
       {/* Main Table view conditional display */}
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+      <div className="catalog-results overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
         <BulkActionBar
           selectedCount={selectedProductIds.length}
           totalCount={currentProducts.length}
@@ -552,7 +567,7 @@ export default function ProductsView({
           onUpdate={handleBulkUpdateProducts}
           updateLabel="Bulk Update"
         />
-        {isFetchingImages ? (
+        {isFetchingImages && !products.length ? (
           <div className="flex flex-col items-center justify-center py-20">
             <div className="animate-spin h-8 w-8 rounded-full border-4 border-slate-200 border-t-red-600 mb-3" />
             <p className="text-xs font-bold text-slate-500">Retrieving active image database...</p>
@@ -678,7 +693,7 @@ export default function ProductsView({
           </div>
         ) : (
           /* STANDARD & INVENTORY & LOW STOCK LISTING */
-          <div className="overflow-x-auto">
+          <div className="catalog-list">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/50 font-bold uppercase tracking-wider text-slate-400">
@@ -694,8 +709,7 @@ export default function ProductsView({
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium text-slate-800">
                 {currentProducts.map((product) => {
-                  const imageUrl = imageMap[product.slug] || product.image || null;
-                  const hasImage = !!imageUrl;
+                  const hasImage = hasPhoto(product);
                   const stock = localStock[product.id] ?? Number(product.stock || 0);
                   const stockAlertQty = Number(product.stockAlertQty ?? 5);
                   const active = localStatus[product.id] ?? product.isActive !== false;
@@ -716,14 +730,9 @@ export default function ProductsView({
                       <td className="px-5 py-3">
                         {hasImage ? (
                           <div className="h-10 w-10 overflow-hidden rounded-lg border border-slate-200 bg-slate-100 shadow-2xs">
-                            <img
-                              src={imageUrl}
-                              alt={product.name}
-                              className="h-full w-full object-cover"
-                              onError={(e) => {
-                                e.target.src = 'https://images.unsplash.com/photo-1598450847827-7a7be5258086?w=100';
-                              }}
-                            />
+                            <ProductPhoto product={product} images={imageMap}
+                              onUnavailable={src => setFailedPhotos(prev => ({ ...prev, [product.id]: src }))}
+                              className="h-full w-full object-contain" />
                           </div>
                         ) : (
                           <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-50 text-slate-400 border border-dashed border-slate-200">
@@ -748,7 +757,7 @@ export default function ProductsView({
 
                       {/* Price tag */}
                       <td className="px-5 py-3">
-                        <div className="font-black text-slate-900 text-xs">₹{product.price.toLocaleString('en-IN')}</div>
+                        <div className="font-black text-slate-900 text-xs">₹{formatPriceAmount(product.price)}</div>
                         {product.oldPrice && (
                           <div className="text-[10px] text-slate-400 line-through font-bold mt-0.5">₹{product.oldPrice.toLocaleString('en-IN')}</div>
                         )}
@@ -758,7 +767,7 @@ export default function ProductsView({
                       <td className="px-5 py-3">
                         <div className="flex items-center gap-2">
                           <button
-                            onClick={() => adjustStock(product.id, -1)}
+                            aria-label={`Decrease stock for ${product.name}`} onClick={() => adjustStock(product.id, -1)}
                             className="h-6 w-6 rounded bg-slate-100 hover:bg-slate-200 border text-slate-700 font-bold text-xs shadow-2xs flex items-center justify-center transition cursor-pointer"
                           >
                             -
@@ -783,7 +792,7 @@ export default function ProductsView({
                           />
                           <span className="text-xs font-bold text-slate-500">pcs</span>
                           <button
-                            onClick={() => adjustStock(product.id, 1)}
+                            aria-label={`Increase stock for ${product.name}`} onClick={() => adjustStock(product.id, 1)}
                             className="h-6 w-6 rounded bg-slate-100 hover:bg-slate-200 border text-slate-700 font-bold text-xs shadow-2xs flex items-center justify-center transition cursor-pointer"
                           >
                             +
@@ -852,7 +861,7 @@ export default function ProductsView({
         )}
 
         {/* Pagination bar */}
-        <div className="flex flex-col gap-3 border-t border-slate-100 bg-slate-50/50 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/50 p-3">
             <span className="text-[11px] font-bold text-slate-500">
               Showing {totalItems ? indexOfFirstItem + 1 : 0} to {Math.min(indexOfLastItem, totalItems)} of {totalItems} devices
             </span>
@@ -875,7 +884,7 @@ export default function ProductsView({
       {/* ADD NEW PRODUCT DIALOG MODAL */}
       {showAddProduct && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-2xl animate-in fade-in zoom-in-95 duration-200">
+          <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain rounded-[24px] border border-slate-200 bg-white shadow-2xl animate-in fade-in zoom-in-95 duration-200">
             
             <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-6 py-4">
               <div>
@@ -890,9 +899,9 @@ export default function ProductsView({
               </button>
             </div>
 
-            <form onSubmit={handleAddProductSubmit} className="p-6 space-y-4 font-semibold text-slate-700 text-xs">
+            <form onSubmit={handleAddProductSubmit} className="p-4 sm:p-6 space-y-4 font-semibold text-slate-700 text-xs">
               
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-slate-400 uppercase">Device SKU Code *</label>
                   <input
@@ -922,12 +931,13 @@ export default function ProductsView({
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-slate-400 uppercase">Wholesale Price (₹) *</label>
                   <input
                     type="number"
                     required
+                    step="0.01"
                     placeholder="e.g. 1450"
                     className="w-full rounded-xl border border-slate-200 p-2.5 font-bold focus:outline-none focus:border-red-500 text-slate-800 text-xs"
                     value={newProdPrice}
@@ -939,6 +949,7 @@ export default function ProductsView({
                   <label className="text-[10px] font-bold text-slate-400 uppercase">Retail MRP Price (₹)</label>
                   <input
                     type="number"
+                    step="0.01"
                     placeholder="e.g. 2100"
                     className="w-full rounded-xl border border-slate-200 p-2.5 font-bold focus:outline-none focus:border-red-500 text-slate-800 text-xs"
                     value={newProdOldPrice}

@@ -1,3 +1,4 @@
+import { checkCoupon } from '../../../shared/orderPolicy.mjs';
 import { randomBytes } from 'crypto';
 import { getPool, query } from '../config/db.js';
 
@@ -25,6 +26,7 @@ const parseJson = (value, fallback = null) => {
 const mapOrder = (row, includePrivateNote = true) => {
   const order = {
     ...row,
+    billingAddress: parseJson(row.billingAddress),
     _id: row.id,
     items: parseItems(row.items),
     totalAmount: Number(row.totalAmount),
@@ -40,9 +42,13 @@ const mapOrder = (row, includePrivateNote = true) => {
 };
 
 export const find = async ({ customerEmail } = {}) => {
-  const [rows] = customerEmail
-    ? await query('SELECT * FROM orders WHERE LOWER(customerEmail) = ? ORDER BY createdAt DESC', [String(customerEmail).trim().toLowerCase()])
-    : await query('SELECT * FROM orders ORDER BY createdAt DESC');
+  const [rows] = await query(
+    `SELECT o.*, b.billName, b.mediaType AS billType, b.updatedAt AS billUpdatedAt
+     FROM orders o LEFT JOIN order_bills b ON b.orderKey = o.id AND b.ownerEmail = LOWER(TRIM(o.customerEmail))
+     ${customerEmail ? 'WHERE LOWER(TRIM(o.customerEmail)) = ?' : ''}
+     ORDER BY o.createdAt DESC`,
+    customerEmail ? [String(customerEmail).trim().toLowerCase()] : []
+  );
   return rows.map((row) => mapOrder(row, !customerEmail));
 };
 
@@ -82,6 +88,25 @@ export const create = async (data) => {
       }
     }
 
+    if (data.couponApplied) {
+      const [rows] = await connection.execute('SELECT state FROM admin_state WHERE id = 1 FOR UPDATE');
+      const raw = rows[0]?.state;
+      const state = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      const coupon = state?.coupons?.find(c => String(c.code).trim().toUpperCase() === data.couponApplied);
+      // Already paid Razorpay orders must retain their originally verified discount.
+      if (!data.paymentAttemptId) {
+        const subtotal = data.items.reduce((sum, item) => sum + Math.round(item.lineTotal * 100), 0) / 100;
+        const result = checkCoupon(coupon, subtotal);
+        if (!result.valid || Math.abs(subtotal - result.discount - data.totalAmount) > 0.02) {
+          throw Object.assign(new Error(result.message || 'Coupon changed. Please reapply it.'), { statusCode: 409 });
+        }
+      }
+      if (coupon) {
+        coupon.usageCount = Number(coupon.usageCount || 0) + 1;
+        await connection.execute('UPDATE admin_state SET state = ? WHERE id = 1', [JSON.stringify(state)]);
+      }
+    }
+
     if (data.walletUserId) {
       const [users] = await connection.execute(
         'SELECT email, cashbackBalance FROM users WHERE id = ? LIMIT 1 FOR UPDATE',
@@ -101,12 +126,12 @@ export const create = async (data) => {
 
     await connection.execute(
       `INSERT INTO orders
-        (id, orderId, customerName, customerEmail, customerPhone, alternatePhone, shippingAddress,
+        (id, orderId, customerName, customerEmail, customerPhone, alternatePhone, shippingAddress, billingAddress,
          nearestLandmark, shippingArea, shippingState, shippingPincode,
          items, totalAmount, gstRate, payableAmount, walletUsed, cashbackReward, status, paymentMethod,
          couponApplied, trackingNumber, privateNote, whatsappOptIn, paymentStatus,
          razorpayOrderId, razorpayPaymentId, paymentAttemptId)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         data.orderId,
@@ -115,6 +140,7 @@ export const create = async (data) => {
         data.customerPhone,
         data.alternatePhone || null,
         data.shippingAddress,
+        data.billingAddress ? JSON.stringify(data.billingAddress) : null,
         data.nearestLandmark || null,
         data.shippingArea || null,
         data.shippingState || null,

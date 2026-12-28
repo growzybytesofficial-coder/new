@@ -1,6 +1,9 @@
+import ProductPhoto from '../../../shared/ProductPhoto.jsx'
+import OrderNotice from '../components/OrderNotice'
+import ProductRating from '../components/ProductRating'
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { X, ShoppingCart, Heart, ShieldCheck, Truck, Check, Star, ArrowRight, Zap, BellRing } from 'lucide-react'
+import { X, ShoppingCart, Heart, ShieldCheck, Truck, Check, ArrowRight, Zap, BellRing } from 'lucide-react'
 import { useCart } from '../context/CartContext'
 import { useWishlist } from '../context/WishlistContext'
 import { useToast } from '../context/ToastContext'
@@ -17,7 +20,6 @@ export default function QuickViewModal({ product, isOpen, onClose }) {
   const { addToast } = useToast()
   const { productImages } = useProductImages()
 
-  const imageUrl = product ? (productImages[product.slug] || product.image || null) : null
   const isWished = product ? isInWishlist(product.slug) : false
   const isOutOfStock = product ? Number(product.stock) <= 0 : false
 
@@ -111,26 +113,12 @@ export default function QuickViewModal({ product, isOpen, onClose }) {
               </button>
 
               <div className="p-4 flex items-center justify-center h-56 w-full">
-                {imageUrl ? (
-                  <img
-                    src={imageUrl}
-                    alt={product.name}
-                    className="max-h-full max-w-full object-contain transition-transform duration-500 hover:scale-110"
-                    onError={(e) => {
-                      e.target.src = 'https://images.unsplash.com/photo-1598450847827-7a7be5258086?w=200'
-                    }}
-                  />
-                ) : (
-                  <div className="text-center p-6 bg-gradient-to-br from-slate-100 to-slate-200 border border-slate-200 rounded-2xl text-slate-800">
-                    <div className="text-lg font-black">{product.name}</div>
-                    <div className="text-xs text-slate-500 mt-1">{product.category}</div>
-                  </div>
-                )}
+                <ProductPhoto product={product} images={productImages} className="max-h-full max-w-full object-contain transition-transform duration-500 hover:scale-110" />
               </div>
 
               <div className="mt-4 flex items-center gap-3 text-xs font-bold text-slate-500">
                 <span className="flex items-center gap-1 text-emerald-600">
-                  <ShieldCheck size={14} /> 1 Year Warranty
+                  <ShieldCheck size={14} /> Testing Warranty
                 </span>
                 <span>•</span>
                 <span className="flex items-center gap-1 text-blue-600">
@@ -149,12 +137,8 @@ export default function QuickViewModal({ product, isOpen, onClose }) {
 
                 <h3 className="text-xl font-black text-slate-900 leading-snug">{product.name}</h3>
 
-                <div className="mt-3 flex items-center gap-2">
-                  <div className="flex items-center gap-1 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full text-amber-700 text-xs font-black">
-                    <Star size={13} className="fill-amber-400 text-amber-400" />
-                    4.9
-                  </div>
-                  <span className="text-xs text-slate-400 font-medium">(48 wholesale reviews)</span>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <ProductRating product={product} />
                   <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
                     isOutOfStock ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-600'
                   }`}>
@@ -202,6 +186,7 @@ export default function QuickViewModal({ product, isOpen, onClose }) {
               </div>
 
               {/* Action Buttons */}
+              <OrderNotice />
               <div className="mt-8 space-y-3">
                 {isOutOfStock ? (
                   <button

@@ -118,11 +118,22 @@ app.get(['/health', '/api/health', '/_ah/health', '/_ah/start'], async (req, res
     success: true,
     message: 'IT SAATHI Backend API is running smoothly',
     database: databaseReady ? 'connected' : 'unavailable',
+    verification: {
+      whatsapp: process.env.WHATSAPP_OTP_ENABLED === 'true' &&
+        process.env.WHATSAPP_OTP_PROVIDER === 'aisensy' &&
+        Boolean(process.env.AISENSY_API_KEY?.trim()) &&
+        Boolean(process.env.AISENSY_OTP_CAMPAIGN?.trim()) ? 'configured' : 'unavailable',
+      email: process.env.EMAIL_ENABLED === 'true' &&
+        Boolean(process.env.SMTP_HOST) &&
+        Boolean(process.env.SMTP_USER) &&
+        Boolean(process.env.SMTP_PASS) ? 'configured' : 'unavailable',
+    },
     timestamp: new Date().toISOString(),
   });
 });
 
 app.use('/api', (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
   if (!app.locals.databaseReady) {
     return res.status(503).json({
       success: false,
@@ -209,6 +220,14 @@ export const setupFrontendRouting = async (targetApp = app) => {
   ];
   let frontendDist = candidateFrontendDirs.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) || candidateFrontendDirs[0];
 
+  targetApp.get('/downloads/IT-Saathi.apk', (req, res, next) => {
+    const apk = path.join(frontendDist, 'downloads', 'IT-Saathi.apk');
+    res.set('Cache-Control', 'no-cache');
+    if (!fs.existsSync(apk)) return res.status(404).send('Android download unavailable');
+    res.type('application/vnd.android.package-archive');
+    res.download(apk, 'IT-Saathi.apk', err => { if (err) next(err); });
+  });
+
   const hasFrontendDist = fs.existsSync(path.join(frontendDist, 'index.html'));
   const isBundled = typeof __filename !== 'undefined' && (__filename.includes('dist') || __filename.endsWith('.cjs'));
 
@@ -264,14 +283,34 @@ export const setupFrontendRouting = async (targetApp = app) => {
   console.log(`📦 Serving admin build from: ${adminDist}`);
   console.log(`📦 Serving production build from: ${frontendDist}`);
   
-  targetApp.use('/admin', express.static(adminDist));
-  targetApp.use(express.static(frontendDist));
+  // Revalidate HTML after a release. Only serve browser assets from the shared build directory.
+  const staticOptions = {
+    setHeaders(res, filename) {
+      if (filename.endsWith('.html')) res.setHeader('Cache-Control', 'no-store');
+    },
+  };
+  targetApp.use('/admin', express.static(adminDist, staticOptions));
+  targetApp.use('/assets', express.static(path.join(frontendDist, 'assets')));
+  targetApp.use('/cart-photos', express.static(path.join(frontendDist, 'cart-photos'), { maxAge: '1y', immutable: true, fallthrough: false }));
+  const serveStore = express.static(frontendDist, staticOptions);
+  targetApp.get(['/manifest.webmanifest', '/apple-touch-icon.png'], (req, res) => {
+    const manifest = req.path === '/manifest.webmanifest';
+    res.type(manifest ? 'application/manifest+json' : 'image/png');
+    res.set('Cache-Control', 'no-cache');
+    res.sendFile(path.join(frontendDist, manifest ? 'manifest.webmanifest' : 'apple-touch-icon.png'));
+  });
+  targetApp.use((req, res, next) => {
+    if (['/favicon.svg', '/logo.svg', '/upi-payment-qr.jpeg', '/', '/index.html'].includes(req.path)) {
+      return serveStore(req, res, next);
+    }
+    return next();
+  });
   
   // Serve admin app for admin paths (/admin and /admin/*)
   targetApp.get(['/admin', '/admin/*'], (req, res) => {
     const adminIndex = path.join(adminDist, 'index.html');
     if (fs.existsSync(adminIndex)) {
-      res.sendFile(adminIndex);
+      res.set('Cache-Control', 'no-store').sendFile(adminIndex);
     } else {
       res.status(200).send('<!DOCTYPE html><html><head><title>IT SAATHI Admin</title></head><body><div id="root"><h1>IT SAATHI Admin</h1><p>Admin panel initializing...</p></div></body></html>');
     }
@@ -284,7 +323,7 @@ export const setupFrontendRouting = async (targetApp = app) => {
     }
     const frontendIndex = path.join(frontendDist, 'index.html');
     if (fs.existsSync(frontendIndex)) {
-      res.sendFile(frontendIndex);
+      res.set('Cache-Control', 'no-store').sendFile(frontendIndex);
     } else {
       res.status(200).send('<!DOCTYPE html><html><head><title>IT SAATHI</title></head><body><div id="root"><h1>IT SAATHI</h1><p>Application initializing...</p></div></body></html>');
     }

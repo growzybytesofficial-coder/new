@@ -1,3 +1,8 @@
+import { readBilling } from '../../../shared/billing.mjs';
+import billRoutes from './billRoutes.js';
+import { checkCoupon, MIN_ORDER, minimumLabel } from '../../../shared/orderPolicy.mjs';
+import { inclusiveOrderItems, storeGstRate } from '../../../shared/invoiceTax.mjs';
+import { stockIssue } from '../../../shared/cartStock.mjs';
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import Order from '../models/Order.js';
@@ -6,23 +11,60 @@ import { requireAdminPermission } from '../middleware/adminMiddleware.js';
 import { getOrderableProducts } from './productRoutes.js';
 import Wallet from '../models/Wallet.js';
 import { query } from '../config/db.js';
-import { calculateTaxAmount, normalizeGstRate } from '../utils/gst.js';
-import { getWholesalePrice } from '../utils/storefrontProduct.js';
+import { calculateProductPricing } from '../utils/productPricing.js';
+import { normalizeOrderImportStatus } from '../../../shared/orderImport.mjs';
 
 const router = express.Router();
+router.use(billRoutes);
 
 // Protect administrative order operations with an admin_users session.
 const protectAdminRoute = (level = 'view', moduleId = 'orders') => (
   (req, res, next) => protect(req, res, () => requireAdminPermission(moduleId, level)(req, res, next))
 );
 
-export const calculateVerifiedOrder = async ({ items, couponApplied, submittedTotal }) => {
+// One database snapshot, independent of the orders table's status filter.
+router.get('/customer-rankings', protectAdminRoute('view'), requireAdminPermission('customers', 'view'), async (req, res, next) => {
+  try {
+    const [records] = await query(`
+      SELECT 'customer' AS kind, id AS _id, name, email, phone, companyName,
+        UNIX_TIMESTAMP(users.createdAt) * 1000 AS createdAt, NULL AS orderId, NULL AS status,
+        NULL AS totalAmount, UNIX_TIMESTAMP() * 1000 AS asOf, m.message AS profileMessage FROM users LEFT JOIN customer_messages m ON m.customerId = users.id
+      UNION ALL
+      SELECT 'order', id, customerName, customerEmail, customerPhone, NULL,
+        UNIX_TIMESTAMP(createdAt) * 1000, orderId, status, totalAmount, UNIX_TIMESTAMP() * 1000, NULL FROM orders
+    `);
+    res.set('Cache-Control', 'private, no-store').json({ success: true, records });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/customer-message/:id', protectAdminRoute('view'), requireAdminPermission('customers', 'manage'), async (req, res, next) => {
+  try {
+    const message = req.body?.message
+    if (typeof message !== 'string' || message.length > 500) return res.status(400).json({ success: false })
+    if (message.trim()) {
+      await query('INSERT INTO customer_messages (customerId, message) VALUES (?, ?) ON DUPLICATE KEY UPDATE message = VALUES(message)', [req.params.id, message.trim()])
+    } else {
+      await query('DELETE FROM customer_messages WHERE customerId = ?', [req.params.id])
+    }
+    res.json({ success: true })
+  } catch (error) { next(error) }
+})
+
+export const calculateVerifiedOrder = async ({ items, couponApplied, submittedTotal, paymentMethod }) => {
   const products = await getOrderableProducts();
   const [stateRows] = await query('SELECT state FROM admin_state WHERE id = 1 LIMIT 1');
   const state = stateRows.length
     ? (typeof stateRows[0].state === 'string' ? JSON.parse(stateRows[0].state) : stateRows[0].state)
     : {};
-  const gstRate = normalizeGstRate(state?.storeSettings?.gstRate ?? 18);
+  if (state?.storeSettings?.maintenanceMode || (paymentMethod === 'COD' && state?.storeSettings?.codEnabled === false)) {
+    const error = new Error(state.storeSettings.maintenanceMode ? 'Store temporarily unavailable.' : 'Cash on delivery is disabled.');
+    error.statusCode = 409;
+    throw error;
+  }
+  const gstRate = storeGstRate(state?.storeSettings?.gstRate);
+  const quantities = new Map();
   const verifiedItems = items.map((item, index) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) {
       const error = new Error(`Cart item ${index + 1} is invalid.`);
@@ -33,80 +75,77 @@ export const calculateVerifiedOrder = async ({ items, couponApplied, submittedTo
     const slug = String(item.productSlug || '');
     const product = products.find((entry) => entry.slug === slug || String(entry.id) === slug);
     const qty = Number(item.qty);
-    if (!product || !Number.isInteger(qty) || qty < 1 || qty > 1000) {
-      const error = new Error(`Cart item ${index + 1} is unavailable. Refresh your cart and try again.`);
-      error.statusCode = 400;
-      throw error;
-    }
-    if (Number(product.stock) <= 0) {
-      const error = new Error(`${product.name} is currently out of stock. Submit a restock request instead.`);
+    const label = product?.name || String(item.name || item.sku || slug || 'Product').slice(0, 120);
+    const requested = (quantities.get(product?.id) || 0) + qty;
+    const reason = stockIssue(product, requested);
+    if (!Number.isSafeInteger(qty) || qty < 1 || reason) {
+      const error = new Error(`${label}: ${!Number.isSafeInteger(qty) || qty < 1 ? 'Invalid quantity' : reason}`);
       error.statusCode = 409;
       throw error;
     }
+    quantities.set(product.id, requested);
+    const pricing = calculateProductPricing(product, qty);
     return {
       productSlug: product.slug,
       name: product.name,
       sku: product.sku || 'N/A',
       qty,
-      price: getWholesalePrice(product),
+      price: pricing.unitPrice,
+      originalPrice: pricing.basePrice,
+      bulkPricingTier: pricing.tier,
+      productId: product.id,
+      hsn: product.hsn || product.hsnCode || '',
+      grossAmount: pricing.grossAmount,
+      cashbackPerUnit: pricing.cashbackPerUnit,
+      instantCashback: pricing.instantCashback,
+      lineTotal: pricing.lineTotal,
     };
   });
 
-  const subtotal = verifiedItems.reduce((sum, item) => sum + item.price * item.qty, 0);
+  const subtotal = verifiedItems.reduce((sum, item) => sum + Math.round(item.lineTotal * 100), 0) / 100;
+  if (subtotal < MIN_ORDER) throw Object.assign(new Error(minimumLabel), { statusCode: 400 });
+  const hasProductCashback = verifiedItems.some((item) => item.bulkPricingTier?.type === 'cashback');
   let discount = 0;
   if (couponApplied) {
     const coupon = (Array.isArray(state?.coupons) ? state.coupons : []).find((entry) => (
       String(entry?.code || '').trim().toUpperCase() === String(couponApplied).trim().toUpperCase()
     ));
-    const minPurchase = Number(coupon?.minPurchase) || 0;
-    const maxUsage = coupon?.maxUsage === undefined || coupon?.maxUsage === null || coupon.maxUsage === ''
-      ? null
-      : Number(coupon.maxUsage);
-    const usageCount = Number(coupon?.usageCount ?? 0);
-    const discountAmount = Number(coupon?.discountAmount);
-    const active = String(coupon?.status || '').toLowerCase() === 'active';
-    const invalidUsageLimit = maxUsage !== null &&
-      (!Number.isInteger(maxUsage) || maxUsage < 0 ||
-        !Number.isInteger(usageCount) || usageCount < 0);
-
-    if (!coupon || !active || subtotal < minPurchase ||
-      invalidUsageLimit || (maxUsage !== null && usageCount >= maxUsage) ||
-      !Number.isFinite(discountAmount) || discountAmount <= 0 ||
-      !['percentage', 'flat'].includes(String(coupon.discountType || '').toLowerCase())) {
-      const error = new Error('The applied coupon is no longer valid. Reapply it before checkout.');
-      error.statusCode = 400;
-      throw error;
-    }
-
-    discount = Math.min(
-      subtotal,
-      String(coupon.discountType).toLowerCase() === 'percentage'
-        ? Math.round(subtotal * discountAmount / 100)
-        : discountAmount
-    );
+    const result = checkCoupon(coupon, subtotal);
+    if (!result.valid) throw Object.assign(new Error(result.message), { statusCode: 409 });
+    discount = result.discount;
   }
 
   const discountedSubtotal = Math.max(0, subtotal - discount);
-  const expectedTotal = discountedSubtotal + calculateTaxAmount(discountedSubtotal, gstRate);
+  const expectedTotal = Math.round(discountedSubtotal * 100) / 100;
   if (Math.abs(expectedTotal - Number(submittedTotal)) > 0.02) {
     const error = new Error('Cart prices changed. Refresh your cart and review the total before paying.');
     error.statusCode = 409;
     throw error;
   }
 
-  return { items: verifiedItems, totalAmount: expectedTotal, gstRate };
+  return {
+    items: inclusiveOrderItems(verifiedItems, discount, gstRate, state?.storeSettings),
+    totalAmount: expectedTotal,
+    gstRate,
+    hasProductCashback,
+  };
 };
 
 // GET /api/orders/my-orders - Get current logged-in customer's orders
 router.get('/my-orders', protect, customerOnly, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
   try {
-    const email = req.user.email;
+    const email = req.user.email?.trim();
+    if (!email) return res.status(403).json({ success: false, message: 'Account email required.' });
     const orders = await Order.find({ customerEmail: email });
+    const [messages] = await query('SELECT message FROM customer_messages WHERE customerId = ?', [req.user.id]);
     // Sort orders by newest first
     orders.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
     res.status(200).json({
       success: true,
+      profileMessage: messages[0]?.message || '',
+      asOf: Date.now(),
       orders,
     });
   } catch (error) {
@@ -138,6 +177,7 @@ router.post('/', protect, customerOnly, async (req, res) => {
       whatsappOptIn = false,
       useWallet = false,
     } = req.body;
+    const billingAddress = readBilling(req.body.billingAddress);
 
     if (String(req.user.email || '').trim().toLowerCase() !== String(customerEmail || '').trim().toLowerCase()) {
       return res.status(403).json({
@@ -171,11 +211,14 @@ router.post('/', protect, customerOnly, async (req, res) => {
       items,
       couponApplied,
       submittedTotal: totalAmount,
+      paymentMethod: paymentMethod || 'COD',
     });
     const orderItems = verified.items;
     const orderTotal = verified.totalAmount;
     let walletUserId = null;
-    const cashbackReward = await Wallet.getCashbackPerDeliveredOrder();
+    const cashbackReward = verified.hasProductCashback
+      ? 0
+      : await Wallet.getCashbackPerDeliveredOrder();
     if (useWallet) {
       if (req.authType !== 'customer') {
         return res.status(401).json({
@@ -202,6 +245,7 @@ router.post('/', protect, customerOnly, async (req, res) => {
       customerEmail: String(req.user.email).trim().toLowerCase(),
       customerPhone,
       alternatePhone: String(alternatePhone || '').trim() || null,
+      billingAddress,
       shippingAddress: String(shippingAddress).trim(),
       nearestLandmark: String(nearestLandmark || '').trim() || null,
       shippingArea: String(shippingArea).trim(),
@@ -234,6 +278,7 @@ router.post('/', protect, customerOnly, async (req, res) => {
 
 // GET /api/orders - Get all orders (Admin only)
 router.get('/', protectAdminRoute('view'), async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
   try {
     const orders = await Order.find({});
     // Sort orders by newest first
@@ -267,10 +312,13 @@ router.post('/import', protectAdminRoute('manage'), async (req, res) => {
     const row = input[index];
     const orderId = row?.orderId ?? row?.order_id;
     const totalAmount = Number(row?.totalAmount ?? row?.total_amount);
+    const requestedStatus = row?.status ?? row?.order_status;
+    const status = requestedStatus == null || String(requestedStatus).trim() === ''
+      ? 'Pending'
+      : normalizeOrderImportStatus(requestedStatus);
     if (!row || typeof row !== 'object' || Array.isArray(row) ||
       !String(orderId || '').trim() || String(orderId).length > 64 ||
       !Array.isArray(row.items) || !Number.isFinite(totalAmount) || totalAmount < 0 ||
-      (row.status !== undefined && !allowedStatuses.includes(row.status)) ||
       (row.couponApplied !== undefined && row.couponApplied !== null &&
         (typeof row.couponApplied !== 'string' || row.couponApplied.length > 128)) ||
       ((row.shippingPincode ?? row.shipping_pincode) &&
@@ -280,6 +328,12 @@ router.post('/import', protectAdminRoute('manage'), async (req, res) => {
       return res.status(400).json({
         success: false,
         message: `orders[${index}] has invalid required fields`,
+      });
+    }
+    if (!status) {
+      return res.status(400).json({
+        success: false,
+        message: `orders[${index}].status is unsupported. Use Pending, Processing, Shipped, Delivered, Cancelled, or Returned.`,
       });
     }
 
@@ -296,7 +350,7 @@ router.post('/import', protectAdminRoute('manage'), async (req, res) => {
       shippingPincode: String(row.shippingPincode ?? row.shipping_pincode ?? ''),
       items: row.items,
       totalAmount,
-      status: row.status || 'Pending',
+      status,
       paymentMethod: String(row.paymentMethod ?? row.payment_method ?? 'COD'),
       couponApplied: row.couponApplied ?? row.coupon_applied ?? null,
       trackingNumber: row.trackingNumber || null,

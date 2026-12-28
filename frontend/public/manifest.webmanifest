@@ -1,0 +1,13 @@
+{
+  "id": "/",
+  "name": "IT Saathi",
+  "short_name": "IT Saathi",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0066cc",
+  "icons": [
+    { "src": "/apple-touch-icon.png", "sizes": "192x192", "type": "image/png" }
+  ]
+}

@@ -23,6 +23,7 @@ export default function Wallet() {
 
   useEffect(() => {
     let active = true
+    let pending = false
 
     const loadWallet = async () => {
       if (!token) {
@@ -30,6 +31,8 @@ export default function Wallet() {
         return
       }
 
+      if (pending || document.hidden) return
+      pending = true
       try {
         const response = await apiFetch('/api/wallet', {
           headers: { Authorization: `Bearer ${token}` },
@@ -38,16 +41,24 @@ export default function Wallet() {
         if (!response.ok || !payload.success) {
           throw new Error(payload.message || 'Wallet details could not be loaded.')
         }
-        if (active) setWallet(payload.wallet)
+        if (active) {
+          setWallet(payload.wallet)
+          setError('')
+        }
       } catch (loadError) {
         if (active) setError(loadError.message || 'Wallet details could not be loaded.')
       } finally {
+        pending = false
         if (active) setLoading(false)
       }
     }
 
     loadWallet()
+    const timer = window.setInterval(loadWallet, 15000)
+    window.addEventListener('focus', loadWallet)
     return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', loadWallet)
       active = false
     }
   }, [token])

@@ -1,3 +1,4 @@
+import { recoveryPhone, findAccount } from '../services/customerLookup.js';
 import crypto from 'crypto';
 import User from '../models/User.js';
 import AdminUser from '../models/AdminUser.js';
@@ -8,7 +9,6 @@ import {
   sendTokenResponse,
   sendAdminTokenResponse,
 } from '../utils/generateToken.js';
-import { sendEmail } from '../services/emailService.js';
 import jwt from 'jsonwebtoken';
 import {
   beginOtpChallenge,
@@ -17,9 +17,7 @@ import {
   normalizeOtpPhone,
   isOtpEnabledForPurpose,
 } from '../services/msg91OtpService.js';
-import bcrypt from 'bcryptjs';
 
-const isEmailSystemEnabled = () => process.env.EMAIL_ENABLED === 'true';
 const otpDisabledResponse = (res) => res.status(410).json({ success: false, message: 'OTP verification is currently disabled.' });
 
 // @desc    Register a new user
@@ -29,7 +27,6 @@ export const registerUser = asyncHandler(async (req, res) => {
   const {
     name,
     email,
-    password,
     phone,
     companyName,
     panNumber,
@@ -56,21 +53,39 @@ export const registerUser = asyncHandler(async (req, res) => {
   // Determine starting status. If they are wholesaling, they start as PendingApproval
   const startingStatus = (role === 'wholesaler') ? 'PendingApproval' : 'Active';
 
-  const passwordHash = await bcrypt.hash(password, await bcrypt.genSalt(10));
-  const payload = { name, email, password: passwordHash, passwordIsHashed: true, phone, companyName, panNumber, gstin, dateOfBirth, referralCode, address, city, state, area, pincode, role, startingStatus };
-  if (!isOtpEnabledForPurpose('register')) {
-    const user = await User.create({
-      name, email, password: passwordHash, passwordIsHashed: true, phone,
-      role: role || 'customer', companyName: companyName || '', panNumber: panNumber || '',
-      gstin: gstin || '', dateOfBirth: dateOfBirth || null, referralCode: referralCode || '',
-      addresses: [{ street: address, phone, city, state, area, zipCode: pincode, isDefault: true }],
-      status: startingStatus,
-    });
-    if (!user) return res.status(400).json({ success: false, message: 'Invalid user data provided.' });
-    return sendTokenResponse(user, 201, res);
-  }
+  const payload = { name, email, phone, companyName, panNumber, gstin, dateOfBirth, referralCode, address, city, state, area, pincode, role, startingStatus };
   const challenge = await beginOtpChallenge({ phone, email, purpose: 'register', payload });
-  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: 'Verification code sent to your mobile number and email address.' });
+  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: `Enter the separate codes sent to WhatsApp and email.` });
+});
+
+function matchesContact(user, method, contact) {
+  if (method === 'email') return user.email.trim().toLowerCase() === contact;
+  try { return recoveryPhone(user.phone) === contact; } catch { return false; }
+}
+
+export const requestLoginOtp = asyncHandler(async (req, res) => {
+  if (!isOtpEnabledForPurpose('login')) return otpDisabledResponse(res);
+  const input = typeof req.body?.identifier === 'string' ? req.body.identifier.trim().toLowerCase() : '';
+  const method = input.includes('@') ? 'email' : 'mobile';
+  let contact;
+  try {
+    if (!input || input.length > 254 || (method === 'email'
+      ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input)
+      : !/^\+?[\d ()-]+$/.test(input))) throw new Error();
+    contact = method === 'email' ? input : recoveryPhone(input);
+  } catch {
+    return res.status(400).json({ success: false, message: 'Enter a valid mobile number or email address.' });
+  }
+  const id = await findAccount(method === 'email' ? contact : null, contact);
+  const user = id && await User.findById(id);
+  if (!user || user.isBlocked || !matchesContact(user, method, contact)) {
+    return res.status(400).json({ success: false, message: 'Check your registered details. For a shared number, use your email instead.' });
+  }
+  const { challengeId, channel } = await beginOtpChallenge({
+    phone: method === 'mobile' ? contact : null, email: user.email, purpose: 'login',
+    payload: { userId: user.id, sessionVersion: user.sessionVersion, method, contact }
+  });
+  res.json({ success: true, otpRequired: true, challengeId, channel });
 });
 
 export const verifyLoginOtp = asyncHandler(async (req, res) => {
@@ -79,7 +94,7 @@ export const verifyLoginOtp = asyncHandler(async (req, res) => {
   const challenge = await verifyOtpChallenge(challengeId, otp, 'login');
   if (!challenge) return res.status(400).json({ success: false, message: 'OTP is invalid, expired, or the request has expired.' });
   const user = await User.findById(challenge.payload.userId);
-  if (!user || user.isBlocked) return res.status(401).json({ success: false, message: 'Account could not be authenticated.' });
+  if (!user || user.isBlocked || (challenge.payload.method && !matchesContact(user, challenge.payload.method, challenge.payload.contact)) || Number(challenge.payload.sessionVersion ?? 0) !== user.sessionVersion) return res.status(401).json({ success: false, message: 'Account could not be authenticated.' });
   sendTokenResponse(user, 200, res);
 });
 
@@ -131,19 +146,18 @@ export const verifyAdminLoginOtp = asyncHandler(async (req, res) => {
 });
 
 export const resendLoginOtp = asyncHandler(async (req, res) => {
-  if (!isOtpEnabledForPurpose(purpose)) return otpDisabledResponse(res);
   const { challengeId, purpose } = req.body || {};
+  if (!isOtpEnabledForPurpose(purpose)) return otpDisabledResponse(res);
   if (!['admin-login', 'login', 'register'].includes(String(purpose || ''))) {
     return res.status(400).json({ success: false, message: 'Invalid OTP request.' });
   }
   const result = await resendOtpChallenge(challengeId, purpose);
-  return res.status(200).json({ success: true, message: result.message });
+  return res.status(200).json({ success: true, channel: result.channel, message: result.message });
 });
 
 export const verifyRegistrationOtp = asyncHandler(async (req, res) => {
-  if (!isOtpEnabledForPurpose('register')) return otpDisabledResponse(res);
   const { challengeId, otp } = req.body;
-  const challenge = await verifyOtpChallenge(challengeId, otp, 'register');
+  const challenge = await verifyOtpChallenge(challengeId, otp, 'register', req.body.emailOtp);
   if (!challenge) return res.status(400).json({ success: false, message: 'OTP is invalid, expired, or the request has expired.' });
   const data = challenge.payload;
   if (normalizeOtpPhone(data.phone) !== challenge.mobile) {
@@ -153,7 +167,9 @@ export const verifyRegistrationOtp = asyncHandler(async (req, res) => {
     return res.status(400).json({ success: false, message: 'User already exists with this email address.' });
   }
   const user = await User.create({
-    name: data.name, email: data.email, password: data.password, passwordIsHashed: true, phone: data.phone,
+    name: data.name, email: data.email, phone: data.phone,
+    // The existing users table requires a hash. No customer password is accepted or issued.
+    password: crypto.randomBytes(32).toString('hex'),
     role: data.role || 'customer', companyName: data.companyName || '', panNumber: data.panNumber || '',
     gstin: data.gstin || '', dateOfBirth: data.dateOfBirth || null, referralCode: data.referralCode || '',
     addresses: [{ street: data.address, phone: data.phone, city: data.city, state: data.state, area: data.area, zipCode: data.pincode, isDefault: true }],
@@ -163,57 +179,12 @@ export const verifyRegistrationOtp = asyncHandler(async (req, res) => {
   sendTokenResponse(user, 201, res);
 });
 
-// @desc    Login user & get tokens
-// @route   POST /api/auth/login
-// @access  Public
-export const loginUser = asyncHandler(async (req, res) => {
-  const { email, password } = req.body;
-
-  // Find user by email (include password field)
-  const user = await User.findByEmail(email, { includePassword: true });
-
-  if (!user) {
-    return res.status(401).json({
-      success: false,
-      message: 'Invalid email or password',
-    });
-  }
-
-  // Match password
-  const isMatch = await user.matchPassword(password);
-  if (!isMatch) {
-    return res.status(401).json({
-      success: false,
-      message: 'Invalid email or password',
-    });
-  }
-
-  if (user.isBlocked) {
-    return res.status(403).json({
-      success: false,
-      message: 'This account has been blocked. Please contact support.',
-    });
-  }
-
-  if (!isOtpEnabledForPurpose('login')) return sendTokenResponse(user, 200, res);
-
-  let challenge;
-  try {
-    challenge = await beginOtpChallenge({ phone: user.phone, email: user.email, purpose: 'login', payload: { userId: user.id || user._id } });
-  } catch (error) {
-    if (error.message.includes('valid mobile number')) {
-      return res.status(400).json({ success: false, message: 'A valid mobile number is required for OTP login.' });
-    }
-    throw error;
-  }
-  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: 'Verification code sent to your registered mobile number and email address.' });
-});
-
 // @desc    Refresh Access Token
 // @route   POST /api/auth/refresh
 // @access  Public
 export const refreshAccessToken = asyncHandler(async (req, res) => {
-  const refreshToken = req.cookies.refreshToken;
+  const adminSession = req.path === '/admin-refresh';
+  const refreshToken = adminSession ? req.cookies.adminRefreshToken : req.cookies.refreshToken;
 
   if (!refreshToken) {
     res.status(401);
@@ -232,12 +203,15 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
   }
 
   const isAdminToken = decoded.tokenType === 'admin';
+  if (isAdminToken !== adminSession) {
+    return res.status(401).json({ success: false, message: 'Please sign in again to continue.' });
+  }
   const user = isAdminToken
     ? await AdminUser.findById(decoded.id)
     : await User.findById(decoded.id);
-  if (!user) {
+  if (!user || (!isAdminToken && Number(decoded.sessionVersion ?? 0) !== user.sessionVersion)) {
     res.status(401);
-    throw new Error('User associated with token not found');
+    throw new Error('Please sign in again.');
   }
 
   if (user.isBlocked || (isAdminToken && (
@@ -250,7 +224,7 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
 
   const accessToken = isAdminToken
     ? generateAdminAccessToken(user.id)
-    : generateAccessToken(user._id);
+    : generateAccessToken(user._id, user.sessionVersion);
 
   res.status(200).json({
     success: true,
@@ -262,7 +236,7 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
 // @route   POST /api/auth/logout
 // @access  Public
 export const logoutUser = asyncHandler(async (req, res) => {
-  res.cookie('refreshToken', 'none', {
+  res.cookie(req.path === '/admin-logout' ? 'adminRefreshToken' : 'refreshToken', 'none', {
     httpOnly: true,
     expires: new Date(Date.now() + 10 * 1000), // expire in 10s
     secure: process.env.NODE_ENV === 'production',
@@ -282,7 +256,7 @@ export const getMe = asyncHandler(async (req, res) => {
   const user = await User.findById(req.user.id);
   res.status(200).json({
     success: true,
-    user,
+    user: user?.toObject(),
   });
 });
 
@@ -323,23 +297,6 @@ export const updateProfile = asyncHandler(async (req, res) => {
     user.addresses = req.body.addresses;
   }
 
-  // Handle password update if specified
-  if (req.body.newPassword) {
-    if (!req.body.currentPassword) {
-      res.status(400);
-      throw new Error('Current password is required to set a new password');
-    }
-
-    const isMatch = await user.matchPassword(req.body.currentPassword);
-    if (!isMatch) {
-      res.status(400);
-      throw new Error('Incorrect current password');
-    }
-
-    user.password = req.body.newPassword;
-    user.forcePasswordChange = false; // Reset force flag if they changed it
-  }
-
   const updatedUser = await user.save();
 
   // Return user details (omit password)
@@ -353,124 +310,11 @@ export const updateProfile = asyncHandler(async (req, res) => {
   });
 });
 
-// @desc    Forgot Password - Request reset link
-// @route   POST /api/auth/forgot-password
-// @access  Public
-export const forgotPassword = asyncHandler(async (req, res) => {
-  if (!isEmailSystemEnabled()) {
-    return res.status(410).json({
-      success: false,
-      message: 'Email password reset is currently disabled.',
-    });
-  }
-  const { email } = req.body;
-  const user = await User.findByEmail(email);
-
-  if (!user) {
-    // Return success to avoid user enumeration attacks, but still log
-    console.log(`Password reset requested for non-existent email: ${email}`);
-    return res.status(200).json({
-      success: true,
-      message: 'If that email exists in our records, a reset link has been sent.',
-    });
-  }
-
-  // Generate Reset Token
-  const resetToken = crypto.randomBytes(20).toString('hex');
-
-  // Hash token and set database values with 30m expiration
-  user.resetPasswordToken = crypto
-    .createHash('sha256')
-    .update(resetToken)
-    .digest('hex');
-  user.resetPasswordExpire = new Date(Date.now() + 30 * 60 * 1000); // 30 minutes
-
-  await user.save();
-
-  // Create reset url
-  const clientUrl = process.env.CLIENT_URL || 'http://localhost:3003';
-  const resetUrl = `${clientUrl}/reset-password/${resetToken}`;
-
-  const message = `
-    You are receiving this email because you (or someone else) have requested the reset of a password.
-    Please make a POST request to: \n\n ${resetUrl} \n\n
-    This link will expire in 30 minutes. If you did not request this, please ignore this email.
-  `;
-
-  const html = `
-    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #e2e8f0; rounded-lg">
-      <h2 style="color: #c8102e; text-align: center;">IT SAATHI</h2>
-      <p>Hello ${user.name},</p>
-      <p>You requested a password reset for your account. Please click the button below to set a new password:</p>
-      <div style="text-align: center; margin: 30px 0;">
-        <a href="${resetUrl}" style="background-color: #c8102e; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; font-weight: bold; display: inline-block;">Reset Password</a>
-      </div>
-      <p style="color: #64748b; font-size: 14px;">This link will expire in 30 minutes. If you did not request this, please ignore this email.</p>
-      <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;">
-      <p style="color: #64748b; font-size: 12px; text-align: center;">IT SAATHI © 2026. All rights reserved.</p>
-    </div>
-  `;
-
-  const emailResult = await sendEmail({
-    to: user.email,
-    subject: 'IT SAATHI - Password Reset Request',
-    text: message,
-    html,
-  });
-
-  if (emailResult.error) {
-    user.resetPasswordToken = null;
-    user.resetPasswordExpire = null;
-    await user.save();
-
-    res.status(500);
-    throw new Error('Email could not be sent. Please try again later.');
-  }
-
-  res.status(200).json({
-    success: true,
-    message: 'Reset link sent successfully to email.',
-  });
-});
-
-// @desc    Reset Password
-// @route   POST /api/auth/reset-password/:token
-// @access  Public
-export const resetPassword = asyncHandler(async (req, res) => {
-  const { token } = req.params;
-  const { password } = req.body;
-
-  // Hash received token to compare with database
-  const hashedToken = crypto
-    .createHash('sha256')
-    .update(token)
-    .digest('hex');
-
-  const user = await User.findByResetToken(hashedToken);
-
-  if (!user) {
-    res.status(400);
-    throw new Error('Invalid or expired password reset token');
-  }
-
-  // Set new password
-  user.password = password;
-  user.resetPasswordToken = null;
-  user.resetPasswordExpire = null;
-  user.forcePasswordChange = false; // Reset force flag if any
-
-  await user.save();
-
-  res.status(200).json({
-    success: true,
-    message: 'Password reset successful. You can now log in.',
-  });
-});
-
 // @desc    Get all users (Admin only)
 // @route   GET /api/auth/users
 // @access  Private/Admin
 export const getUsers = asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
   const users = await User.findAll();
 
   res.status(200).json({

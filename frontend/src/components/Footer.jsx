@@ -1,6 +1,8 @@
+import { useStoreContact } from '../context/StoreContentContext.jsx'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import Logo from './Logo'
+import DownloadApp from './DownloadApp'
 import {
   ArrowRight,
   Mail,
@@ -34,7 +36,7 @@ const trustPillars = [
   {
     icon: ShieldCheck,
     title: '100% Genuine Hardware',
-    description: 'Certified original products backed by official manufacturer warranty.',
+    description: 'Certified original products backed by Testing Warranty.',
     badge: 'Verified Stock'
   },
   {
@@ -76,6 +78,7 @@ const quickCompanyLinks = [
 ]
 
 export default function Footer() {
+  const contact = useStoreContact()
   const [newsletterEmail, setNewsletterEmail] = useState('')
   const [newsletterSubscribed, setNewsletterSubscribed] = useState(false)
   const { content } = useStoreContent()
@@ -192,7 +195,7 @@ export default function Footer() {
 
             <div className="flex flex-wrap items-center justify-center gap-3 shrink-0">
               <a
-                href="https://wa.me/918006033345?text=Hello%20IT%20SAATHI%20Team%2C%20I%20need%20assistance%20with%20hardware%20products."
+                href={`https://wa.me/${contact.whatsapp}?text=Hello%20IT%20SAATHI%20Team%2C%20I%20need%20assistance%20with%20hardware%20products.`}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-xs sm:text-sm font-bold text-white transition hover:bg-emerald-500 hover:shadow-lg hover:shadow-emerald-950/20 active:scale-95"
@@ -202,11 +205,11 @@ export default function Footer() {
               </a>
 
               <a
-                href="tel:8006033345"
+                href={contact.tel}
                 className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-5 py-3 text-xs sm:text-sm font-bold text-white transition hover:bg-red-500 hover:shadow-lg hover:shadow-red-950/20 active:scale-95"
               >
                 <Phone size={16} />
-                <span>Call 8006033345</span>
+                <span>Call {contact.phone}</span>
               </a>
 
               <Link
@@ -236,6 +239,7 @@ export default function Footer() {
               </p>
             </div>
 
+            <DownloadApp />
             {/* Newsletter quick subscribe */}
             <div className="pt-2">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-700 block mb-2">
@@ -335,7 +339,7 @@ export default function Footer() {
             <div className="space-y-3">
               {/* Phone card */}
               <a
-                href="tel:8006033345"
+                href={contact.tel}
                 className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 transition-all hover:border-red-300 hover:bg-red-50/20 group shadow-xs"
               >
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600 group-hover:bg-red-600 group-hover:text-white transition">
@@ -346,14 +350,14 @@ export default function Footer() {
                     Helpline &amp; WhatsApp
                   </span>
                   <span className="text-sm font-bold text-slate-900 group-hover:text-red-600 transition">
-                    80060 33345
+                    {contact.phone}
                   </span>
                 </div>
               </a>
 
               {/* Email card */}
               <a
-                href="mailto:Support@itsaathi.com"
+                href={contact.mail}
                 className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 transition-all hover:border-red-300 hover:bg-red-50/20 group shadow-xs"
               >
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600 group-hover:bg-red-600 group-hover:text-white transition">
@@ -364,7 +368,7 @@ export default function Footer() {
                     Official Support Email
                   </span>
                   <span className="text-sm font-bold text-slate-900 break-all group-hover:text-red-600 transition">
-                    Support@itsaathi.com
+                    {contact.email}
                   </span>
                 </div>
               </a>

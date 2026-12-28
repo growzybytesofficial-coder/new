@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react'
-import { Outlet } from 'react-router-dom'
+import { useStoreContact } from '../context/StoreContentContext.jsx'
+import { useState, useEffect, useLayoutEffect } from 'react'
+import { Outlet, useLocation, useNavigationType } from 'react-router-dom'
 import { ArrowUp, MessageSquare, PhoneCall } from 'lucide-react'
 import Navbar from './Navbar.jsx'
 import Footer from './Footer.jsx'
@@ -8,6 +9,12 @@ import MobileBottomBar from './MobileBottomBar.jsx'
 import SiteBannerCarousel from './SiteBannerCarousel.jsx'
 
 export default function Layout() {
+  const contact = useStoreContact()
+  const { pathname, search } = useLocation()
+  const navigation = useNavigationType()
+  useLayoutEffect(() => {
+    if (navigation !== 'POP') window.scrollTo({ top: 0, behavior: 'instant' })
+  }, [pathname, search, navigation])
   const [showScrollTop, setShowScrollTop] = useState(false)
   const [scrollProgress, setScrollProgress] = useState(0)
 
@@ -33,6 +40,28 @@ export default function Layout() {
     }
   }, [])
 
+  useEffect(() => {
+    const title = document.title
+    const meta = document.querySelector('meta[name="description"]')
+    const description = meta?.content
+    if (contact.settings.metaTitle) document.title = contact.settings.metaTitle
+    if (meta && contact.settings.metaDescription) meta.content = contact.settings.metaDescription
+    return () => {
+      document.title = title
+      if (meta) meta.content = description
+    }
+  }, [contact.settings.metaTitle, contact.settings.metaDescription])
+
+  if (contact.settings.maintenanceMode) {
+    return (
+      <main className="mx-auto mt-24 max-w-lg p-6 text-center">
+        <h1 className="text-2xl font-bold">{contact.settings.storeName || 'IT Saathi'}</h1>
+        <p className="my-4">The store is temporarily closed for maintenance.</p>
+        <a className="text-blue-700 underline" href={contact.tel}>{contact.phone}</a>
+      </main>
+    )
+  }
+
   const scrollToTop = () => {
     const prefersReducedMotion = window.matchMedia(
       '(prefers-reduced-motion: reduce)'
@@ -41,7 +70,7 @@ export default function Layout() {
   }
 
   return (
-    <div className="relative min-h-screen overflow-x-hidden bg-slate-50 text-slate-900 selection:bg-red-500 selection:text-white pb-16 sm:pb-0">
+    <div className="relative min-h-screen overflow-x-hidden bg-slate-50 text-slate-900 selection:bg-red-500 selection:text-white pb-[calc(8rem_+_env(safe-area-inset-bottom))] sm:pb-0">
       {/* Background ambient lighting */}
       <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
         <div className="absolute -left-20 -top-20 h-96 w-96 rounded-full bg-red-200/40 blur-[120px]" />
@@ -50,15 +79,18 @@ export default function Layout() {
       </div>
 
       <Navbar />
-      <SiteBannerCarousel />
+      {pathname === '/' && <SiteBannerCarousel />}
 
-      <main className="relative z-10">
+      <main className="relative">
         <div className="mx-auto min-h-[70vh]">
           <Outlet />
         </div>
       </main>
 
       <div className="relative mt-16">
+        <button onClick={scrollToTop} className="mx-auto mb-4 flex items-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-bold shadow-sm sm:hidden">
+          <ArrowUp size={16} /> Back to top
+        </button>
         <div className="mx-auto h-px w-full max-w-7xl bg-gradient-to-r from-transparent via-red-300/80 to-transparent" />
         <Footer />
       </div>
@@ -67,12 +99,12 @@ export default function Layout() {
       <CartDrawer />
 
       {/* Mobile Sticky Bottom Navigation Bar */}
-      <MobileBottomBar />
+      <MobileBottomBar onScrollTop={scrollToTop} />
 
       {/* Floating Actions (WhatsApp Chat & Scroll to Top) */}
-      <div className="fixed bottom-20 sm:bottom-6 left-6 z-40 flex flex-col gap-2.5">
+      <div className="fixed bottom-20 sm:bottom-6 left-6 z-40 hidden sm:flex flex-col gap-2.5">
         <a
-          href="https://wa.me/918006033345?text=Hello%20IT%20SAATHI%2C%20I%20have%20an%20inquiry%20regarding%20hardware%20products."
+          href={`https://wa.me/${contact.whatsapp}?text=Hello%20IT%20SAATHI%2C%20I%20have%20an%20inquiry%20regarding%20hardware%20products.`}
           target="_blank"
           rel="noreferrer"
           className="group flex items-center gap-2 rounded-full bg-emerald-600 px-4 py-3 text-xs font-black text-white shadow-xl shadow-emerald-950/20 transition-all duration-300 hover:bg-emerald-500 hover:scale-105 active:scale-95"
@@ -87,7 +119,7 @@ export default function Layout() {
         <button
           type="button"
           onClick={scrollToTop}
-          className="group fixed bottom-[calc(5rem_+_env(safe-area-inset-bottom))] sm:bottom-6 right-3 sm:right-6 z-40 flex h-12 w-12 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-red-500 to-red-700 text-white shadow-xl shadow-red-900/30 transition-[width,transform,box-shadow] duration-300 ease-out hover:scale-105 hover:shadow-2xl hover:shadow-red-900/40 active:scale-95 animate-pop-in cursor-pointer motion-reduce:transition-none motion-reduce:animate-none sm:hover:w-36 sm:focus-visible:w-36"
+          className="group fixed bottom-[calc(5rem_+_env(safe-area-inset-bottom))] sm:bottom-6 right-3 sm:right-6 z-40 hidden sm:flex h-12 w-12 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-red-500 to-red-700 text-white shadow-xl shadow-red-900/30 transition-[width,transform,box-shadow] duration-300 ease-out hover:scale-105 hover:shadow-2xl hover:shadow-red-900/40 active:scale-95 animate-pop-in cursor-pointer motion-reduce:transition-none motion-reduce:animate-none sm:hover:w-36 sm:focus-visible:w-36"
           aria-label="Scroll to top"
         >
           <svg

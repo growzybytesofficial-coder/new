@@ -1,3 +1,4 @@
+import { checkCoupon } from '../../../shared/orderPolicy.mjs';
 import express from 'express';
 import { query } from '../config/db.js';
 
@@ -27,54 +28,12 @@ router.post('/validate', async (req, res) => {
     const coupon = coupons.find((item) => (
       String(item?.code || '').trim().toUpperCase() === code
     ));
-    if (!coupon) {
-      return res.status(200).json({ success: true, valid: false, message: 'Coupon not found' });
-    }
-    if (String(coupon.status || '').toLowerCase() !== 'active') {
-      return res.status(200).json({ success: true, valid: false, message: 'Coupon is inactive' });
-    }
-
-    const minPurchase = Number(coupon.minPurchase || 0);
-    const maxUsage = coupon.maxUsage === undefined || coupon.maxUsage === null || coupon.maxUsage === ''
-      ? null
-      : Number(coupon.maxUsage);
-    const usageCount = Number(coupon.usageCount || 0);
-    const discountAmount = Number(coupon.discountAmount);
-    const discountType = String(coupon.discountType || '').toLowerCase();
-    if (!Number.isFinite(minPurchase) || minPurchase < 0 ||
-      (maxUsage !== null && (!Number.isInteger(maxUsage) || maxUsage < 0)) ||
-      !Number.isInteger(usageCount) || usageCount < 0 ||
-      !Number.isFinite(discountAmount) || discountAmount <= 0 ||
-      !['percentage', 'flat'].includes(discountType)) {
-      return res.status(200).json({ success: true, valid: false, message: 'Coupon configuration is invalid' });
-    }
-    if (purchaseAmount < minPurchase) {
-      return res.status(200).json({
-        success: true,
-        valid: false,
-        message: `Minimum purchase of ${minPurchase} is required`,
-        minPurchase,
-      });
-    }
-    if (maxUsage !== null && usageCount >= maxUsage) {
-      return res.status(200).json({ success: true, valid: false, message: 'Coupon usage limit has been reached' });
-    }
-
-    const result = {
-      code: String(coupon.code).trim().toUpperCase(),
-      discountType,
-      discountAmount,
-      minPurchase,
-      maxUsage,
-      usageCount,
-      status: coupon.status,
-    };
-    return res.status(200).json({
-      success: true,
-      valid: true,
-      coupon: result,
-      discountType,
-      discountAmount,
+    const result = checkCoupon(coupon, purchaseAmount);
+    if (!result.valid) return res.json({ success: true, valid: false, ...result });
+    const { discountType, discountAmount, minPurchase, maxUsage, usageCount } = result;
+    return res.json({
+      success: true, valid: true, discountType, discountAmount,
+      coupon: { code, discountType, discountAmount, minPurchase, maxUsage, usageCount, status: coupon.status },
     });
   } catch (error) {
     return res.status(500).json({

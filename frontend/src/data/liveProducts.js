@@ -1,3 +1,4 @@
+import { applyPricePercentage } from '../../../shared/price.mjs';
 import { apiFetch } from '../utils/api.js'
 
 export const PRODUCT_SYNC_STORAGE_KEY = 'itsaathi_catalog_products'
@@ -15,7 +16,7 @@ const toRetailCatalog = (products) => products.map((product) => {
   const supplierMargin = Number(product.supplierMargin ?? product.supplier_margin)
   const calculatedSalePrice = Number.isFinite(purchaseRate) && purchaseRate > 0 &&
     Number.isFinite(supplierMargin)
-    ? Math.round(purchaseRate * (1 + supplierMargin / 100))
+    ? applyPricePercentage(purchaseRate, supplierMargin)
     : NaN
   const wholesalePrice = Number.isFinite(calculatedSalePrice) && calculatedSalePrice > 0
     ? calculatedSalePrice
@@ -27,7 +28,7 @@ const toRetailCatalog = (products) => products.map((product) => {
     product.retail_percentage !== undefined && product.retail_percentage !== null
   const calculatedRetailPrice = hasRetailPercentage && Number.isFinite(wholesalePrice) && wholesalePrice > 0 &&
     Number.isFinite(retailPercentage)
-    ? Math.round(wholesalePrice * (1 + retailPercentage / 100))
+    ? applyPricePercentage(wholesalePrice, retailPercentage)
     : NaN
   const price = Number.isFinite(calculatedRetailPrice) && calculatedRetailPrice > 0
     ? calculatedRetailPrice
@@ -53,9 +54,12 @@ const toRetailCatalog = (products) => products.map((product) => {
 
 const writeCatalogCache = (products) => {
   const retailProducts = toRetailCatalog(products)
-  localStorage.setItem(PRODUCT_SYNC_STORAGE_KEY, JSON.stringify(retailProducts))
-  localStorage.setItem(PRODUCT_SYNC_SOURCE_KEY, 'server')
-  localStorage.setItem('admin_products', JSON.stringify(retailProducts))
+  try {
+    localStorage.setItem(PRODUCT_SYNC_STORAGE_KEY, JSON.stringify(retailProducts))
+    localStorage.setItem(PRODUCT_SYNC_SOURCE_KEY, 'server')
+  } catch {
+    // A full storage quota must not discard a successful live API response.
+  }
 }
 
 const isLegacySeedCatalog = (products) => {
@@ -82,7 +86,7 @@ export const readCatalogProductsSync = () => {
 
   try {
     const source = localStorage.getItem(PRODUCT_SYNC_SOURCE_KEY)
-    const stored = localStorage.getItem(PRODUCT_SYNC_STORAGE_KEY) || localStorage.getItem('admin_products')
+    const stored = localStorage.getItem(PRODUCT_SYNC_STORAGE_KEY)
 
     if (stored) {
       const parsed = JSON.parse(stored)
@@ -100,7 +104,7 @@ export const readCatalogProductsSync = () => {
           return getFallbackProducts()
         }
 
-        if (source === 'admin' || source === 'local' || source === 'server') return toRetailCatalog(products)
+        if (source === 'server') return toRetailCatalog(products)
       }
     }
 
@@ -118,7 +122,7 @@ export const readCatalogProductsSync = () => {
   return getFallbackProducts()
 }
 
-export const readCatalogProducts = async () => {
+export const readCatalogProducts = async ({ requireLive = false } = {}) => {
   const syncValue = readCatalogProductsSync()
 
   try {
@@ -157,12 +161,13 @@ export const readCatalogProducts = async () => {
       .filter((item) => item && typeof item === 'object')
 
     if (localStorage.getItem('user_token') !== requestedToken) {
-      return readCatalogProducts()
+      return readCatalogProducts({ requireLive })
     }
     writeCatalogCache(safeProducts)
     return safeProducts
   } catch (error) {
     console.error('Unable to load the shared product catalog:', error)
+    if (requireLive) throw error
     return syncValue
   }
 
@@ -175,14 +180,14 @@ export const persistCatalogProducts = (nextProducts) => {
   if (typeof window !== 'undefined') {
     localStorage.setItem(PRODUCT_SYNC_SOURCE_KEY, 'admin')
     localStorage.setItem(PRODUCT_SYNC_STORAGE_KEY, JSON.stringify(safeProducts))
-    localStorage.setItem('admin_products', JSON.stringify(safeProducts))
+
     window.dispatchEvent(new CustomEvent(PRODUCT_SYNC_EVENT_NAME, { detail: safeProducts }))
   }
 
   return safeProducts
 }
 
-export const subscribeToCatalogChanges = (callback) => {
+export const subscribeToCatalogChanges = (callback, { requireLive = false, onError } = {}) => {
   if (typeof window === 'undefined') {
     callback(getFallbackProducts())
     return () => {}
@@ -192,11 +197,16 @@ export const subscribeToCatalogChanges = (callback) => {
   const syncFromSource = async () => {
     const currentSync = ++syncVersion
     const tokenAtStart = localStorage.getItem('user_token')
-    const nextProducts = await readCatalogProducts()
+    let nextProducts
+    try {
+      nextProducts = await readCatalogProducts({ requireLive })
+    } catch {
+      if (currentSync === syncVersion) onError?.()
+      return
+    }
     if (currentSync !== syncVersion || tokenAtStart !== localStorage.getItem('user_token')) return
     const safeProducts = Array.isArray(nextProducts) ? nextProducts : getFallbackProducts()
     callback(safeProducts)
-    writeCatalogCache(safeProducts)
   }
 
   const handleStorage = (event) => {
@@ -206,13 +216,14 @@ export const subscribeToCatalogChanges = (callback) => {
   }
 
   const handleCatalogSync = (event) => {
-    if (event?.detail) {
+    if (!requireLive && event?.detail) {
       callback(Array.isArray(event.detail) ? event.detail : getFallbackProducts())
       return
     }
     syncFromSource()
   }
 
+  window.addEventListener('focus', syncFromSource)
   window.addEventListener('storage', handleStorage)
   window.addEventListener(AUTH_STATE_EVENT_NAME, syncFromSource)
   window.addEventListener(PRODUCT_SYNC_EVENT_NAME, handleCatalogSync)
@@ -221,6 +232,8 @@ export const subscribeToCatalogChanges = (callback) => {
   const intervalId = window.setInterval(syncFromSource, 30000)
 
   return () => {
+    syncVersion++
+    window.removeEventListener('focus', syncFromSource)
     window.removeEventListener('storage', handleStorage)
     window.removeEventListener(AUTH_STATE_EVENT_NAME, syncFromSource)
     window.removeEventListener(PRODUCT_SYNC_EVENT_NAME, handleCatalogSync)

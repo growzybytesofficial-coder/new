@@ -220,11 +220,11 @@ export default function DataManagementView({
         }
         if (data.productImages && typeof data.productImages === 'object' && !Array.isArray(data.productImages)) {
           for (const [productSlug, imageUrl] of Object.entries(data.productImages)) {
-            if (!imageUrl) continue;
+            if (!imageUrl || !/^https?:\/\//i.test(imageUrl)) continue;
             const response = await apiFetch('/api/products/image', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ productSlug, imageUrl }),
+              body: JSON.stringify({ productSlug, imageUrl, restore: true }),
             });
             const payload = await response.json();
             if (!response.ok || !payload.success) {

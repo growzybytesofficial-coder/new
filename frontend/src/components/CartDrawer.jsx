@@ -1,22 +1,21 @@
+import OrderNotice from './OrderNotice'
+import { MIN_ORDER } from '../../../shared/orderPolicy.mjs'
+import { storeGstRate } from '../../../shared/invoiceTax.mjs'
 import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { X, ShoppingBag, Plus, Minus, Trash2, ArrowRight, ShieldCheck, Truck, Sparkles } from 'lucide-react'
 import { useCart } from '../context/CartContext'
-import { useProductImages } from '../context/ProductImageContext'
+import CartProductImage from '../components/CartProductImage'
 import { useStoreContent } from '../context/StoreContentContext'
 
 export default function CartDrawer() {
-  const { cartItems, isDrawerOpen, closeDrawer, updateQty, removeFromCart, subtotal, cartCount } = useCart()
-  const { productImages } = useProductImages()
+  const { cartItems, availableItems, unavailableItems, isDrawerOpen, closeDrawer, updateQty, removeFromCart, subtotal, cartCount } = useCart()
   const { content } = useStoreContent()
-  const configuredGstRate = Number(content?.settings?.gstRate ?? 18)
-  const gstRate = Number.isFinite(configuredGstRate) && configuredGstRate >= 0 && configuredGstRate <= 100
-    ? configuredGstRate
-    : 18
+  const gstRate = storeGstRate(content?.settings?.gstRate)
 
   const freeShippingThreshold = 999
   const amountNeeded = Math.max(0, freeShippingThreshold - subtotal)
-  const shippingProgress = Math.min(100, Math.round((subtotal / freeShippingThreshold) * 100))
+  const orderProgress = Math.min(100, Math.floor((subtotal / MIN_ORDER) * 100))
 
   // Close on Escape key
   useEffect(() => {
@@ -74,25 +73,14 @@ export default function CartDrawer() {
             </button>
           </div>
 
-          {/* Free Shipping Progress Bar */}
-          <div className="px-6 py-3.5 bg-gradient-to-r from-red-50 to-orange-50 border-b border-red-100">
-            <div className="flex items-center justify-between text-xs font-bold mb-1.5">
-              <span className="flex items-center gap-1.5 text-slate-700">
-                <Truck size={14} className="text-red-600" />
-                {amountNeeded === 0 ? (
-                  <span className="text-emerald-700 font-extrabold">🎉 You unlocked FREE Express Delivery!</span>
-                ) : (
-                  <span>Add <span className="text-red-700 font-black">₹{amountNeeded.toLocaleString('en-IN')}</span> for FREE shipping</span>
-                )}
-              </span>
-              <span className="text-slate-500">{shippingProgress}%</span>
-            </div>
+          <div className="border-b border-red-100 bg-red-50 px-4 pb-3">
+            <OrderNotice subtotal={subtotal} />
             <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
               <div
                 className={`h-full transition-all duration-500 rounded-full ${
-                  shippingProgress >= 100 ? 'bg-emerald-500' : 'bg-gradient-to-r from-red-600 to-orange-500'
+                  orderProgress >= 100 ? 'bg-emerald-500' : 'bg-gradient-to-r from-red-600 to-orange-500'
                 }`}
-                style={{ width: `${shippingProgress}%` }}
+                style={{ width: `${orderProgress}%` }}
               />
             </div>
           </div>
@@ -119,25 +107,11 @@ export default function CartDrawer() {
                 </Link>
               </div>
             ) : (
-              cartItems.map((item) => {
-                const img = productImages[item.slug] || item.image || null
+              [...availableItems, ...unavailableItems].map((item) => {
                 return (
                   <div key={item.slug} className="py-4 flex gap-4 items-center group">
                     <div className="h-20 w-20 shrink-0 rounded-2xl bg-slate-50 border border-slate-200 p-2 flex items-center justify-center overflow-hidden">
-                      {img ? (
-                        <img
-                          src={img}
-                          alt={item.name}
-                          className="h-full w-full object-contain group-hover:scale-105 transition"
-                          onError={(e) => {
-                            e.target.src = 'https://images.unsplash.com/photo-1598450847827-7a7be5258086?w=200'
-                          }}
-                        />
-                      ) : (
-                        <div className="bg-red-700 text-white font-bold text-xs p-2 rounded-lg text-center">
-                          {item.badge || 'IT'}
-                        </div>
-                      )}
+                      <CartProductImage item={item} />
                     </div>
 
                     <div className="flex-1 min-w-0">
@@ -160,7 +134,11 @@ export default function CartDrawer() {
 
                       <p className="text-[11px] font-mono text-slate-400 mt-0.5">{item.sku}</p>
 
-                      <div className="flex items-center justify-between mt-3">
+                      {item.reason ? (
+                        <Link to="/cart" onClick={closeDrawer} className="mt-2 block text-xs font-bold text-amber-800 underline">
+                          {item.reason} &middot; Excluded from total. Review cart
+                        </Link>
+                      ) : <div className="flex items-center justify-between mt-3">
                         <div className="flex items-center border border-slate-200 rounded-xl bg-slate-50 overflow-hidden shadow-inner">
                           <button
                             onClick={() => updateQty(item.slug, item.qty - 1)}
@@ -197,10 +175,11 @@ export default function CartDrawer() {
                           {item.qty > 1 && (
                             <div className="text-[10px] text-slate-400">
                               ₹{Number(item.price).toLocaleString('en-IN')} each
+                              {item.instantCashback > 0 && <span className="block text-emerald-700">Cashback applied −₹{item.instantCashback.toLocaleString('en-IN')}</span>}
                             </div>
                           )}
                         </div>
-                      </div>
+                      </div>}
                     </div>
                   </div>
                 )
@@ -245,7 +224,7 @@ export default function CartDrawer() {
                   onClick={closeDrawer}
                   className="btn-primary py-3 text-xs justify-center font-bold shadow-lg shadow-red-900/20"
                 >
-                  Checkout <ArrowRight size={14} className="ml-1.5" />
+                  {subtotal < MIN_ORDER ? 'Review Cart' : 'Checkout'} <ArrowRight size={14} className="ml-1.5" />
                 </Link>
               </div>
 

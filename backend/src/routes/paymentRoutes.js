@@ -1,3 +1,4 @@
+import { readBilling } from '../../../shared/billing.mjs';
 import express from 'express';
 import { randomBytes } from 'crypto';
 import Order from '../models/Order.js';
@@ -5,6 +6,7 @@ import { query } from '../config/db.js';
 import { protect, customerOnly } from '../middleware/authMiddleware.js';
 import { requireAdminPermission } from '../middleware/adminMiddleware.js';
 import { calculateVerifiedOrder } from './orderRoutes.js';
+import Wallet from '../models/Wallet.js';
 import {
   getRazorpayClient,
   getRazorpayConfiguration,
@@ -185,6 +187,7 @@ router.post('/checkout', protect, customerOnly, async (req, res) => {
     }
 
     const body = req.body || {};
+    const billingAddress = readBilling(body.billingAddress);
     if (String(req.user.email || '').trim().toLowerCase() !== String(body.customerEmail || '').trim().toLowerCase()) {
       return res.status(403).json({
         success: false,
@@ -222,6 +225,9 @@ router.post('/checkout', protect, customerOnly, async (req, res) => {
       couponApplied: body.couponApplied,
       submittedTotal: body.totalAmount,
     });
+    const cashbackReward = verified.hasProductCashback
+      ? 0
+      : await Wallet.getCashbackPerDeliveredOrder();
     const totalAmount = Math.round(verified.totalAmount * 100) / 100;
     const transactionId = randomBytes(16).toString('hex');
     const razorpay = getRazorpayClient();
@@ -236,6 +242,7 @@ router.post('/checkout', protect, customerOnly, async (req, res) => {
       customerEmail: String(req.user.email).trim().toLowerCase(),
       customerPhone: String(body.customerPhone).trim(),
       alternatePhone: String(body.alternatePhone || '').trim() || null,
+      billingAddress,
       shippingAddress: String(body.shippingAddress).trim(),
       nearestLandmark: String(body.nearestLandmark || '').trim() || null,
       shippingArea: String(body.shippingArea).trim(),
@@ -244,6 +251,7 @@ router.post('/checkout', protect, customerOnly, async (req, res) => {
       items: verified.items,
       totalAmount,
       gstRate: verified.gstRate,
+      cashbackReward,
       paymentMethod: 'Razorpay',
       couponApplied: body.couponApplied ? body.couponApplied.trim().toUpperCase() : null,
       whatsappOptIn: body.whatsappOptIn === true,

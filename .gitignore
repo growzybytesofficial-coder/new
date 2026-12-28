@@ -30,3 +30,13 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local records, build outputs and deployment archives
+uploads/
+dist/
+*.zip
+*.apk
+/gst-samples/
+/product-cashback-preview.png
+*.pem
+*.key

@@ -1,3 +1,9 @@
+import ProfileOverview from '../components/ProfileOverview.jsx'
+import { changePin } from '../../../shared/pincode.mjs'
+import PinHint from '../../../shared/PinHint.jsx'
+import { downloadOrderBill } from '../../../shared/downloadOrderBill.mjs'
+import { billLines, storeGstRate } from '../../../shared/invoiceTax.mjs'
+import { useStoreContact } from '../context/StoreContentContext.jsx'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { apiFetch } from '../utils/api.js'
@@ -5,7 +11,6 @@ import { AUTH_STATE_EVENT_NAME } from '../data/liveProducts.js'
 import {
   User,
   Mail,
-  Lock,
   Phone,
   Building,
   FileText,
@@ -21,19 +26,19 @@ import {
   Smartphone,
   Sparkles,
   HelpCircle,
-  Eye,
-  EyeOff,
   Truck,
   Printer,
   Gift
 } from 'lucide-react'
 
 export default function Account() {
+  const contact = useStoreContact()
   const [user, setUser] = useState(null)
   const [token, setToken] = useState('')
   const [loading, setLoading] = useState(true)
   const [authMode, setAuthMode] = useState('login') // 'login' | 'register'
   const [otpChallenge, setOtpChallenge] = useState(null)
+  const [emailOtp, setEmailOtp] = useState('')
   const [otpCode, setOtpCode] = useState('')
   const [otpResendSeconds, setOtpResendSeconds] = useState(0)
   const [otpResending, setOtpResending] = useState(false)
@@ -42,16 +47,12 @@ export default function Account() {
   const [activeTab, setActiveTab] = useState('profile') // 'profile' | 'orders' | 'addresses' | 'wholesale'
 
   // Form Fields - Login
-  const [loginEmail, setLoginEmail] = useState('')
-  const [loginPassword, setLoginPassword] = useState('')
+  const [identifier, setIdentifier] = useState('')
 
   // Form Fields - Register
   const [regName, setRegName] = useState('')
   const [regEmail, setRegEmail] = useState('')
   const [regPhone, setRegPhone] = useState('')
-  const [regPassword, setRegPassword] = useState('')
-  const [regConfirmPassword, setRegConfirmPassword] = useState('')
-  const [isRegPasswordVisible, setIsRegPasswordVisible] = useState(false)
   const [regRole, setRegRole] = useState('customer') // 'customer' | 'wholesaler'
   const [regCompanyName, setRegCompanyName] = useState('')
   const [regPanNumber, setRegPanNumber] = useState('')
@@ -69,8 +70,6 @@ export default function Account() {
   const [editPhone, setEditPhone] = useState('')
   const [editCompanyName, setEditCompanyName] = useState('')
   const [editGstin, setEditGstin] = useState('')
-  const [currentPassword, setCurrentPassword] = useState('')
-  const [newPassword, setNewPassword] = useState('')
 
   // Form Fields - Addresses
   const [addressLine, setAddressLine] = useState('')
@@ -81,12 +80,14 @@ export default function Account() {
   const [isDefault, setIsDefault] = useState(false)
 
   // Dynamic Data
+  const [overview, setOverview] = useState(null)
   const [orders, setOrders] = useState([])
   const [isFetchingOrders, setIsFetchingOrders] = useState(false)
 
   // Global Alerts
   const [errorMsg, setErrorMsg] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
+  const [syncError, setSyncError] = useState('')
   const [actionLoading, setActionLoading] = useState(false)
 
   // Load auth state on mount
@@ -119,63 +120,80 @@ export default function Account() {
     setLoading(false)
   }, [])
 
-  // Fetch orders when user is set or tab switches to orders
   useEffect(() => {
-    if (user && token && activeTab === 'orders') {
-      fetchMyOrders()
+    const syncSession = () => {
+      const current = localStorage.getItem('user_token')
+      setToken(current || '')
+      if (!current) setUser(null)
     }
-  }, [user, token, activeTab])
+    window.addEventListener(AUTH_STATE_EVENT_NAME, syncSession)
+    return () => window.removeEventListener(AUTH_STATE_EVENT_NAME, syncSession)
+  }, [])
 
-  const fetchMyOrders = async () => {
-    setIsFetchingOrders(true)
-    setErrorMsg('')
-    try {
-      const res = await apiFetch('/api/orders/my-orders', {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      })
-      const data = await res.json()
-      if (data.success) {
-        setOrders(data.orders || [])
-      } else {
-        setErrorMsg(data.message || 'Failed to fetch your orders.')
-      }
-    } catch (err) {
-      setErrorMsg('Could not connect to server to fetch order details.')
-    } finally {
-      setIsFetchingOrders(false)
-    }
-  };
-
+  // Recheck the signed-in account without overwriting an in-progress edit.
   useEffect(() => {
-    if (!user || !token) return undefined
+    if (!user || !token) {
+      setOverview(null)
+      setOrders([])
+      return
+    }
     let active = true
-
-    apiFetch('/api/wallet', {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(async (response) => {
-        const payload = await response.json()
-        if (!response.ok || !payload.success) {
-          throw new Error(payload.message || 'Wallet balance could not be refreshed.')
+    let busy = false
+    const refresh = async (first = false) => {
+      if (busy || document.hidden) return
+      busy = true
+      const cached = localStorage.getItem('user')
+      const options = { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }
+      const current = () => active && localStorage.getItem('user_token') === token
+      const read = async path => {
+        const response = await apiFetch(path, options)
+        const result = await response.json()
+        if (!response.ok || !result.success) throw new Error(result.message || 'Unable to load account data.')
+        return result
+      }
+      const refreshProfile = async () => {
+        // Reconcile delivered rewards before reading the profile balance.
+        if (first) await read('/api/wallet').catch(() => {})
+        const { user: profile } = await read('/api/auth/me')
+        if (!profile || !current() || cached !== localStorage.getItem('user')) return
+        const previous = JSON.parse(cached || '{}')
+        for (const [field, set] of [['name', setEditName], ['phone', setEditPhone],
+          ['companyName', setEditCompanyName], ['gstin', setEditGstin]]) {
+          set(value => value === (previous[field] || '') ? profile[field] || '' : value)
         }
-        if (!active) return
-        const updatedUser = {
-          ...user,
-          cashbackBalance: Number(payload.wallet.balance) || 0,
+        setUser(profile)
+        localStorage.setItem('user', JSON.stringify(profile))
+      }
+      const refreshOrders = async () => {
+        if (!['orders','bills','profile'].includes(activeTab)) return
+        if (first) setIsFetchingOrders(true)
+        try {
+          const result = await read('/api/orders/my-orders')
+          if (current()) {
+            setOrders(result.orders || [])
+            setOverview({ account: user._id || user.email, message: result.profileMessage, asOf: result.asOf })
+          }
+        } finally {
+          if (active) setIsFetchingOrders(false)
         }
-        setUser(updatedUser)
-        localStorage.setItem('user', JSON.stringify(updatedUser))
-      })
-      .catch((error) => {
-        if (active) console.error('Wallet balance refresh failed:', error.message)
-      })
-
+      }
+      const results = await Promise.allSettled([refreshProfile(), refreshOrders()])
+      const failure = results.find(result => result.status === 'rejected')
+      if (current()) setSyncError(failure ? 'Account refresh failed. Showing the last available data.' : '')
+      busy = false
+    }
+    const resume = () => refresh()
+    refresh(true)
+    const timer = window.setInterval(resume, 15000)
+    window.addEventListener('focus', resume)
+    document.addEventListener('visibilitychange', resume)
     return () => {
       active = false
+      window.clearInterval(timer)
+      window.removeEventListener('focus', resume)
+      document.removeEventListener('visibilitychange', resume)
     }
-  }, [token, user?.email])
+  }, [token, user?._id, activeTab])
 
   const handleLogin = async (e) => {
     e.preventDefault()
@@ -184,38 +202,17 @@ export default function Account() {
     setActionLoading(true)
 
     try {
-      const res = await apiFetch('/api/auth/login', {
+      const res = await apiFetch('/api/auth/request-login-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: loginEmail, password: loginPassword })
+        body: JSON.stringify({ identifier: identifier.trim() })
       })
       const data = await res.json()
-
       if (res.ok && data.success && data.otpRequired) {
-        setOtpChallenge({ challengeId: data.challengeId, purpose: 'login', phone: data.mobile, email: data.email })
+        setOtpChallenge({ challengeId: data.challengeId, purpose: 'login', destination: identifier.trim(), channel: data.channel })
         setOtpResendSeconds(30)
-        setSuccessMsg(data.message || 'Verification code sent to your registered mobile number and email address.')
-        return
-      }
-      if (res.ok && data.success && data.accessToken) {
-        localStorage.setItem('user_token', data.accessToken)
-        localStorage.setItem('user', JSON.stringify(data.user))
-        window.dispatchEvent(new Event(AUTH_STATE_EVENT_NAME))
-        
-        setToken(data.accessToken)
-        setUser(data.user)
-
-        // Set edit form values
-        setEditName(data.user.name || '')
-        setEditPhone(data.user.phone || '')
-        setEditCompanyName(data.user.companyName || '')
-        setEditGstin(data.user.gstin || '')
-        
-        setSuccessMsg('Logged in successfully!')
-        setLoginEmail('')
-        setLoginPassword('')
       } else {
-        setErrorMsg(data.message || 'Invalid email or password.')
+        setErrorMsg(data.message || 'Could not send OTP. Please try again.')
       }
     } catch (err) {
       setErrorMsg('Connection failed. Please check your internet.')
@@ -228,17 +225,12 @@ export default function Account() {
     e.preventDefault()
     setErrorMsg('')
     setSuccessMsg('')
-    if (regPassword !== regConfirmPassword) {
-      setErrorMsg('Passwords do not match.')
-      return
-    }
     setActionLoading(true)
 
     const payload = {
       name: regName,
       email: regEmail,
       phone: regPhone,
-      password: regPassword,
       role: regRole,
       companyName: regRole === 'wholesaler' ? regCompanyName : '',
       panNumber: regPanNumber,
@@ -261,51 +253,12 @@ export default function Account() {
       const data = await res.json()
 
       if (res.ok && data.success && data.otpRequired) {
-        setOtpChallenge({ challengeId: data.challengeId, purpose: 'register', phone: data.mobile, email: data.email })
+        setOtpChallenge({ challengeId: data.challengeId, purpose: 'register', phone: data.mobile, email: data.email, channel: data.channel })
         setOtpResendSeconds(30)
         setSuccessMsg(data.message || 'Verification code sent to your mobile number and email address.')
         return
       }
-      if (res.ok && data.success && data.accessToken) {
-        localStorage.setItem('user_token', data.accessToken)
-        localStorage.setItem('user', JSON.stringify(data.user))
-        window.dispatchEvent(new Event(AUTH_STATE_EVENT_NAME))
-        
-        setToken(data.accessToken)
-        setUser(data.user)
-
-        // Set edit form values
-        setEditName(data.user.name || '')
-        setEditPhone(data.user.phone || '')
-        setEditCompanyName(data.user.companyName || '')
-        setEditGstin(data.user.gstin || '')
-
-        setSuccessMsg(
-          regRole === 'wholesaler'
-            ? 'Account registered! Wholesaler application submitted for admin approval.'
-            : 'Account registered and logged in successfully!'
-        )
-        
-        // Reset reg fields
-        setRegName('')
-        setRegEmail('')
-        setRegPhone('')
-        setRegPassword('')
-        setRegConfirmPassword('')
-        setIsRegPasswordVisible(false)
-        setRegCompanyName('')
-        setRegPanNumber('')
-        setRegGstin('')
-        setRegReferralCode('')
-        setRegDateOfBirth('')
-        setRegAddress('')
-        setRegCity('')
-        setRegState('')
-        setRegArea('')
-        setRegPincode('')
-      } else {
-        setErrorMsg(data.message || 'Registration failed. Please check inputs.')
-      }
+      setErrorMsg(data.message || 'Registration requires WhatsApp and email verification.')
     } catch (err) {
       setErrorMsg('Connection error. Could not complete registration.')
     } finally {
@@ -325,8 +278,9 @@ export default function Account() {
       })
       const data = await res.json()
       if (!res.ok || !data.success) throw new Error(data.message || 'Could not resend the verification code.')
-      setOtpCode('')
+      setEmailOtp(''); setOtpCode('')
       setOtpResendSeconds(30)
+      if (data.channel) setOtpChallenge(prev => prev && ({ ...prev, channel: data.channel }))
       setSuccessMsg(data.message)
     } catch (err) {
       setErrorMsg(err.message || 'Could not resend the verification code.')
@@ -346,7 +300,7 @@ export default function Account() {
       const res = await apiFetch(`/api/auth/${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ challengeId: otpChallenge.challengeId, otp: otpCode.trim() })
+        body: JSON.stringify({ challengeId: otpChallenge.challengeId, otp: otpCode.trim(), emailOtp: otpChallenge.purpose === 'register' ? emailOtp : undefined })
       })
       const data = await res.json()
       if (res.ok && data.success && data.accessToken) {
@@ -359,14 +313,10 @@ export default function Account() {
         setEditPhone(data.user.phone || '')
         setEditCompanyName(data.user.companyName || '')
         setEditGstin(data.user.gstin || '')
-        setSuccessMsg(otpChallenge.purpose === 'register' ? 'Account created and phone/email verified.' : 'Phone/email verified. Logged in successfully!')
-        if (otpChallenge.purpose === 'register') {
-          setRegPassword('')
-          setRegConfirmPassword('')
-          setIsRegPasswordVisible(false)
-        }
+        setIdentifier('')
+        setSuccessMsg(otpChallenge.purpose === 'register' ? 'Account created and OTP verified.' : 'OTP verified. Logged in successfully!')
         setOtpChallenge(null)
-        setOtpCode('')
+        setEmailOtp(''); setOtpCode('')
       } else {
         setErrorMsg(data.message || 'OTP verification failed.')
       }
@@ -390,11 +340,6 @@ export default function Account() {
       gstin: editGstin
     }
 
-    if (newPassword) {
-      payload.currentPassword = currentPassword
-      payload.newPassword = newPassword
-    }
-
     try {
       const res = await apiFetch('/api/auth/profile', {
         method: 'PUT',
@@ -410,8 +355,6 @@ export default function Account() {
         localStorage.setItem('user', JSON.stringify(data.user))
         setUser(data.user)
         setSuccessMsg('Profile updated successfully!')
-        setCurrentPassword('')
-        setNewPassword('')
       } else {
         setErrorMsg(data.message || 'Profile update failed.')
       }
@@ -510,6 +453,7 @@ export default function Account() {
   }
 
   const handleLogout = () => {
+    apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => {})
     localStorage.removeItem('user_token')
     localStorage.removeItem('user')
     window.dispatchEvent(new Event(AUTH_STATE_EVENT_NAME))
@@ -551,6 +495,7 @@ export default function Account() {
             {/* Header Tabs */}
             <div className="flex border-b border-slate-100 bg-slate-50/50">
               <button
+                disabled={actionLoading || !!otpChallenge}
                 onClick={() => { setAuthMode('login'); setErrorMsg(''); setSuccessMsg(''); }}
                 className={`flex-1 py-4 text-sm font-bold transition duration-300 ${
                   authMode === 'login'
@@ -561,6 +506,7 @@ export default function Account() {
                 Sign In
               </button>
               <button
+                disabled={actionLoading || !!otpChallenge}
                 onClick={() => { setAuthMode('register'); setErrorMsg(''); setSuccessMsg(''); }}
                 className={`flex-1 py-4 text-sm font-bold transition duration-300 ${
                   authMode === 'register'
@@ -591,9 +537,13 @@ export default function Account() {
                 <form onSubmit={handleVerifyOtp} className="space-y-4 text-sm">
                   <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-center">
                     <Smartphone className="mx-auto mb-2 text-red-600" size={22} />
-                    <p className="font-semibold text-slate-700">Enter the 6-digit code sent to {otpChallenge.phone} and {otpChallenge.email}</p>
+                    <p className="font-semibold text-slate-700">
+                      {otpChallenge.purpose === 'register'
+                        ? `Enter both codes sent to WhatsApp on ${otpChallenge.phone} and email at ${otpChallenge.email}.`
+                        : `Enter the 6-digit code sent via ${otpChallenge.channel} to ${otpChallenge.destination}.`}
+                    </p>
                   </div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">6-digit OTP</label>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">{otpChallenge.purpose === 'register' ? 'WhatsApp OTP' : '6-digit OTP'}</label>
                   <input
                     type="text"
                     inputMode="numeric"
@@ -605,13 +555,21 @@ export default function Account() {
                     required
                     className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 px-4 text-center text-lg tracking-[0.4em] outline-none focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100"
                   />
-                  <button type="submit" disabled={actionLoading || otpCode.length !== 6} className="w-full rounded-full bg-slate-950 py-3.5 text-sm font-bold text-white transition hover:bg-red-600 disabled:opacity-50">
+                  {otpChallenge.purpose === 'register' && (
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">
+                      Email OTP
+                      <input type="text" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required
+                        value={emailOtp} onChange={e => setEmailOtp(e.target.value.replace(/\D/g, ''))}
+                        className="mt-2 w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 text-center text-lg tracking-[0.4em]" />
+                    </label>
+                  )}
+                  <button type="submit" disabled={actionLoading || otpResending || otpCode.length !== 6 || (otpChallenge.purpose === 'register' && emailOtp.length !== 6)} className="w-full rounded-full bg-slate-950 py-3.5 text-sm font-bold text-white transition hover:bg-red-600 disabled:opacity-50">
                     {actionLoading ? 'Verifying OTP...' : 'Verify OTP'}
                   </button>
                   <button type="button" disabled={actionLoading || otpResending || otpResendSeconds > 0} onClick={handleResendOtp} className="w-full py-2 text-xs font-bold text-red-600 disabled:text-slate-400">
-                    {otpResending ? 'Sending code...' : otpResendSeconds > 0 ? `Resend code in ${otpResendSeconds}s` : 'Resend code to phone and email'}
+                    {otpResending ? 'Sending code...' : otpResendSeconds > 0 ? `Resend code in ${otpResendSeconds}s` : 'Resend code'}
                   </button>
-                  <button type="button" disabled={actionLoading || otpResending} onClick={() => { setOtpChallenge(null); setOtpCode(''); setOtpResendSeconds(0); setSuccessMsg(''); }} className="w-full py-2 text-xs font-bold text-slate-500 hover:text-slate-900">
+                  <button type="button" disabled={actionLoading || otpResending} onClick={() => { setOtpChallenge(null); setEmailOtp(''); setOtpCode(''); setOtpResendSeconds(0); setSuccessMsg(''); setErrorMsg(''); }} className="w-full py-2 text-xs font-bold text-slate-500 hover:text-slate-900">
                     Back
                   </button>
                 </form>
@@ -619,42 +577,29 @@ export default function Account() {
 
               {!otpChallenge && authMode === 'login' && (
                 <form onSubmit={handleLogin} className="space-y-4 text-sm">
-                  <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Email Address</label>
-                    <div className="relative">
-                      <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                      <input
-                        type="email"
-                        placeholder="yourname@gmail.com"
-                        value={loginEmail}
-                        onChange={(e) => setLoginEmail(e.target.value)}
-                        required
-                        className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 pl-10 pr-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Password</label>
-                    <div className="relative">
-                      <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                      <input
-                        type="password"
-                        placeholder="••••••••"
-                        value={loginPassword}
-                        onChange={(e) => setLoginPassword(e.target.value)}
-                        required
-                        className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 pl-10 pr-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
-                      />
-                    </div>
-                  </div>
+                  <label htmlFor="login-identifier" className="block font-bold text-slate-700">Mobile number or email</label>
+                  <input
+                    id="login-identifier"
+                    type="text"
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    required
+                    maxLength={254}
+                    placeholder="Mobile number or email address"
+                    value={identifier}
+                    onChange={e => setIdentifier(e.target.value)}
+                    disabled={actionLoading}
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 px-4 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
+                  />
+                  <p className="text-xs text-slate-500">We'll send a 6-digit OTP to your registered mobile number or email.</p>
 
                   <button
                     type="submit"
-                    disabled={actionLoading}
+                    disabled={actionLoading || !identifier.trim()}
                     className="w-full rounded-full bg-slate-950 py-3.5 text-sm font-bold text-white transition hover:bg-red-600 focus:ring-4 focus:ring-red-100 disabled:opacity-50 mt-2 shadow-md inline-flex items-center justify-center gap-2"
                   >
-                    {actionLoading ? 'Verifying Account...' : 'Sign In'}
+                    {actionLoading ? 'Sending OTP...' : 'Next'}
                   </button>
                 </form>
               )}
@@ -744,19 +689,21 @@ export default function Account() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Date of Birth <span className="normal-case tracking-normal text-slate-400">(Optional · gifting purpose)</span></label>
-                    <div className="relative">
-                      <Gift className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                    <label htmlFor="registration-dob" className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Date of Birth <span className="normal-case tracking-normal text-slate-400">(Optional · gifting purpose)</span></label>
+                    <div className="flex items-center gap-2.5 rounded-2xl border border-slate-200 bg-slate-50/50 px-3.5 transition focus-within:border-red-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-red-100">
+                      <Gift aria-hidden="true" className="pointer-events-none shrink-0 text-slate-400" size={16} />
                       <input
+                        id="registration-dob"
+                        aria-describedby="birthday-hint"
                         type="date"
                         value={regDateOfBirth}
                         onChange={(e) => setRegDateOfBirth(e.target.value)}
                         max={new Date().toISOString().slice(0, 10)}
                         autoComplete="bday"
-                        className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 pl-10 pr-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
+                        className="min-w-0 flex-1 bg-transparent py-3 font-medium outline-none"
                       />
-                      <p className="mt-1.5 text-xs text-slate-400">Share your birthday so we can send you a little surprise.</p>
                     </div>
+                    <p id="birthday-hint" className="mt-1.5 text-xs text-slate-400">Share your birthday so we can send you a little surprise.</p>
                   </div>
 
                   <div>
@@ -784,7 +731,7 @@ export default function Account() {
                       <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                       <input
                         type="email"
-                        placeholder="shivam.cctv@gmail.com"
+                        placeholder="Support@itsaathi.com"
                         value={regEmail}
                         onChange={(e) => setRegEmail(e.target.value)}
                         required
@@ -794,7 +741,7 @@ export default function Account() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Mobile Number</label>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Mobile Number (WhatsApp)</label>
                     <div className="relative">
                       <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                       <input
@@ -825,16 +772,21 @@ export default function Account() {
 
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div>
-                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">State</label>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Pincode</label>
                       <input
                         type="text"
-                        placeholder="Enter your state"
-                        value={regState}
-                        onChange={(e) => setRegState(e.target.value)}
+                        inputMode="numeric"
+                        placeholder="Enter 6-digit pincode"
+                        value={regPincode}
+                        onChange={(e) => changePin(e.target.value, regPincode, setRegPincode, setRegCity, setRegState)}
                         required
-                        maxLength={100}
+                        minLength={6}
+                        maxLength={6}
+                        pattern="[0-9]{6}"
+                        title="Enter a valid 6-digit pincode"
                         className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 px-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
                       />
+                      <PinHint pin={regPincode} />
                     </div>
                     <div>
                       <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">City</label>
@@ -849,18 +801,14 @@ export default function Account() {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Pincode</label>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">State</label>
                       <input
                         type="text"
-                        inputMode="numeric"
-                        placeholder="Enter 6-digit pincode"
-                        value={regPincode}
-                        onChange={(e) => setRegPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="Enter your state"
+                        value={regState}
+                        onChange={(e) => setRegState(e.target.value)}
                         required
-                        minLength={6}
-                        maxLength={6}
-                        pattern="[0-9]{6}"
-                        title="Enter a valid 6-digit pincode"
+                        maxLength={100}
                         className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 px-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
                       />
                     </div>
@@ -875,58 +823,6 @@ export default function Account() {
                         maxLength={150}
                         className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 px-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
                       />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Set Password</label>
-                    <div className="relative">
-                      <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                      <input
-                        type={isRegPasswordVisible ? 'text' : 'password'}
-                        placeholder="Minimum 6 characters"
-                        value={regPassword}
-                        onChange={(e) => setRegPassword(e.target.value)}
-                        required
-                        minLength={6}
-                        autoComplete="new-password"
-                        className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 pl-10 pr-12 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setIsRegPasswordVisible((visible) => !visible)}
-                        aria-label={isRegPasswordVisible ? 'Hide password' : 'Show password'}
-                        aria-pressed={isRegPasswordVisible}
-                        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 transition hover:text-slate-700"
-                      >
-                        {isRegPasswordVisible ? <EyeOff size={17} /> : <Eye size={17} />}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Confirm Password</label>
-                    <div className="relative">
-                      <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                      <input
-                        type={isRegPasswordVisible ? 'text' : 'password'}
-                        placeholder="Re-enter your password"
-                        value={regConfirmPassword}
-                        onChange={(e) => setRegConfirmPassword(e.target.value)}
-                        required
-                        minLength={6}
-                        autoComplete="new-password"
-                        className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 pl-10 pr-12 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setIsRegPasswordVisible((visible) => !visible)}
-                        aria-label={isRegPasswordVisible ? 'Hide password' : 'Show password'}
-                        aria-pressed={isRegPasswordVisible}
-                        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 transition hover:text-slate-700"
-                      >
-                        {isRegPasswordVisible ? <EyeOff size={17} /> : <Eye size={17} />}
-                      </button>
                     </div>
                   </div>
 
@@ -947,7 +843,7 @@ export default function Account() {
                     disabled={actionLoading}
                     className="w-full rounded-full bg-slate-950 py-3.5 text-sm font-bold text-white transition hover:bg-red-600 focus:ring-4 focus:ring-red-100 disabled:opacity-50 mt-2 shadow-md inline-flex items-center justify-center gap-2"
                   >
-                    {actionLoading ? 'Creating Account...' : 'Register'}
+                    {actionLoading ? 'Sending codes...' : 'Send verification codes'}
                   </button>
                 </form>
               )}
@@ -997,6 +893,7 @@ export default function Account() {
                   {[
                     { id: 'profile', label: 'My Profile', icon: User },
                     { id: 'orders', label: 'Order History', icon: ShoppingBag },
+                    { id: 'bills', label: 'Bill', icon: FileText },
                     { id: 'addresses', label: 'Address Book', icon: MapPin },
                     { id: 'wholesale', label: 'Wholesale & B2B', icon: Building, cond: user.role === 'wholesaler' }
                   ].map(tab => {
@@ -1052,7 +949,7 @@ export default function Account() {
                   Have doubts about product specifications or dynamic orders? Speak directly to our support desk on WhatsApp.
                 </p>
                 <a
-                  href={`https://wa.me/918006033345?text=${encodeURIComponent('Hello IT SAATHI, I need customer support with my account.')}`}
+                  href={`https://wa.me/${contact.whatsapp}?text=${encodeURIComponent('Hello IT SAATHI, I need customer support with my account.')}`}
                   target="_blank"
                   rel="noreferrer"
                   className="mt-4 block text-center rounded-xl bg-white px-4 py-2 text-xs font-black text-slate-950 transition hover:bg-red-600 hover:text-white"
@@ -1084,7 +981,10 @@ export default function Account() {
                 </Link>
               </div>
 
+              {activeTab === 'profile' && overview?.account === (user._id || user.email) &&
+                <ProfileOverview user={user} orders={orders} overview={overview} navigate={setActiveTab} />}
               {/* PROFILE TAB PANEL */}
+              {syncError && <p role="alert" className="mb-3 text-sm text-amber-800">{syncError}</p>}
               {activeTab === 'profile' && (
                 <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
                   <h2 className="text-lg font-black text-slate-900 mb-6 tracking-tight flex items-center gap-2">
@@ -1156,35 +1056,6 @@ export default function Account() {
                       </div>
                     )}
 
-                    <div className="border-t border-slate-100 pt-6 space-y-4">
-                      <h3 className="font-bold text-slate-800 text-sm">Security & Password</h3>
-                      <p className="text-xs text-slate-400">Leave these blank if you do not wish to update your login password.</p>
-                      
-                      <div className="grid gap-6 sm:grid-cols-2">
-                        <div>
-                          <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Current Password</label>
-                          <input
-                            type="password"
-                            placeholder="Required to set new password"
-                            value={currentPassword}
-                            onChange={(e) => setCurrentPassword(e.target.value)}
-                            className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 px-4 outline-none transition focus:border-red-500 focus:bg-white font-medium"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">New Password</label>
-                          <input
-                            type="password"
-                            placeholder="Minimum 6 characters"
-                            value={newPassword}
-                            onChange={(e) => setNewPassword(e.target.value)}
-                            className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 px-4 outline-none transition focus:border-red-500 focus:bg-white font-medium"
-                          />
-                        </div>
-                      </div>
-                    </div>
-
                     <div className="pt-4">
                       <button
                         type="submit"
@@ -1199,6 +1070,32 @@ export default function Account() {
               )}
 
               {/* ORDER HISTORY TAB PANEL */}
+              {activeTab === 'bills' && (
+                <section className="space-y-4 rounded-3xl border border-slate-200 bg-white p-5 sm:p-7">
+                  <h2 className="flex items-center gap-2 text-lg font-black"><FileText size={20} className="text-red-600" />Bill</h2>
+                  {isFetchingOrders ? <p role="status">Loading bills...</p> :
+                    !orders.some(o => o.billName) ? <p className="text-sm text-slate-500">Your bills will appear here once uploaded.</p> :
+                    orders.filter(o => o.billName).map(order => (
+                      <article key={order._id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 p-4">
+                        <div className="min-w-0 [overflow-wrap:anywhere]">
+                          <h3 className="font-bold">{order.billName}</h3>
+                          <p className="text-xs text-slate-500">Order {order.orderId} | {new Date(order.createdAt).toLocaleDateString('en-IN')}</p>
+                        </div>
+                        <button type="button" className="rounded-full bg-red-700 px-4 py-2 text-sm font-bold text-white"
+                          onClick={async () => {
+                            setErrorMsg('')
+                            try {
+                              const res = await apiFetch('/api/orders/' + encodeURIComponent(order._id) + '/bill', {
+                                headers: { Authorization: 'Bearer ' + token }, cache: 'no-store'
+                              })
+                              await downloadOrderBill(res, order)
+                            } catch (err) { setErrorMsg(err.message) }
+                          }}>Download Bill</button>
+                      </article>
+                    ))}
+                </section>
+              )}
+
               {activeTab === 'orders' && (
                 <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
                   <div className="flex items-center justify-between mb-6 flex-wrap gap-4">
@@ -1276,11 +1173,12 @@ export default function Account() {
                               
                               {/* Items List */}
                               <div className="space-y-2 border-b border-slate-100 pb-3">
-                                {order.items.map((itm, i) => (
+                                {billLines(order).map((itm, i) => (
                                   <div key={i} className="flex justify-between items-center text-slate-700">
                                     <div className="flex-1 truncate pr-4">
                                       <span className="font-bold text-slate-900">{itm.name}</span>
                                       <span className="text-slate-400 text-[10px] ml-2">SKU: {itm.sku}</span>
+                                      {itm.gstAmount != null && <p className="text-xs text-slate-600">GST {order.gstRate != null && '(' + storeGstRate(order.gstRate) + '%)'} ₹{Number(itm.gstAmount).toFixed(2)}</p>}
                                     </div>
                                     <div className="text-slate-500">Qty: {itm.qty}</div>
                                     <div className="min-w-[80px] text-right font-bold text-slate-900">₹{(itm.price * itm.qty).toLocaleString('en-IN')}</div>
@@ -1404,6 +1302,22 @@ export default function Account() {
 
                       <div className="grid gap-4 sm:grid-cols-3">
                         <div>
+                          <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Pincode (ZIP)</label>
+                          <input
+                            type="text"
+                            placeholder="6-digit e.g. 263139"
+                            value={pincode}
+                            required
+                            inputMode="numeric"
+                            maxLength={6}
+                            pattern="[0-9]{6}"
+                            title="Enter a valid 6-digit pincode"
+                            onChange={(e) => changePin(e.target.value, pincode, setPincode, setCity, setStateName)}
+                            className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 px-3.5 outline-none focus:border-red-500 focus:bg-white"
+                          />
+                          <PinHint pin={pincode} />
+                        </div>
+                        <div>
                           <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">City</label>
                           <input
                             type="text"
@@ -1427,21 +1341,6 @@ export default function Account() {
                           />
                         </div>
 
-                        <div>
-                          <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Pincode (ZIP)</label>
-                          <input
-                            type="text"
-                            placeholder="6-digit e.g. 263139"
-                            value={pincode}
-                            required
-                            inputMode="numeric"
-                            maxLength={6}
-                            pattern="[0-9]{6}"
-                            title="Enter a valid 6-digit pincode"
-                            onChange={(e) => setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                            className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2.5 px-3.5 outline-none focus:border-red-500 focus:bg-white"
-                          />
-                        </div>
                       </div>
 
                       <div className="flex items-center gap-2 py-1">
@@ -1485,7 +1384,7 @@ export default function Account() {
                         Your wholesale trading request for <span className="font-bold text-slate-900">{user.companyName}</span> (GSTIN: <span className="font-mono bg-white px-1.5 py-0.5 rounded border text-[11px] font-bold">{user.gstin}</span>) has been saved in our directory. Our administrators are validating tax records to authorize wholesale prices.
                       </p>
                       <p className="text-xs text-amber-700/90">
-                        In the meantime, you can browse retail products or contact support directly on WhatsApp at <span className="font-bold text-slate-950">+91 80060 33345</span> to expedite approval.
+                        In the meantime, you can browse retail products or contact support directly on WhatsApp at <span className="font-bold text-slate-950">{contact.phone}</span> to expedite approval.
                       </p>
                     </div>
                   ) : (

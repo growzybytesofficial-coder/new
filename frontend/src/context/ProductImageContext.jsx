@@ -19,7 +19,14 @@ export function ProductImageProvider({ children }) {
   }
 
   useEffect(() => {
-    fetchProductImages()
+    const refresh = () => { if (!document.hidden) fetchProductImages() }
+    refresh()
+    const timer = window.setInterval(refresh, 30000)
+    window.addEventListener('focus', refresh)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+    }
   }, [])
 
   return (

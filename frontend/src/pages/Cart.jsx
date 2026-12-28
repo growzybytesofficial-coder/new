@@ -1,3 +1,13 @@
+import DeliveryLocation from '../components/DeliveryLocation'
+import { changePin, lookupPin } from '../../../shared/pincode.mjs'
+import { billingText, readBilling } from '../../../shared/billing.mjs'
+import PinHint from '../../../shared/PinHint.jsx'
+import OrderNotice from '../components/OrderNotice'
+import { MIN_ORDER } from '../../../shared/orderPolicy.mjs'
+import { billLines, storeGstRate } from '../../../shared/invoiceTax.mjs'
+import { inclusiveOrderItems, orderTaxRows } from '../../../shared/invoiceTax.mjs'
+import { useStoreContact } from '../context/StoreContentContext.jsx'
+import { formatPriceAmount } from '../../../shared/price.mjs';
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { 
@@ -26,12 +36,16 @@ import {
   Gift
 } from 'lucide-react'
 import { useCart } from '../context/CartContext'
-import { useToast } from '../context/ToastContext'
-import { useProductImages } from '../context/ProductImageContext'
+import CartProductImage from '../components/CartProductImage'
+import CartSuggestions from '../components/CartSuggestions'
 import { useStoreContent } from '../context/StoreContentContext'
 import { apiFetch } from '../utils/api.js'
-import { AUTH_STATE_EVENT_NAME } from '../data/liveProducts.js'
+import { AUTH_STATE_EVENT_NAME, PRODUCT_SYNC_EVENT_NAME } from '../data/liveProducts.js'
 import confetti from 'canvas-confetti'
+import BillButton from '../components/BillButton'
+
+const dispatchInput = 'mt-1.5 block w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-sm font-normal text-slate-900 outline-none focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100'
+const validPhone = value => /^[0-9]{10,15}$/.test(value.replace(/[^0-9]/g, ''))
 
 const loadRazorpayCheckout = () => new Promise((resolve, reject) => {
   if (window.Razorpay) {
@@ -47,23 +61,16 @@ const loadRazorpayCheckout = () => new Promise((resolve, reject) => {
 })
 
 export default function Cart() {
+  const contact = useStoreContact()
   const navigate = useNavigate()
-  const { cartItems, updateQty, removeFromCart, clearCart } = useCart()
-  const { productImages } = useProductImages()
+  const { availableItems: cartItems, unavailableItems, stockStatus, updateQty, removeFromCart, removePurchased } = useCart()
+  const refreshStock = () => window.dispatchEvent(new Event(PRODUCT_SYNC_EVENT_NAME))
   const { content } = useStoreContent()
-  const { addToast } = useToast()
 
   // Form states
-  const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
-  const [phone, setPhone] = useState('')
-  const [alternatePhone, setAlternatePhone] = useState('')
-  const [address, setAddress] = useState('')
-  const [nearestLandmark, setNearestLandmark] = useState('')
-  const [shippingArea, setShippingArea] = useState('')
-  const [shippingState, setShippingState] = useState('')
-  const [shippingPincode, setShippingPincode] = useState('')
-  const [paymentMethod, setPaymentMethod] = useState('COD')
+  const codEnabled = content?.settings?.codEnabled !== false
+  const [selectedMethod, setPaymentMethod] = useState('COD')
+  const paymentMethod = !codEnabled && selectedMethod === 'COD' ? 'UPI' : selectedMethod
   const [gstNumber, setGstNumber] = useState('')
   const [companyName, setCompanyName] = useState('')
   const [includeGstInvoice, setIncludeGstInvoice] = useState(false)
@@ -86,7 +93,116 @@ export default function Cart() {
     }
   }, [])
 
+  const [dispatchProfile, setDispatchProfile] = useState(null)
+  const [draft, setDraft] = useState({})
+  const [newShipping, setNewShipping] = useState({})
+  const [contactDraft, setContactDraft] = useState({})
+  const [editing, setEditing] = useState(false)
+  const [differentShipping, setDifferentShipping] = useState(false)
+  const [contactOpen, setContactOpen] = useState(false)
+  const [savingAddress, setSavingAddress] = useState(false)
+  const [addressMessage, setAddressMessage] = useState('')
+  const [selectedAddress, setSelectedAddress] = useState(null)
+  const [differentBilling, setDifferentBilling] = useState(false)
+  const [billing, setBilling] = useState({})
+  const updateBilling = (key, value) => setBilling(old => ({ ...old, [key]: value }))
+
+  useEffect(() => {
+    setDraft({})
+    setContactDraft({})
+    setNewShipping({})
+    setDifferentShipping(false)
+    setDifferentBilling(false)
+    setBilling({})
+    setEditing(false)
+    setDispatchProfile(null)
+    setContactOpen(false)
+    setSelectedAddress(null)
+    setAddressMessage('')
+    if (!token) return
+    let active = true
+    apiFetch('/api/auth/me', { headers: { Authorization: 'Bearer ' + token } })
+      .then(async response => {
+        if (!response.ok) throw new Error()
+        const { user } = await response.json()
+        if (!user) throw new Error()
+        if (active) setDispatchProfile({ token, user })
+      })
+      .catch(() => {
+        if (active) setDispatchProfile({ token, user: null })
+      })
+    return () => { active = false }
+  }, [token])
+
+  const profile = dispatchProfile?.token === token ? dispatchProfile.user : null
+  const addresses = Array.isArray(profile?.addresses) ? profile.addresses.filter(Boolean) : []
+  // Older profiles may have multiple defaults after adding a new address.
+  const usable = addresses.filter(a => String(a.street || a.address || '').trim())
+  const complete = usable.filter(a => /^\d{6}$/.test(String(a.zipCode || a.pincode || '').trim()) &&
+    (a.state || lookupPin(a.zipCode || a.pincode)))
+  const choices = complete.length ? complete : usable
+  const saved = usable[selectedAddress] || choices.filter(a => a.isDefault).at(-1) || choices[0] || addresses[0] || {}
+  const clean = value => String(value ?? '').trim()
+  const savedPin = clean(saved.zipCode || saved.pincode)
+  const savedPlace = lookupPin(savedPin)
+  const city = clean(saved.city) || savedPlace?.city || ''
+  const area = clean(saved.area) || city
+  const street = clean(saved.street || saved.address)
+  const { name, email, phone, alternatePhone, address, nearestLandmark,
+    shippingArea, shippingCity, shippingState, shippingPincode } = {
+    name: clean(profile?.name),
+    phone: clean(saved.phone) || clean(profile?.phone),
+    alternatePhone: clean(saved.alternatePhone || profile?.alternatePhone),
+    address: street,
+    shippingCity: city,
+    nearestLandmark: clean(saved.nearestLandmark || saved.landmark),
+    shippingArea: area,
+    shippingState: clean(saved.state) || savedPlace?.state || '',
+    shippingPincode: savedPin,
+    ...(differentShipping ? { address: '', nearestLandmark: '', shippingCity: '', shippingArea: '', shippingState: '', shippingPincode: '', ...newShipping } : draft),
+    ...contactDraft,
+    email: clean(profile?.email) || contactDraft.email || '',
+  }
+  const changeDispatch = (key, value) => {
+    setAddressMessage('')
+    const contactField = ['name', 'phone', 'alternatePhone', 'email'].includes(key)
+    if (!contactField) setEditing(true)
+    const update = contactField ? setContactDraft : differentShipping ? setNewShipping : setDraft
+    update(previous => ({ ...previous, [key]: value }))
+  }
+  const loadingProfile = token && dispatchProfile?.token !== token
+  const contactValid = Boolean(profile && name.trim() && email && validPhone(phone) && (!alternatePhone || validPhone(alternatePhone)))
+  const showSummary = profile && !editing && address && shippingCity && shippingArea && shippingState && /^[0-9]{6}$/.test(shippingPincode)
+
+  const saveDeliveryAddress = async () => {
+    if (!contactValid || !address.trim() || !shippingCity.trim() || !shippingState.trim() || !shippingArea.trim() ||
+      !/^\d{6}$/.test(shippingPincode) || !/^\d{10,15}$/.test(phone.replace(/\D/g, ''))) {
+      setAddressMessage('Complete your delivery address, PIN and mobile number first.')
+      return
+    }
+    setSavingAddress(true)
+    try {
+      const entry = { street: address.trim(), city: shippingCity.trim(), state: shippingState.trim(),
+        zipCode: shippingPincode, area: shippingArea.trim(), nearestLandmark, phone, alternatePhone, isDefault: true }
+      const response = await apiFetch('/api/auth/profile', {
+        method: 'PUT', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ addresses: [...addresses, entry] })
+      })
+      const data = await response.json()
+      if (!response.ok || !data.user) throw new Error()
+      setDispatchProfile({ token, user: data.user })
+      setDraft({})
+      setEditing(false)
+      setAddressMessage('Delivery address saved to your profile.')
+    } catch {
+      setAddressMessage('Address could not be saved. You can still use it for this order.')
+    } finally {
+      setSavingAddress(false)
+    }
+  }
+
   // Coupon state
+  const [couponError, setCouponError] = useState('')
   const [couponCode, setCouponCode] = useState('')
   const [appliedCoupon, setAppliedCoupon] = useState(null)
   const [isApplyingCoupon, setIsApplyingCoupon] = useState(false)
@@ -97,7 +213,17 @@ export default function Cart() {
   const [errorMsg, setErrorMsg] = useState('')
 
   // Calculate prices
-  const subtotal = cartItems.reduce((sum, item) => sum + (Number(item.price) * item.qty), 0)
+  const subtotal = cartItems.reduce((sum, item) => sum + Math.round(item.lineTotal * 100), 0) / 100
+  const productCashback = cartItems.reduce((summary, item) => {
+    return {
+      hasProductCashback: summary.hasProductCashback || item.hasProductCashback,
+      reward: summary.reward + item.instantCashback,
+    }
+  }, { hasProductCashback: false, reward: 0 })
+  const expectedCashback = productCashback.hasProductCashback
+    ? 0
+    : cashbackPerDeliveredOrder
+  const canCheckout = subtotal >= MIN_ORDER && cartItems.length > 0 && cartItems.length <= 100 && stockStatus === 'ready'
   const couponEligible = !appliedCoupon || subtotal >= appliedCoupon.minPurchase
   const couponDiscount = appliedCoupon && couponEligible
     ? Math.min(subtotal, appliedCoupon.discountType === 'percentage'
@@ -105,12 +231,10 @@ export default function Cart() {
       : appliedCoupon.discountAmount)
     : 0
   const discountedSubtotal = Math.max(0, subtotal - couponDiscount)
-  const configuredGstRate = Number(content?.settings?.gstRate ?? 18)
-  const gstRate = Number.isFinite(configuredGstRate) && configuredGstRate >= 0 && configuredGstRate <= 100
-    ? configuredGstRate
-    : 18
-  const gstAmount = Math.round(discountedSubtotal * gstRate / 100)
-  const grandTotal = discountedSubtotal + gstAmount
+  const gstRate = storeGstRate(content?.settings?.gstRate)
+  const billItems = inclusiveOrderItems(cartItems, couponDiscount, gstRate, content?.settings)
+  const includedTaxes = orderTaxRows(billItems, gstRate, shippingState, content?.settings)
+  const grandTotal = Math.round(discountedSubtotal * 100) / 100
   const walletAppliedPreview = useWallet ? Math.min(walletBalance, grandTotal) : 0
   const payablePreview = Math.max(0, grandTotal - walletAppliedPreview)
 
@@ -131,10 +255,16 @@ export default function Cart() {
   }, [])
 
   useEffect(() => {
-    if (!token) return
+    setWalletBalance(0)
+    setCashbackPerDeliveredOrder(0)
+    setWalletError('')
+    setIsLoadingWallet(false)
+    if (!token) {
+      setUseWallet(false)
+      return
+    }
     let active = true
     setIsLoadingWallet(true)
-    setWalletError('')
 
     apiFetch('/api/wallet', {
       headers: { Authorization: `Bearer ${token}` },
@@ -150,7 +280,10 @@ export default function Cart() {
         }
       })
       .catch((error) => {
-        if (active) setWalletError(error.message || 'Wallet balance could not be loaded.')
+        if (active) {
+          setUseWallet(false)
+          setWalletError(error.message || 'Wallet balance could not be loaded.')
+        }
       })
       .finally(() => {
         if (active) setIsLoadingWallet(false)
@@ -164,16 +297,8 @@ export default function Cart() {
   const handleApplyCoupon = async (e) => {
     e.preventDefault()
     const code = couponCode.trim().toUpperCase()
-    if (!code) {
-      addToast({
-        title: 'Enter a Coupon Code',
-        message: 'Please enter a code configured by the store.',
-        type: 'error',
-      })
-      return
-    }
-
-    setAppliedCoupon(null)
+    if (!code || isApplyingCoupon || appliedCoupon) return
+    setCouponError('')
     setIsApplyingCoupon(true)
     try {
       const response = await apiFetch('/api/coupons/validate', {
@@ -186,11 +311,7 @@ export default function Cart() {
         throw new Error(payload.message || `Coupon validation failed (${response.status})`)
       }
       if (!payload.valid || !payload.coupon) {
-        addToast({
-          title: 'Coupon Not Available',
-          message: payload.message || 'This coupon is invalid or does not meet its conditions.',
-          type: 'error',
-        })
+        setCouponError(payload.message || 'This coupon is invalid or does not meet its conditions.')
         return
       }
 
@@ -205,17 +326,8 @@ export default function Cart() {
         minPurchase: Number(coupon.minPurchase) || 0,
         label,
       })
-      addToast({
-        title: 'Coupon Applied!',
-        message: `${label} applied to your order.`,
-        type: 'success',
-      })
     } catch (error) {
-      addToast({
-        title: 'Coupon Validation Failed',
-        message: error.message || 'Unable to validate this coupon right now.',
-        type: 'error',
-      })
+      setCouponError(error.message || 'Unable to validate this coupon right now.')
     } finally {
       setIsApplyingCoupon(false)
     }
@@ -231,21 +343,25 @@ export default function Cart() {
       return
     }
 
+    if (!canCheckout || isLoadingWallet || loadingProfile || savingAddress || isSubmitting) return
     const alternateDigits = alternatePhone.replace(/\D/g, '')
-    if (!name.trim() || !email.trim() || !phone.trim() || !address.trim() || !shippingArea.trim() || !shippingState.trim() || !/^\d{6}$/.test(shippingPincode) || (alternateDigits && (alternateDigits.length < 10 || alternateDigits.length > 15))) {
+    if (!name.trim() || !email.trim() || !validPhone(phone) || !address.trim() || !shippingCity.trim() || !shippingArea.trim() || !shippingState.trim() || !/^\d{6}$/.test(shippingPincode) || (alternatePhone && (alternateDigits.length < 10 || alternateDigits.length > 15))) {
       setErrorMsg('Please fill in all mandatory checkout fields.')
       return
     }
 
+    if (unavailableItems.length && !window.confirm('Place this order with available products only? Excluded items will stay in your cart.')) return
     setIsSubmitting(true)
 
     try {
       const orderData = {
+        billingAddress: differentBilling ? readBilling(billing) : null,
         customerName: name,
         customerEmail: email,
         customerPhone: phone,
         alternatePhone,
-        shippingAddress: address,
+        shippingAddress: shippingCity && !address.toLowerCase().includes(shippingCity.trim().toLowerCase())
+          ? address.trim() + ', ' + shippingCity.trim() : address,
         nearestLandmark,
         shippingArea,
         shippingState,
@@ -282,6 +398,7 @@ export default function Cart() {
         })
         const checkoutData = await checkoutResponse.json()
         if (!checkoutResponse.ok || !checkoutData.success || !checkoutData.payment) {
+          if (checkoutResponse.status === 409) refreshStock()
           setErrorMsg(checkoutData.message || 'Razorpay checkout could not be started.')
           return
         }
@@ -348,7 +465,7 @@ export default function Cart() {
                   return
                 }
                 setPlacedOrder(verification.order)
-                clearCart()
+                removePurchased(cartItems)
                 try {
                   confetti({ particleCount: 80, spread: 90, origin: { y: 0.6 } })
                 } catch {}
@@ -397,7 +514,7 @@ export default function Cart() {
 
       if (res.ok && data.success && data.order) {
         setPlacedOrder(data.order)
-        clearCart()
+        removePurchased(cartItems)
         try {
           confetti({
             particleCount: 80,
@@ -406,11 +523,12 @@ export default function Cart() {
           })
         } catch {}
       } else {
+        if (res.status === 409) refreshStock()
         setErrorMsg(data.message || `The order could not be saved (HTTP ${res.status}). Your cart is still available; please try again.`)
       }
     } catch (err) {
       console.error('Order submission failed:', err)
-      setErrorMsg('We could not reach the order service. Your cart is still available; please try again.')
+      setErrorMsg(err.statusCode === 400 ? err.message : 'We could not reach the order service. Your cart is still available; please try again.')
     } finally {
       setIsSubmitting(false)
     }
@@ -422,7 +540,7 @@ export default function Cart() {
     const walletUsed = Number(placedOrder.walletUsed) || 0
     const walletNote = walletUsed > 0 ? ' after wallet redemption' : ''
     const whatsappMsg = `Hello IT SAATHI, I have placed an order with Order ID ${placedOrder.orderId} for ₹${payableAmount.toLocaleString('en-IN')}${walletNote}. Please confirm dispatch details.`
-    const whatsappUrl = `https://wa.me/918006033345?text=${encodeURIComponent(whatsappMsg)}`
+    const whatsappUrl = `https://wa.me/${contact.whatsapp}?text=${encodeURIComponent(whatsappMsg)}`
 
     return (
       <div className="section-gap min-h-[70vh] flex items-center justify-center">
@@ -440,6 +558,10 @@ export default function Cart() {
               <div>
                 <span className="text-[10px] uppercase tracking-widest text-slate-500 font-bold">Order Reference</span>
                 <h3 className="text-xl font-black tracking-tight text-red-700">{placedOrder.orderId}</h3>
+                {placedOrder.gstRate != null && placedOrder.items?.every(item => item.gstAmount != null) && (
+                  <p className="mt-2 text-sm font-semibold">GST ({storeGstRate(placedOrder.gstRate)}%) ₹{billLines(placedOrder).reduce((sum, item) => sum + Number(item.gstAmount), 0).toFixed(2)}</p>
+                )}
+                <BillButton order={placedOrder} settings={content?.settings} />
               </div>
               <div className="text-right">
                 {walletUsed > 0 && (
@@ -493,6 +615,7 @@ export default function Cart() {
                   <p className="mt-2 text-slate-500 italic">{placedOrder.shippingAddress}</p>
                   {placedOrder.nearestLandmark && <p className="text-slate-500">Landmark: {placedOrder.nearestLandmark}</p>}
                   <p className="text-slate-500">{[placedOrder.shippingArea, placedOrder.shippingState, placedOrder.shippingPincode].filter(Boolean).join(', ')}</p>
+                  {placedOrder.billingAddress && <p>Bill to · {billingText(placedOrder.billingAddress)}</p>}
                 </div>
                 <div>
                   <h4 className="font-bold text-slate-800">Billing & Payment</h4>
@@ -578,7 +701,7 @@ export default function Cart() {
   }
 
   // Render empty cart state
-  if (cartItems.length === 0) {
+  if (!cartItems.length && !unavailableItems.length) {
     return (
       <section className="section-gap">
         <div className="container-main max-w-lg text-center py-16">
@@ -616,28 +739,60 @@ export default function Cart() {
           <p className="text-slate-500 text-xs sm:text-sm mt-1">Review your hardware items, apply wholesale discount coupons, and enter delivery information.</p>
         </div>
 
+        <OrderNotice subtotal={subtotal} />
+        {stockStatus !== 'ready' && (
+          <div role="status" className="mb-4 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900">
+            {stockStatus === 'loading' ? 'Checking current stock...' : 'Stock could not be checked. Your cart is saved.'}
+            {stockStatus === 'error' && <button className="ml-3 font-bold underline" onClick={refreshStock}>Retry</button>}
+          </div>
+        )}
+        {unavailableItems.length > 0 && stockStatus === 'ready' && (
+          <section className="mb-6 rounded-3xl border border-amber-200 bg-amber-50 p-4 sm:p-6">
+            <h2 className="font-black text-amber-950">Not included in this order ({unavailableItems.length})</h2>
+            <p className="mt-1 text-sm text-amber-900">These products stay in your cart. Only available items count toward the total.</p>
+            <ul className="mt-3 divide-y divide-amber-200">
+              {unavailableItems.map(item => (
+                <li key={item.slug} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                  <div className="min-w-0 flex-[1_1_220px]">
+                    <p className="font-bold break-words">{item.name}</p>
+                    <p className="text-xs text-slate-600">{item.sku} &middot; Requested: {item.qty}</p>
+                    <p className="mt-1 font-bold text-red-700">{item.reason}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    {!item.unlisted && Number(item.stock) > 0 && Number(item.qty) > Number(item.stock) && (
+                      <button className="rounded-xl bg-slate-900 px-4 py-3 font-bold text-white"
+                        onClick={() => updateQty(item.slug, Number(item.stock))}>Use {item.stock} available</button>
+                    )}
+                    <button onClick={() => removeFromCart(item.slug)} aria-label={`Remove ${item.name}`}
+                      className="rounded-xl border border-amber-300 bg-white px-3 py-3 font-bold">Remove</button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {!cartItems.length && stockStatus === 'ready' && (
+          <div className="rounded-2xl bg-white p-6 text-center">
+            <h2 className="mb-4 font-bold">No products are ready for checkout.</h2>
+            <Link to="/shop" className="btn-primary">Continue shopping</Link>
+          </div>
+        )}
+        {cartItems.length > 100 && <p role="alert" className="mb-4 text-red-700">Checkout supports up to 100 different products per order. Please split your order.</p>}
         {/* Cart Columns */}
-        <div className="grid gap-10 lg:grid-cols-3">
+        <div className={cartItems.length ? "grid grid-cols-1 gap-10 lg:grid-cols-3" : "hidden"}>
           {/* Left Column: Cart items */}
           <div className="lg:col-span-2 space-y-4">
-            {cartItems.map((item) => {
-              const imageSrc = productImages[item.slug] || 'https://images.unsplash.com/photo-1598450847827-7a7be5258086?w=400'
+            <h2 className="font-black text-slate-900">Available products ({cartItems.length})</h2>
+            {billItems.map((item) => {
               return (
                 <div 
                   key={item.slug} 
                   className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between rounded-3xl border border-slate-200 bg-white p-5 shadow-sm hover:shadow-md transition-shadow duration-300"
                 >
                   {/* Product Details Section */}
-                  <div className="flex gap-4 items-center">
+                  <div className="flex min-w-0 gap-4 items-center [overflow-wrap:anywhere]">
                     <div className="h-20 w-20 flex-shrink-0 overflow-hidden rounded-2xl border border-slate-100 bg-slate-50 p-2 flex items-center justify-center">
-                      <img 
-                        src={imageSrc} 
-                        alt={item.name} 
-                        className="max-h-full max-w-full object-contain"
-                        onError={(e) => {
-                          e.target.src = 'https://images.unsplash.com/photo-1598450847827-7a7be5258086?w=400'
-                        }}
-                      />
+                      <CartProductImage item={item} />
                     </div>
                     <div>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{item.category}</span>
@@ -645,12 +800,17 @@ export default function Cart() {
                         <Link to={`/product/${item.slug}`}>{item.name}</Link>
                       </h3>
                       {item.sku && <p className="text-xs text-slate-500 mt-0.5">SKU: {item.sku}</p>}
-                      <p className="text-sm font-bold text-red-600 mt-1">₹{Number(item.price).toLocaleString('en-IN')}</p>
+                      <p className="text-sm font-bold text-red-600 mt-1">₹{formatPriceAmount(Number(item.price))}</p>
+                      {item.hasProductCashback && item.instantCashback > 0 && (
+                        <p className="mt-1 text-[11px] font-semibold text-emerald-700">
+                          ₹{formatPriceAmount(item.grossAmount)} − ₹{formatPriceAmount(item.instantCashback)} instant cashback
+                        </p>
+                      )}
                     </div>
                   </div>
 
                   {/* Quantity and Actions */}
-                  <div className="flex items-center justify-between w-full sm:w-auto gap-6 border-t border-slate-100 pt-4 sm:border-0 sm:pt-0">
+                  <div className="flex flex-wrap items-center justify-between w-full sm:w-auto gap-2 border-t border-slate-100 pt-4 sm:border-0 sm:pt-0">
                     <div className="flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-full p-1">
                       <button 
                         onClick={() => updateQty(item.slug, item.qty - 1)}
@@ -668,7 +828,7 @@ export default function Cart() {
                           const value = e.target.value
                           if (/^[1-9]\d*$/.test(value)) updateQty(item.slug, Number(value))
                         }}
-                        className="w-10 bg-transparent text-center text-sm font-bold text-slate-800 outline-none"
+                        className="w-16 bg-transparent text-center text-sm font-bold text-slate-800 outline-none"
                         aria-label={`Quantity for ${item.name}`}
                       />
                       <button 
@@ -681,7 +841,9 @@ export default function Cart() {
                     </div>
 
                     <div className="text-right min-w-[100px]">
-                      <p className="text-sm font-bold text-slate-900">₹{(Number(item.price) * item.qty).toLocaleString('en-IN')}</p>
+                      <p className="text-sm font-bold text-slate-900">₹{formatPriceAmount(item.lineTotal)}</p>
+                      <p className="mt-1 text-xs font-semibold text-slate-600">Included GST ({gstRate}%) ₹{item.gstAmount.toFixed(2)}</p>
+                      <p className="text-xs font-bold text-slate-900">Incl. GST ₹{formatPriceAmount(item.totalWithTax)}</p>
                       <button 
                         onClick={() => removeFromCart(item.slug)}
                         className="mt-1 text-xs inline-flex items-center gap-1 text-slate-400 hover:text-red-600 transition font-medium"
@@ -701,31 +863,44 @@ export default function Cart() {
                 <Tag size={15} className="text-red-600" />
                 <span>Have a Discount or Wholesale Voucher?</span>
               </div>
-              <form onSubmit={handleApplyCoupon} className="flex gap-2">
-                <input
-                  type="text"
-                  value={couponCode}
-                  onChange={(e) => setCouponCode(e.target.value)}
-                  placeholder="Enter code (e.g. ITSAATHI10 or BULK15)"
-                  className="flex-1 rounded-2xl border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-bold uppercase tracking-wider text-slate-800 outline-none focus:border-red-600 focus:bg-white"
-                />
-                <button type="submit" disabled={isApplyingCoupon} className="btn-secondary py-2 px-5 text-xs font-bold rounded-2xl disabled:opacity-60">
-                  {isApplyingCoupon ? 'Checking...' : 'Apply Code'}
-                </button>
-              </form>
+              {!appliedCoupon && (
+                <form onSubmit={handleApplyCoupon} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={couponCode}
+                    disabled={isApplyingCoupon}
+                    aria-label="Coupon code"
+                    aria-invalid={!!couponError}
+                    aria-describedby={couponError ? 'coupon-error' : undefined}
+                    onChange={(e) => {
+                      setCouponCode(e.target.value)
+                      setCouponError('')
+                    }}
+                    placeholder="Coupon code"
+                    className="min-w-0 flex-1 rounded-2xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold uppercase tracking-wider text-slate-800 outline-none focus:border-red-600 focus:bg-white"
+                  />
+                  <button type="submit" disabled={isApplyingCoupon || !couponCode.trim()} className="btn-secondary whitespace-nowrap shrink-0 py-2 px-3 text-xs font-bold rounded-2xl disabled:opacity-60">
+                    {isApplyingCoupon ? 'Checking...' : 'Apply Code'}
+                  </button>
+                </form>
+              )}
+              {couponError && (
+                <p role="alert" id="coupon-error" className="break-words text-xs font-semibold text-red-700">{couponError}</p>
+              )}
               {appliedCoupon && (
-                <div className="flex items-center justify-between p-2.5 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-bold">
+                <div role="status" className="flex items-center justify-between gap-2 [overflow-wrap:anywhere] p-2.5 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-bold">
                   <span>
                     {couponEligible
                       ? `✓ ${appliedCoupon.label} (${appliedCoupon.code})`
                       : `Add ₹${(appliedCoupon.minPurchase - subtotal).toLocaleString('en-IN')} to use ${appliedCoupon.code}`}
                   </span>
-                  <button onClick={() => setAppliedCoupon(null)} className="text-emerald-900 hover:underline">
+                  <button type="button" onClick={() => { setAppliedCoupon(null); setCouponCode('') }} className="text-emerald-900 hover:underline">
                     Remove
                   </button>
                 </div>
               )}
             </div>
+            <CartSuggestions />
           </div>
 
           {/* Right Column: Checkout Form & Total */}
@@ -733,8 +908,12 @@ export default function Cart() {
             {/* Price breakdown */}
             <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
               <h3 className="text-lg font-black text-slate-900 mb-4 tracking-tight">Order Summary</h3>
-              
+              <BillButton items={billItems} wallet={walletAppliedPreview} total={grandTotal} rate={gstRate} shippingState={shippingState} settings={content?.settings} />
               <div className="space-y-3 text-sm">
+                {productCashback.reward > 0 && <>
+                  <div className="flex justify-between">Before cashback <span>₹{formatPriceAmount(subtotal + productCashback.reward)}</span></div>
+                  <div className="flex justify-between text-emerald-700">Instant cashback <span>−₹{formatPriceAmount(productCashback.reward)}</span></div>
+                </>}
                 <div className="flex justify-between text-slate-500">
                   <span>Subtotal ({cartItems.reduce((acc, i) => acc + i.qty, 0)} items)</span>
                   <span className="font-semibold text-slate-800">₹{subtotal.toLocaleString('en-IN')}</span>
@@ -749,10 +928,15 @@ export default function Cart() {
                   <span>Delivery / Dispatch</span>
                   <span className="font-bold text-emerald-600">FREE</span>
                 </div>
-                <div className="flex justify-between text-slate-500">
-                  <span>GST ({gstRate}% input credit eligible)</span>
-                  <span className="font-semibold text-slate-800">₹{gstAmount.toLocaleString('en-IN')}</span>
-                </div>
+                {includedTaxes.map(row => (
+                  <div key={row.label} className="flex justify-between text-slate-500">
+                    <span>{row.label} included</span>
+                    <span className="font-semibold text-slate-800">₹{row.amount.toFixed(2)}</span>
+                  </div>
+                ))}
+                {gstRate > 0 && includedTaxes[0].label.startsWith('GST') && (
+                  <p className="text-xs text-slate-500">Enter your delivery state for the GST breakdown.</p>
+                )}
                 
                 {walletAppliedPreview > 0 && (
                   <>
@@ -815,10 +999,10 @@ export default function Cart() {
                             Enter the same email address used by your signed-in account.
                           </p>
                         )}
-                        {cashbackPerDeliveredOrder > 0 && (
+                        {expectedCashback > 0 && (
                           <p className="mt-3 flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700">
                             <Gift size={13} />
-                            Earn ₹{cashbackPerDeliveredOrder.toLocaleString('en-IN')} after delivery.
+                            Earn ₹{expectedCashback.toLocaleString('en-IN')} cashback after delivery.
                           </p>
                         )}
                         <Link to="/wallet" className="mt-2 inline-flex text-[11px] font-bold text-emerald-700 hover:underline">
@@ -835,6 +1019,7 @@ export default function Cart() {
             <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-md">
               <h3 className="text-lg font-black text-slate-900 mb-4 tracking-tight">Dispatch Information</h3>
 
+              {unavailableItems.length > 0 && <p className="mb-3 text-sm font-semibold text-amber-800">{unavailableItems.length} unavailable product(s) excluded from checkout.</p>}
               {!token && (
                 <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs font-semibold text-amber-900">
                   Sign in is required to place an order. Your cart will be kept.
@@ -850,137 +1035,126 @@ export default function Cart() {
               )}
 
               <form onSubmit={handleCheckout} className="space-y-4 text-sm">
-                {/* Full Name */}
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Full Name</label>
-                  <div className="relative">
-                    <User className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                    <input 
-                      type="text" 
-                      placeholder="e.g. Rahul Sharma"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      required
-                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium text-xs"
-                    />
+                {token && (loadingProfile ? <p role="status">Loading your delivery details…</p> :
+                <fieldset disabled={savingAddress || isSubmitting} className="min-w-0 space-y-5">
+                  {!profile && <p role="status" className="text-xs text-amber-800">Profile unavailable. Enter your registered email and delivery details below.</p>}
+                  <section className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="flex items-center gap-2 font-bold"><User size={17} className="text-red-600" /> Contact details</h4>
+                      {contactValid && <button type="button" className="px-1 py-2 text-xs font-bold text-red-700" onClick={() => setContactOpen(!contactOpen)}>
+                        {contactOpen ? 'Done' : 'Edit contact'}
+                      </button>}
+                    </div>
+                    {contactValid && !contactOpen ?
+                      <div className="space-y-1.5 rounded-2xl bg-slate-50 p-4 text-xs text-slate-600">
+                        <strong className="block break-words text-sm text-slate-900">{name}</strong>
+                        <p className="flex items-center gap-2 break-all"><Mail size={14} className="shrink-0" />{email}</p>
+                        <p className="flex items-center gap-2"><Phone size={14} className="shrink-0" />{[phone, alternatePhone].filter(Boolean).join(' / ')}</p>
+                      </div> :
+                      <div className="space-y-3">
+                        {[
+                          ['name', 'Full name', 'text', 'name'],
+                          ['email', profile?.email ? 'Registered email' : 'Email address', 'email', 'email'],
+                          ['phone', 'Phone number', 'tel', 'tel'],
+                          ['alternatePhone', 'Alternative number (optional)', 'tel', 'off']
+                        ].map(([key, label, type, autofill]) => (
+                          <label key={key} className="block text-xs font-semibold text-slate-700">{label}
+                            <input className={dispatchInput} type={type} autoComplete={autofill}
+                              readOnly={key === 'email' && Boolean(profile?.email)} required={key !== 'alternatePhone'}
+                              value={{ name, email, phone, alternatePhone }[key]}
+                              maxLength={type === 'tel' ? 18 : 150}
+                              onChange={e => {
+                                setContactOpen(true)
+                                changeDispatch(key, type === 'tel' ? e.target.value.replace(/[^\d+\s()-]/g, '') : e.target.value)
+                              }} />
+                          </label>
+                        ))}
+                        {(!validPhone(phone) && phone || alternatePhone && !validPhone(alternatePhone)) &&
+                          <p className="text-xs text-red-700">Use 10 to 15 digits for each phone number.</p>}
+                      </div>}
+                  </section>
+
+                  <section className="space-y-3 border-t border-slate-100 pt-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="flex items-center gap-2 font-bold"><MapPin size={17} className="text-red-600" /> Shipping address</h4>
+                      {showSummary && <button type="button" onClick={() => setEditing(true)} className="px-1 py-2 text-xs font-bold text-red-700">Edit address</button>}
+                    </div>
+                    {usable.length > 1 && !differentShipping && <label className="block text-xs font-semibold">Address book
+                      <select className={dispatchInput} value={usable.indexOf(saved)}
+                        onChange={e => { setSelectedAddress(Number(e.target.value)); setDraft({}); setEditing(false); setAddressMessage('') }}>
+                        {usable.map((a, i) => <option key={i} value={i}>{[a.street || a.address, a.city, a.zipCode || a.pincode].filter(Boolean).join(', ')}</option>)}
+                      </select>
+                    </label>}
+                    {showSummary ? <div className="rounded-2xl border border-slate-200 p-4 text-sm leading-5">
+                      <p className="break-words font-semibold">{address}</p>
+                      {nearestLandmark && <p className="break-words text-xs text-slate-600">{nearestLandmark}</p>}
+                      <p className="break-words text-slate-600">{[shippingArea !== shippingCity && shippingArea, shippingCity, shippingState].filter(Boolean).join(', ')} · {shippingPincode}</p>
+                      <DeliveryLocation compact pin={shippingPincode} city={shippingCity} state={shippingState} token={token} payment={paymentMethod} />
+                    </div> : <>
+                      <label className="block text-xs font-semibold text-slate-700">House / shop number and street *
+                        <textarea className={dispatchInput} required rows={2} autoComplete="shipping street-address"
+                          placeholder="House / shop number and street" value={address} maxLength={500}
+                          onChange={e => changeDispatch('address', e.target.value)} />
+                      </label>
+                      <label className="block text-xs font-semibold text-slate-700">Area / locality *
+                        <input className={dispatchInput} required maxLength={150} autoComplete="shipping address-level3" placeholder="Area / locality"
+                          value={shippingArea} onChange={e => changeDispatch('shippingArea', e.target.value)} />
+                      </label>
+                      <label className="block text-xs font-semibold text-slate-700">Nearest landmark (optional)
+                        <input className={dispatchInput} maxLength={180} placeholder="e.g. Near City Hospital"
+                          value={nearestLandmark} onChange={e => changeDispatch('nearestLandmark', e.target.value)} />
+                      </label>
+                      <DeliveryLocation key={differentShipping ? 'new' : 'profile'} state={shippingState} city={shippingCity} pin={shippingPincode}
+                        change={changeDispatch} token={token} payment={paymentMethod} />
+                      {profile && !street && <button type="button" disabled={savingAddress} onClick={saveDeliveryAddress}
+                        className="w-full rounded-xl bg-slate-900 p-3 text-xs font-bold text-white">
+                        {savingAddress ? 'Saving…' : 'Save delivery address to profile'}
+                      </button>}
+                    </>}
+                    {street && <div className="flex flex-wrap gap-2 text-xs font-bold text-red-700">
+                      {(!showSummary || differentShipping) && <button type="button" className="py-2" onClick={() => {
+                        setDifferentShipping(false); setEditing(false); setDraft({}); setAddressMessage('')
+                      }}>Use saved address</button>}
+                      {!differentShipping && <button type="button" className="py-2" onClick={() => {
+                        setDifferentShipping(true); setEditing(true); setAddressMessage('')
+                      }}>Use a different shipping address</button>}
+                    </div>}
+                    {differentShipping && <p className="text-xs text-slate-500">This address applies to this order only.</p>}
+                    {addressMessage && <p role="status" className="text-xs font-medium">{addressMessage}</p>}
+                  </section>
+                <fieldset className="min-w-0 space-y-2 border-t border-slate-100">
+                  <legend className="float-left mb-2 flex w-full items-center gap-2 pt-4 font-bold"><FileText size={17} className="text-red-600" /> Billing address</legend>
+                  <div className="clear-both space-y-2">
+                  <AddressChoice group="billing" active={!differentBilling} onSelect={() => setDifferentBilling(false)}>
+                    Same as shipping address
+                  </AddressChoice>
+                  <AddressChoice group="billing" active={differentBilling} onSelect={() => { setBilling(old => ({ name, company: profile?.companyName || '', ...old })); setDifferentBilling(true) }}>
+                    Use a different billing address
+                  </AddressChoice>
                   </div>
-                </div>
-
-                {/* Email */}
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Email Address</label>
-                  <div className="relative">
-                    <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                    <input 
-                      type="email" 
-                      placeholder="e.g. rahul@example.com"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      required
-                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium text-xs"
-                    />
-                  </div>
-                </div>
-
-                {/* Phone */}
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Phone Number</label>
-                  <div className="relative">
-                    <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                    <input 
-                      type="tel" 
-                      placeholder="e.g. 8006033345"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      required
-                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Alternative Number (Optional)</label>
-                  <input
-                    type="tel"
-                    inputMode="tel"
-                    placeholder="Second contact number"
-                    value={alternatePhone}
-                    onChange={(e) => setAlternatePhone(e.target.value.replace(/[^\d+\s()-]/g, '').slice(0, 18))}
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 px-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium text-xs"
-                  />
-                </div>
-
-                {/* Delivery Address */}
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Shipping Address</label>
-                  <div className="relative">
-                    <MapPin className="absolute left-3.5 top-4 text-slate-400" size={16} />
-                    <textarea 
-                      placeholder="Complete house/shop address, street, city and area"
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                      required
-                      rows={3}
-                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium resize-none text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Nearest Landmark (Optional)</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Near City Hospital"
-                    value={nearestLandmark}
-                    onChange={(e) => setNearestLandmark(e.target.value)}
-                    maxLength={180}
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 px-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium text-xs"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Area *</label>
-                    <input
-                      type="text"
-                      placeholder="Area / locality"
-                      value={shippingArea}
-                      onChange={(e) => setShippingArea(e.target.value)}
-                      required
-                      maxLength={150}
-                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 px-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">State *</label>
-                    <input
-                      type="text"
-                      placeholder="State"
-                      value={shippingState}
-                      onChange={(e) => setShippingState(e.target.value)}
-                      required
-                      maxLength={100}
-                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 px-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Pincode</label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    placeholder="Enter 6-digit pincode"
-                    value={shippingPincode}
-                    onChange={(e) => setShippingPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    required
-                    maxLength={6}
-                    pattern="[0-9]{6}"
-                    title="Enter a valid 6-digit pincode"
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 px-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium text-xs"
-                  />
-                </div>
-
+                  {differentBilling ? <div className="space-y-3 pt-2">
+                    {[
+                      ['name', 'Full name', 120], ['company', 'Company (optional)', 150],
+                      ['street', 'House, street and area', 300], ['pin', 'PIN code', 6],
+                      ['city', 'City', 100], ['state', 'State', 100]
+                    ].map(([key, label, limit]) => (
+                      <label key={key} className="block text-xs font-bold text-slate-600">
+                        {label}
+                        <input required={key !== 'company'} maxLength={limit} value={billing[key] || ''}
+                          className="mt-1 block w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-normal"
+                          inputMode={key === 'pin' ? 'numeric' : 'text'}
+                          pattern={key === 'pin' ? '[0-9]{6}' : undefined}
+                          autoComplete={'billing ' + ({ name: 'name', company: 'organization', street: 'street-address', pin: 'postal-code', city: 'address-level2', state: 'address-level1' })[key]}
+                          onChange={e => key === 'pin'
+                            ? changePin(e.target.value, billing.pin || '', pin => updateBilling('pin', pin),
+                              city => updateBilling('city', city), state => updateBilling('state', state))
+                            : updateBilling(key, e.target.value)} />
+                        {key === 'pin' && <PinHint pin={billing.pin || ''} />}
+                      </label>
+                    ))}
+                  </div> : null}
+                </fieldset>
+                </fieldset>)}
                 <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs font-medium text-slate-600">
                   <input
                     type="checkbox"
@@ -1033,8 +1207,7 @@ export default function Cart() {
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Payment Method</label>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    {/* COD option */}
-                    <button
+                    {codEnabled && <button
                       type="button"
                       onClick={() => setPaymentMethod('COD')}
                       className={`flex items-center justify-between rounded-xl border p-3 font-semibold transition ${
@@ -1045,10 +1218,10 @@ export default function Cart() {
                     >
                       <div className="flex items-center gap-2 text-xs">
                         <Truck size={16} />
-                        <span>COD</span>
+                        <span>Cash on Delivery (COD)</span>
                       </div>
                       {paymentMethod === 'COD' && <Check size={14} className="text-red-600" />}
-                    </button>
+                    </button>}
 
                     {/* UPI option */}
                     <button
@@ -1116,10 +1289,10 @@ export default function Cart() {
                   )}
                 </div>
 
-                {/* Place Order Button */}
+                <OrderNotice subtotal={subtotal} />
                 <button
                   type="submit"
-                  disabled={isSubmitting || !token}
+                  disabled={isSubmitting || savingAddress || loadingProfile || !token || !canCheckout || isLoadingWallet}
                   className="w-full rounded-full bg-red-600 hover:bg-red-700 py-3.5 text-xs sm:text-sm font-black text-white transition focus:ring-4 focus:ring-red-100 disabled:opacity-50 mt-2 shadow-lg shadow-red-600/20 inline-flex items-center justify-center gap-2"
                 >
                   {isSubmitting ? (
@@ -1129,7 +1302,7 @@ export default function Cart() {
                     </>
                   ) : (
                     <>
-                      <Zap size={16} /> Place Your Order
+                      <Zap size={16} /> {unavailableItems.length ? 'Order available products only' : 'Place Your Order'}
                     </>
                   )}
                 </button>
@@ -1139,5 +1312,15 @@ export default function Cart() {
         </div>
       </div>
     </section>
+  )
+}
+
+function AddressChoice({ group, active, onSelect, children }) {
+  return (
+    <label className={'flex cursor-pointer items-center gap-3 rounded-xl border p-3 text-sm font-medium ' +
+      (active ? 'border-red-300 bg-red-50 text-red-800' : 'border-slate-200 text-slate-700')}>
+      <input type="radio" name={group} checked={active} onChange={onSelect} className="h-4 w-4 shrink-0 accent-red-600" />
+      {children}
+    </label>
   )
 }

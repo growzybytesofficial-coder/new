@@ -1,8 +1,12 @@
+import { MIN_ORDER } from '../../../shared/orderPolicy.mjs'
+import { storeGstRate } from '../utils/invoiceTax.js'
+import useLiveRecords from '../hooks/useLiveRecords.js';
 import React, { useEffect, useState } from 'react';
 import { apiFetch } from '../utils/api.js';
 import ShipmozoIntegration from './ShipmozoIntegration.jsx';
 import AiSensyIntegration from './AiSensyIntegration.jsx';
 import InstagramIntegration from './InstagramIntegration.jsx';
+import FounderPhotoSettings from './FounderPhotoSettings.jsx';
 import {
   Users,
   ShieldAlert,
@@ -97,7 +101,9 @@ export default function OtherModulesView({
   systemLogs, setSystemLogs,
   storeSettings, setStoreSettings,
   enquiries, setEnquiries,
-  showToast
+  showToast,
+  canManageCashback = false,
+  canManageSettings = false
 }) {
   
   // Local Form state managers
@@ -119,6 +125,10 @@ export default function OtherModulesView({
   const [newBrandName, setNewBrandName] = useState('');
   const [newBrandDesc, setNewBrandDesc] = useState('');
 
+  const [editingCoupon, setEditingCoupon] = useState(null);
+  const [couponMinimum, setCouponMinimum] = useState(MIN_ORDER);
+  const [couponLimit, setCouponLimit] = useState(100);
+  const [couponExpiry, setCouponExpiry] = useState('');
   const [newCouponCode, setNewCouponCode] = useState('');
   const [newCouponAmount, setNewCouponAmount] = useState(10);
   const [newCouponType, setNewCouponType] = useState('percentage');
@@ -128,9 +138,8 @@ export default function OtherModulesView({
   const [cashbackAmount, setCashbackAmount] = useState(() => String(Number(storeSettings?.cashbackPerDeliveredOrder ?? 0)));
   const [adjustCashbackUserId, setAdjustCashbackUserId] = useState('');
   const [adjustCashbackAmount, setAdjustCashbackAmount] = useState('100');
-  const [cashbackTransactions, setCashbackTransactions] = useState([]);
-  const [isLoadingCashbackTransactions, setIsLoadingCashbackTransactions] = useState(false);
-  const [cashbackTransactionsError, setCashbackTransactionsError] = useState('');
+  const [cashbackTransactions, , isLoadingCashbackTransactions, cashbackTransactionsError, refreshTransactions] =
+    useLiveRecords('/api/wallet/admin/transactions?limit=100', 'transactions', activeTab === 'cashbacks');
 
   const [newFaqQuestion, setNewFaqQuestion] = useState('');
   const [newFaqAnswer, setNewFaqAnswer] = useState('');
@@ -160,32 +169,6 @@ export default function OtherModulesView({
   useEffect(() => {
     setCashbackAmount(String(Number(storeSettings?.cashbackPerDeliveredOrder ?? 0)));
   }, [storeSettings?.cashbackPerDeliveredOrder]);
-
-  useEffect(() => {
-    if (activeTab !== 'cashbacks') return undefined;
-    let active = true;
-    setIsLoadingCashbackTransactions(true);
-    setCashbackTransactionsError('');
-
-    apiFetch('/api/wallet/admin/transactions?limit=100')
-      .then(async (response) => {
-        const payload = await response.json();
-        if (!response.ok || !payload.success) {
-          throw new Error(payload.message || `Wallet activity request failed (${response.status})`);
-        }
-        if (active) setCashbackTransactions(payload.transactions || []);
-      })
-      .catch((error) => {
-        if (active) setCashbackTransactionsError(error.message || 'Wallet activity could not be loaded.');
-      })
-      .finally(() => {
-        if (active) setIsLoadingCashbackTransactions(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [activeTab]);
 
   // Helper log action
   const logAction = (user, type, module, details) => {
@@ -387,23 +370,33 @@ export default function OtherModulesView({
   };
 
   // Coupon manager
+  const fillCoupon = (coupon = null) => {
+    setEditingCoupon(coupon?.id ?? null);
+    setNewCouponCode(coupon?.code || '');
+    setNewCouponType(coupon?.discountType || 'percentage');
+    setNewCouponAmount(coupon?.discountAmount ?? 10);
+    setCouponMinimum(Math.max(MIN_ORDER, coupon?.minPurchase || 0));
+    setCouponLimit(coupon ? coupon.maxUsage ?? '' : 100);
+    setCouponExpiry(coupon?.expiryDate || '');
+    setTestResult('');
+  };
+
   const handleAddCoupon = (e) => {
     e.preventDefault();
-    if (!newCouponCode.trim()) return;
-    const newCpn = {
-      id: `CPN0${couponsList.length + 1}`,
-      code: newCouponCode.trim().toUpperCase(),
-      discountType: newCouponType,
-      discountAmount: Number(newCouponAmount),
-      minPurchase: 1000,
-      maxUsage: 100,
-      usageCount: 0,
-      status: 'Active'
-    };
-    setCouponsList(prev => [...prev, newCpn]);
-    logAction('Admin', 'Create', 'Marketing', `Created coupon ${newCouponCode.toUpperCase()}`);
-    showToast(`Promo Code ${newCouponCode.toUpperCase()} compiled successfully`);
-    setNewCouponCode('');
+    const code = newCouponCode.trim().toUpperCase();
+    if (!code || couponsList.some(c => c.id !== editingCoupon && c.code.trim().toUpperCase() === code)) {
+      showToast('Enter a unique coupon code.', 'error');
+      return;
+    }
+    const fields = { code, discountType: newCouponType, discountAmount: Number(newCouponAmount),
+      minPurchase: Number(couponMinimum), maxUsage: couponLimit === '' ? null : Number(couponLimit),
+      expiryDate: couponExpiry };
+    setCouponsList(prev => editingCoupon !== null
+      ? prev.map(c => c.id === editingCoupon ? { ...c, ...fields } : c)
+      : [...prev, { ...fields, id: crypto.randomUUID(), usageCount: 0, status: 'Active' }]);
+    logAction('Admin', editingCoupon !== null ? 'Update' : 'Create', 'Marketing', 'Coupon ' + code);
+    fillCoupon();
+    showToast('Coupon ' + code + ' saved.');
   };
 
   const handleTestCoupon = async () => {
@@ -417,7 +410,7 @@ export default function OtherModulesView({
       const response = await apiFetch('/api/coupons/validate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: codeUpper, cartTotal: Number(coupon.minPurchase) || 0 }),
+        body: JSON.stringify({ code: codeUpper, cartTotal: Math.max(MIN_ORDER, Number(coupon.minPurchase) || 0) }),
       });
       const payload = await response.json();
       if (!response.ok || !payload.success) {
@@ -444,6 +437,8 @@ export default function OtherModulesView({
     showToast(`Cashback reward saved: ₹${rewardAmount} per delivered order.`);
   };
 
+  const [editingBalance, setEditingBalance] = useState(null);
+  const [balanceSearch, setBalanceSearch] = useState('');
   const handleAdjustCashback = async (e) => {
     e.preventDefault();
     if (!adjustCashbackUserId) {
@@ -481,18 +476,7 @@ export default function OtherModulesView({
       logAction('Admin', Number(adjustCashbackAmount) >= 0 ? 'Credit' : 'Debit', 'Marketing', `Adjusted wallet balance for customer ${target._id} by ₹${adjustCashbackAmount}`);
       showToast(`Wallet balance updated to ₹${payload.user.cashbackBalance} for ${payload.user.name}.`);
       setAdjustCashbackUserId('');
-      apiFetch('/api/wallet/admin/transactions?limit=100')
-        .then(async (transactionResponse) => {
-          const transactionPayload = await transactionResponse.json();
-          if (!transactionResponse.ok || !transactionPayload.success) {
-            throw new Error(transactionPayload.message || 'Wallet activity could not be refreshed.');
-          }
-          setCashbackTransactions(transactionPayload.transactions || []);
-          setCashbackTransactionsError('');
-        })
-        .catch((refreshError) => {
-          setCashbackTransactionsError(refreshError.message || 'Wallet activity could not be refreshed.');
-        });
+      refreshTransactions();
     } catch (error) {
       showToast(error.message || 'Cashback update failed.', 'error');
     }
@@ -758,8 +742,8 @@ export default function OtherModulesView({
   // General config save
   const handleSaveStoreConfig = (e) => {
     e.preventDefault();
-    const gstRate = Number(storeSettings.gstRate);
-    const lowStockLimit = Number(storeSettings.lowStockLimit);
+    const gstRate = Number(storeSettings.gstRate ?? 18) || 18;
+    const lowStockLimit = Number(storeSettings.lowStockLimit ?? 10);
     if (!storeSettings.storeName?.trim()) {
       showToast('Enterprise store label is required.', 'error');
       return;
@@ -1182,17 +1166,27 @@ export default function OtherModulesView({
                     <tr key={c.id} className="hover:bg-slate-50/50">
                       <td className="p-3">
                         <span className="font-mono font-black text-xs text-red-700 bg-red-50 border border-red-100 rounded px-1.5 py-0.5">{c.code}</span>
+                        <div className="mt-2">{c.status} | {c.expiryDate ? "Expires " + c.expiryDate : "No expiry"}</div>
                       </td>
                       <td className="p-3">
                         {c.discountAmount}{c.discountType === 'percentage' ? '%' : ' ₹'} off
                       </td>
-                      <td className="p-3 text-center font-mono">₹{c.minPurchase || 1000}</td>
+                      <td className="p-3 text-center font-mono">₹{Math.max(MIN_ORDER, c.minPurchase || 0).toLocaleString('en-IN')}</td>
                       <td className="p-3 text-right font-mono text-slate-400">
-                        {c.usageCount || 0} / {c.maxUsage || 100}
+                        {c.usageCount || 0} / {c.maxUsage ?? 'Unlimited'}
                       </td>
                       <td className="p-3 text-right">
+                        <button type="button" className="p-2 text-blue-700" onClick={() => {
+                          fillCoupon(c);
+                          document.getElementById('coupon-editor').scrollIntoView({ block: 'center' });
+                        }}>Edit</button>
+                        <button type="button" className="p-2 text-red-700" onClick={() => {
+                          setCouponsList(prev => prev.map(row => row.id === c.id
+                            ? { ...row, status: row.status === 'Active' ? 'Inactive' : 'Active' } : row));
+                          setTestResult('');
+                        }}>{c.status === 'Active' ? 'Disable' : 'Enable'}</button>
                         <button
-                          onClick={() => deleteCoupon(c.id, c.code)}
+                          onClick={() => { deleteCoupon(c.id, c.code); if (editingCoupon === c.id) fillCoupon(); }}
                           className="text-slate-400 hover:text-red-600 transition p-1 cursor-pointer"
                           title="Delete Coupon"
                         >
@@ -1236,7 +1230,7 @@ export default function OtherModulesView({
             </div>
 
             {/* Form */}
-            <form onSubmit={handleAddCoupon} className="p-5 border rounded-xl bg-slate-50/50 space-y-4">
+            <form id="coupon-editor" onSubmit={handleAddCoupon} className="p-5 border rounded-xl bg-slate-50/50 space-y-4">
               <h3 className="font-bold text-slate-800 text-xs uppercase tracking-wide">Configure Voucher Code</h3>
               
               <div className="space-y-1">
@@ -1246,7 +1240,7 @@ export default function OtherModulesView({
                   required
                   placeholder="e.g. SECURITY15"
                   className="w-full text-xs font-mono font-black rounded-lg border px-3 py-2 bg-white focus:outline-none focus:border-red-500 uppercase"
-                  value={newCouponCode}
+                  maxLength={128} value={newCouponCode}
                   onChange={(e) => setNewCouponCode(e.target.value)}
                 />
               </div>
@@ -1258,6 +1252,7 @@ export default function OtherModulesView({
                     type="number"
                     required
                     className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-white focus:outline-none focus:border-red-500"
+                    min="0.01" step="0.01" max={newCouponType === 'percentage' ? 100 : undefined}
                     value={newCouponAmount}
                     onChange={(e) => setNewCouponAmount(e.target.value)}
                   />
@@ -1275,11 +1270,21 @@ export default function OtherModulesView({
                 </div>
               </div>
 
+              <label className="block text-xs font-bold">Minimum order value :- (₹)
+                <input className="mt-1 w-full rounded-lg border p-2" type="number" required min={MIN_ORDER} step="0.01" value={couponMinimum} onChange={e => setCouponMinimum(e.target.value)} />
+              </label>
+              <label className="block text-xs font-bold">Maximum uses across all customers
+                <input className="mt-1 w-full rounded-lg border p-2" type="number" min="1" placeholder="Unlimited" value={couponLimit} onChange={e => setCouponLimit(e.target.value)} />
+              </label>
+              <label className="block text-xs font-bold">Valid through (IST, optional)
+                <input className="mt-1 w-full rounded-lg border p-2" type="date" value={couponExpiry} onChange={e => setCouponExpiry(e.target.value)} />
+              </label>
+              {editingCoupon !== null && <button type="button" onClick={() => fillCoupon()}>Cancel edit</button>}
               <button
                 type="submit"
                 className="w-full py-2 bg-red-600 text-white hover:bg-red-700 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
               >
-                Compile Voucher Code
+                {editingCoupon !== null ? 'Save Changes' : 'Create Coupon'}
               </button>
             </form>
 
@@ -1335,10 +1340,20 @@ export default function OtherModulesView({
                 </div>
               </div>
 
-              {/* Ledger list */}
-              <div className="rounded-xl border overflow-hidden">
+              {canManageCashback && editingBalance && <CashbackEditor customer={editingBalance}
+                close={() => setEditingBalance(null)}
+                saved={updated => {
+                  setCustomers(prev => prev.map(c => c._id === updated._id ? {...c, cashbackBalance: updated.cashbackBalance} : c));
+                  setEditingBalance(null);
+                  refreshTransactions();
+                  window.dispatchEvent(new Event('itsaathi-refresh-records'));
+                  showToast('Cashback balance corrected.');
+                  logAction('Admin', 'Edit', 'Marketing', 'Corrected cashback for ' + updated._id + ' from INR ' + editingBalance.cashbackBalance + ' to INR ' + updated.cashbackBalance);
+                }}/>}
+              <div className="rounded-xl border overflow-x-auto">
                 <div className="p-4 bg-slate-50 border-b">
                   <h4 className="font-bold text-slate-800 text-xs uppercase">Customer cashback balances</h4>
+                  <input type="search" aria-label="Find cashback customer" placeholder="Search name, email or phone" className="mt-3 w-full rounded-lg border bg-white p-2 text-xs" value={balanceSearch} onChange={e=>setBalanceSearch(e.target.value)}/>
                 </div>
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
@@ -1349,14 +1364,15 @@ export default function OtherModulesView({
                     </tr>
                   </thead>
                   <tbody className="divide-y font-semibold text-slate-700">
-                    {customers.map(customer => (
+                    {customers.filter(c => [c.name,c.email,c.phone].some(v=>String(v || '').toLowerCase().includes(balanceSearch.trim().toLowerCase()))).map(customer => (
                       <tr key={customer._id}>
                         <td className="p-3">
                           <div className="font-bold text-slate-900">{customer.name}</div>
                           <div className="text-[10px] text-slate-400 font-mono mt-0.5">{customer.email}</div>
                         </td>
                         <td className="p-3 text-slate-500 font-mono">{customer.phone || '—'}</td>
-                        <td className="p-3 text-right font-black text-emerald-600 text-xs">₹{Number(customer.cashbackBalance || 0).toLocaleString('en-IN')} Available</td>
+                        <td className="p-3 text-right font-black text-emerald-600 text-xs">₹{Number(customer.cashbackBalance || 0).toLocaleString('en-IN')} Available
+                          {canManageCashback && <button type="button" onClick={()=>setEditingBalance(customer)} className="ml-2 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-red-700 hover:bg-red-50">Edit</button>}</td>
                       </tr>
                     ))}
                     {!customers.length && (
@@ -1375,7 +1391,7 @@ export default function OtherModulesView({
                 </div>
                 {cashbackTransactionsError ? (
                   <p role="alert" className="p-4 text-xs font-semibold text-red-600">{cashbackTransactionsError}</p>
-                ) : isLoadingCashbackTransactions ? (
+                ) : isLoadingCashbackTransactions && !cashbackTransactions.length ? (
                   <p className="p-4 text-xs font-semibold text-slate-500">Loading wallet activity…</p>
                 ) : cashbackTransactions.length ? (
                   <div className="overflow-x-auto">
@@ -2021,15 +2037,15 @@ export default function OtherModulesView({
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-slate-500 uppercase">Integrated CGST / GST Rate (%)</label>
+                <label className="text-[10px] font-bold text-slate-500 uppercase">GST included in product prices (%)</label>
                 <input
                   type="number"
-                  min="0"
+                  min="0.01"
                   max="100"
                   step="0.01"
                   className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-slate-50"
-                  value={storeSettings.gstRate ?? 18}
-                  onChange={(e) => setStoreSettings(prev => ({ ...prev, gstRate: Number(e.target.value) }))}
+                  value={storeSettings.gstRate === '' ? '' : Number(storeSettings.gstRate) === 0 ? storeGstRate(0) : storeSettings.gstRate ?? 18}
+                  onChange={(e) => setStoreSettings(prev => ({ ...prev, gstRate: e.target.value === '' ? '' : Number(e.target.value) }))}
                 />
               </div>
               <div className="space-y-1">
@@ -2065,6 +2081,14 @@ export default function OtherModulesView({
               </div>
               </div>
             </div>
+
+            {canManageSettings && (
+              <FounderPhotoSettings
+                imageUrl={storeSettings.founderPhotoUrl || ''}
+                setStoreSettings={setStoreSettings}
+                showToast={showToast}
+              />
+            )}
 
             <div>
               <h3 className="mb-3 text-xs font-black uppercase tracking-wider text-slate-700">Support & Contact</h3>
@@ -2146,7 +2170,7 @@ export default function OtherModulesView({
                     </span>
                     <input
                       type="checkbox"
-                      checked={Boolean(storeSettings[key])}
+                      checked={storeSettings[key] ?? (key !== 'maintenanceMode')}
                       onChange={(e) => setStoreSettings(prev => ({ ...prev, [key]: e.target.checked }))}
                       className="h-4 w-4 accent-red-600"
                     />
@@ -2308,4 +2332,56 @@ export default function OtherModulesView({
 
     </div>
   );
+}
+
+function CashbackEditor({customer, close, saved}) {
+  const dialog = React.useRef(null)
+  const expectedBalance = Number(customer.cashbackBalance || 0)
+  const [value,setValue] = useState(String(expectedBalance))
+  const [busy,setBusy] = useState(false)
+  const [error,setError] = useState('')
+  useEffect(() => {
+    const node = dialog.current
+    node.showModal()
+    return () => node.close()
+  }, [])
+  const newBalance = Number(value)
+  const valid = /^\d{1,10}(\.\d{1,2})?$/.test(value) && newBalance !== expectedBalance
+  const money = n => n.toLocaleString('en-IN',{style:'currency', currency:'INR'})
+  async function submit(event) {
+    event.preventDefault()
+    if (!valid || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const response = await apiFetch('/api/wallet/admin/customers/'+encodeURIComponent(customer._id)+'/adjust', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({expectedBalance,newBalance})
+      })
+      const result = await response.json()
+      if (!response.ok || !result.success || !result.user) throw new Error(result.message || 'Unable to save balance.')
+      saved(result.user)
+    } catch (err) {
+      setError(err.message)
+      setBusy(false)
+      window.dispatchEvent(new Event('itsaathi-refresh-records'))
+    }
+  }
+  return <dialog ref={dialog} aria-labelledby="cashback-title" onCancel={e=>{e.preventDefault(); if(!busy) close()}}
+    className="m-auto w-[92%] max-w-sm rounded-2xl bg-white p-6 text-sm text-slate-900 shadow-xl backdrop:bg-slate-950/50">
+    <form onSubmit={submit} className="space-y-4">
+      <h2 id="cashback-title" className="text-lg font-black">Edit cashback balance</h2>
+      <div className="break-words"><strong>{customer.name}</strong><p>{customer.email}</p></div>
+      <div className="flex justify-between rounded-xl bg-slate-50 p-3">Current balance <strong>{money(expectedBalance)}</strong></div>
+      <label className="block font-bold">Correct balance (INR)
+        <input required inputMode="decimal" disabled={busy} value={value} onFocus={e=>e.target.select()} onChange={e=>setValue(e.target.value)}
+          className="mt-2 block w-full rounded-lg border p-3 text-base"/>
+      </label>
+      <p className="text-xs text-slate-600" aria-live="polite">{valid ? (newBalance < expectedBalance ? 'Deduct ' : 'Add ') + money(Math.abs(newBalance-expectedBalance)) + ' to set the balance to ' + money(newBalance) + '.' : 'Enter the final balance, including zero, with up to two decimal places.'}</p>
+      {error && <p role="alert" className="text-red-700">{error}</p>}
+      <div className="flex justify-end gap-3">
+        <button type="button" disabled={busy} onClick={close}>Cancel</button>
+        <button disabled={!valid || busy} className="rounded-lg bg-red-600 px-4 py-2 font-bold text-white disabled:opacity-50">{busy ? 'Saving...' : 'Confirm correction'}</button>
+      </div>
+    </form>
+  </dialog>
 }

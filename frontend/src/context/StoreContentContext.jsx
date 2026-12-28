@@ -15,7 +15,7 @@ export function StoreContentProvider({ children }) {
       if (inFlight) return
       inFlight = true
       try {
-        const response = await apiFetch('/api/store/content')
+        const response = await apiFetch('/api/store/content', { cache: 'no-store' })
         const payload = await response.json()
         if (!response.ok || !payload.success || !payload.content) {
           throw new Error(payload.message || `Store content request failed (${response.status})`)
@@ -34,11 +34,16 @@ export function StoreContentProvider({ children }) {
     }
 
     loadContent()
-    const refreshTimer = window.setInterval(loadContent, 5000)
+    const refresh = () => { if (!document.hidden) loadContent() }
+    const refreshTimer = window.setInterval(refresh, 5000)
+    window.addEventListener('focus', refresh)
+    window.addEventListener('online', refresh)
 
     return () => {
       isCurrent = false
       window.clearInterval(refreshTimer)
+      window.removeEventListener('focus', refresh)
+      window.removeEventListener('online', refresh)
     }
   }, [])
 
@@ -50,3 +55,13 @@ export function StoreContentProvider({ children }) {
 }
 
 export const useStoreContent = () => useContext(StoreContentContext)
+
+export function useStoreContact() {
+  const { content } = useStoreContent()
+  const settings = content?.settings || {}
+  const phone = settings.storePhone?.trim() || '+91 80060 33345'
+  const email = settings.storeEmail?.trim() || 'Support@itsaathi.com'
+  const digits = (settings.whatsappNumber || phone).replace(/[^0-9]/g, '')
+  const whatsapp = digits.length === 10 ? '91' + digits : digits
+  return { phone, email, whatsapp, tel: 'tel:' + phone.replace(/[^+0-9]/g, ''), mail: 'mailto:' + email, settings }
+}

@@ -1,7 +1,7 @@
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import { query, syncCategoryCatalog, withCatalogWriteLock } from '../config/db.js';
+import { getPool, query, syncCategoryCatalog, withCatalogWriteLock } from '../config/db.js';
 import { protect } from '../middleware/authMiddleware.js';
 import { adminOrManager } from '../middleware/adminMiddleware.js';
 import { hasAdminPermission } from '../utils/adminPermissions.js';
@@ -121,11 +121,6 @@ router.get('/', async (req, res) => {
       const state = typeof rows[0].state === 'string'
         ? JSON.parse(rows[0].state)
         : rows[0].state;
-      try {
-        writeState(state);
-      } catch (error) {
-        console.warn('Unable to update admin state snapshot:', error.message);
-      }
       return res.status(200).json({
         success: true,
         state: stateForUser(state, req.user),
@@ -134,7 +129,7 @@ router.get('/', async (req, res) => {
     }
 
     const state = readState();
-    await query('INSERT INTO admin_state (id, state) VALUES (1, ?)', [JSON.stringify(state)]);
+    await query('INSERT IGNORE INTO admin_state (id, state) VALUES (1, ?)', [JSON.stringify(state)]);
     return res.status(200).json({
       success: true,
       state: stateForUser(state, req.user),
@@ -173,11 +168,6 @@ router.put('/', async (req, res) => {
       }
     }
 
-    const [existingRows] = await query('SELECT state FROM admin_state WHERE id = 1 LIMIT 1');
-    const currentState = existingRows.length
-      ? (typeof existingRows[0].state === 'string' ? JSON.parse(existingRows[0].state) : existingRows[0].state)
-      : readState();
-    const permittedIncomingState = { ...incomingState };
     if (incomingState.storeSettings !== undefined &&
         (!incomingState.storeSettings || typeof incomingState.storeSettings !== 'object' || Array.isArray(incomingState.storeSettings))) {
       return res.status(400).json({ success: false, message: 'storeSettings must be an object.' });
@@ -196,18 +186,44 @@ router.put('/', async (req, res) => {
         });
       }
     }
-    const nextState = { ...defaultState, ...currentState, ...permittedIncomingState, updatedAt: new Date().toISOString() };
-    if (incomingState.storeSettings !== undefined && !hasAdminPermission(req.user, 'settings', 'manage')) {
-      nextState.storeSettings = { ...(currentState.storeSettings || {}), ...incomingState.storeSettings };
+    if (incomingFields.some(field => field !== 'storeSettings' && !Array.isArray(incomingState[field]))) {
+      return res.status(400).json({ success: false, message: 'Expected a list for each content module.' });
     }
-    if (incomingFields.includes('categories') && Array.isArray(nextState.categories)) {
-      await withCatalogWriteLock(() => syncCategoryCatalog(nextState.categories));
-    }
-    await query(
-      `INSERT INTO admin_state (id, state) VALUES (1, ?)
-       ON DUPLICATE KEY UPDATE state = VALUES(state)`,
-      [JSON.stringify(nextState)]
-    );
+
+    // Read the latest document under a row lock. Two admins editing different
+    // modules must not overwrite each other's changes.
+    const save = async () => {
+      const connection = await getPool().getConnection();
+      try {
+        await connection.beginTransaction();
+        const [rows] = await connection.query('SELECT state FROM admin_state WHERE id = 1 FOR UPDATE');
+        const stored = rows[0]?.state;
+        const current = typeof stored === 'string' ? JSON.parse(stored) : stored || readState();
+        const next = { ...defaultState, ...current, ...incomingState, updatedAt: new Date().toISOString() };
+        if (Array.isArray(incomingState.coupons)) {
+          const counts = new Map((current.coupons || []).map(c => [c.id, c.usageCount]));
+          next.coupons = incomingState.coupons.map(c => ({ ...c, usageCount: counts.get(c.id) ?? 0 }));
+        }
+        if (incomingState.storeSettings) {
+          next.storeSettings = { ...current.storeSettings, ...incomingState.storeSettings };
+        }
+        if (incomingFields.includes('categories')) {
+          await syncCategoryCatalog(next.categories, connection);
+        }
+        await connection.execute(
+          'INSERT INTO admin_state (id, state) VALUES (1, ?) ON DUPLICATE KEY UPDATE state = VALUES(state)',
+          [JSON.stringify(next)]
+        );
+        await connection.commit();
+        return next;
+      } catch (error) {
+        await connection.rollback();
+        throw error;
+      } finally {
+        connection.release();
+      }
+    };
+    const nextState = incomingFields.includes('categories') ? await withCatalogWriteLock(save) : await save();
 
     try {
       writeState(nextState);
@@ -216,7 +232,7 @@ router.put('/', async (req, res) => {
     }
     return res.status(200).json({ success: true, state: stateForUser(nextState, req.user) });
   } catch (error) {
-    console.error('Unable to write admin state file:', error);
+    console.error('Unable to save admin state:', error);
     return res.status(500).json({
       success: false,
       message: 'Unable to save admin state',

@@ -19,6 +19,7 @@ export default defineConfig({
       '/admin': backendTarget,
       '/api': backendTarget,
       '/uploads': backendTarget,
+      '/downloads': backendTarget,
     },
   },
 })

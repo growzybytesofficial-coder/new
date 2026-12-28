@@ -1,4 +1,5 @@
 import express from 'express';
+import { lookupPin } from '../../../shared/pincode.mjs';
 import Order from '../models/Order.js';
 import Wallet from '../models/Wallet.js';
 import { protect } from '../middleware/authMiddleware.js';
@@ -13,6 +14,47 @@ import {
 } from '../services/shipmozoService.js';
 
 const router = express.Router();
+const coverage = new Map();
+// A small reference parcel checks route availability, not the final shipment price.
+async function checkCoverage(record, pickup, pin, payment) {
+  const key = [pickup, pin, payment].join(':');
+  const cached = coverage.get(key);
+  if (cached?.until > Date.now()) return cached.value;
+  const box = { weight: 500, length: 10, width: 10, height: 5 };
+  const value = shipmozoRequest(record.credentials, 'rate-calculator', {
+    method: 'POST', body: {
+      pickup_pincode: String(pickup), delivery_pincode: pin, payment_type: payment,
+      order_amount: 2000, cod_amount: payment === 'COD' ? 2000 : 0,
+      ...box, dimensions: [{ ...box, no_of_box: 1 }], shipment_type: 'FORWARD', type_of_package: 'SPS',
+    },
+  }).then(result => Array.isArray(result.data) ? result.data.length > 0 : null)
+    .catch(() => { coverage.delete(key); return null; });
+  if (coverage.size >= 2048) coverage.delete(coverage.keys().next().value);
+  coverage.set(key, { until: Date.now() + 900000, value });
+  return value;
+}
+
+router.get('/delivery-pins', protect, async (req, res) => {
+  const pins = [...new Set(String(req.query.pins || '').split(','))];
+  if (pins.length > 6 || pins.some(pin => !/^\d{6}$/.test(pin) || !lookupPin(pin))) {
+    return res.status(400).json({ success: false });
+  }
+  try {
+    const record = await requireConnection();
+    const warehouse = (await loadWarehouses(record.credentials)).find(w => String(w.id) === String(record.settings.defaultWarehouseId));
+    if (!warehouse?.pincode) return res.status(503).json({ success: false });
+    const payment = req.query.payment === 'COD' ? 'COD' : 'PREPAID';
+    const results = {};
+    for (let i = 0; i < pins.length && !res.destroyed; i += 2) {
+      await Promise.all(pins.slice(i, i + 2).map(async pin => {
+        results[pin] = await checkCoverage(record, warehouse.pincode, pin, payment);
+      }));
+    }
+    return res.json({ results });
+  } catch {
+    return res.status(503).json({ success: false });
+  }
+});
 router.use(protect, adminOrManager);
 
 const respondError = (res, error) => res.status(error.statusCode || 502).json({
@@ -36,8 +78,8 @@ const itemData = (payload) => {
 };
 
 const storeOrderStatusFromTracking = (status) => {
-  const value = String(status || '').toLowerCase();
-  if (value.includes('deliver')) return 'Delivered';
+  const value = String(status || '').trim().toLowerCase().replace(/[_-]+/g, ' ');
+  if (value === 'delivered') return 'Delivered';
   if (value.includes('cancel')) return 'Cancelled';
   if (value.includes('return') || value.includes('rto')) return 'Returned';
   if (['shipped', 'picked', 'dispatch', 'transit', 'manifest', 'out for delivery'].some((word) => value.includes(word))) return 'Shipped';
@@ -66,9 +108,7 @@ router.post('/connect', requireAdminPermission('app_store', 'manage'), async (re
     }
 
     const credentials = { publicKey, privateKey };
-    await shipmozoRequest(credentials, 'info');
-    const warehouses = shipmozoData(await shipmozoRequest(credentials, 'get-warehouses'));
-    const availableWarehouses = Array.isArray(warehouses) ? warehouses : warehouses?.warehouses || [];
+    const availableWarehouses = await loadWarehouses(credentials);
     const selectedWarehouse = String(req.body?.defaultWarehouseId ||
       availableWarehouses.find((warehouse) => String(warehouse.default).toLowerCase() === 'yes')?.id ||
       availableWarehouses[0]?.id || '');
@@ -85,12 +125,21 @@ router.post('/connect', requireAdminPermission('app_store', 'manage'), async (re
   }
 });
 
+async function loadWarehouses(credentials) {
+  const payload = await shipmozoRequest(credentials, 'get-warehouses');
+  const warehouses = shipmozoData(payload);
+  const list = Array.isArray(warehouses) ? warehouses : warehouses?.warehouses;
+  if (String(payload.result) !== '1' || !Array.isArray(list)) {
+    throw new Error('Shipmozo did not confirm warehouse access. Check both API keys.');
+  }
+  return list.filter(item => item?.id != null && String(item.status).toUpperCase() === 'ACTIVE');
+}
+
 router.get('/warehouses', requireAdminPermission('app_store', 'view'), async (_req, res) => {
   try {
     const record = await requireConnection();
-    const payload = await shipmozoRequest(record.credentials, 'get-warehouses');
-    const warehouses = shipmozoData(payload);
-    return res.status(200).json({ success: true, warehouses: Array.isArray(warehouses) ? warehouses : warehouses?.warehouses || [] });
+    const warehouses = await loadWarehouses(record.credentials);
+    return res.status(200).json({ success: true, warehouses });
   } catch (error) {
     return respondError(res, error);
   }
@@ -117,35 +166,97 @@ router.delete('/connection', requireAdminPermission('app_store', 'manage'), asyn
   }
 });
 
-router.post('/orders/:orderId/push', requireAdminPermission('orders', 'manage'), async (req, res) => {
+router.post(['/orders/:orderId/push', '/orders/:orderId/rates', '/orders/:orderId/assign'], requireAdminPermission('orders', 'manage'), async (req, res) => {
   try {
     const record = await requireConnection();
     const order = await Order.findById(req.params.orderId);
     if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
-    if (order.shipmozoReferenceId) return res.status(409).json({ success: false, message: 'This order has already been pushed to Shipmozo' });
-
-    const { city, state, weight, length, width, height } = req.body || {};
-    const numbers = [weight, length, width, height].map(Number);
-    if (!String(city || '').trim() || !String(state || '').trim() ||
-      !/^\d{6}$/.test(String(order.shippingPincode || '')) ||
-      numbers.some((value) => !Number.isFinite(value) || value <= 0)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Enter consignee city and state plus positive package weight (grams) and dimensions (cm). A valid 6-digit delivery pincode is also required.',
-      });
+    if (order.shipmozoStatus === 'Courier assignment requested') {
+      return res.status(409).json({ success: false, message: 'Assignment pending. Check the AWB in Shipmozo before retrying.' });
+    }
+    const action = req.path.split('/').filter(Boolean).pop();
+    if (action === 'assign' && !order.shipmozoReferenceId) return res.status(409).json({ success: false, message: 'Push this order first.' });
+    if (action === 'push' && order.shipmozoReferenceId) return res.status(409).json({ success: false, message: 'This order has already been pushed to Shipmozo' });
+    if (order.trackingNumber || /^(cancelled|returned|delivered|shipped)$/i.test(order.status)) {
+      return res.status(409).json({ success: false, message: 'Check existing shipment and order status before booking.' });
     }
 
-    const warehouseId = String(record.settings?.defaultWarehouseId || '').trim();
+    const parcel = (order.shipmozoReferenceId ? order.shipmozoPackage : req.body) || {};
+    const { city, state } = parcel;
+    const rawBoxes = parcel.boxes ?? [parcel];
+    if (!String(city || '').trim() || !String(state || '').trim() ||
+        !/^\d{6}$/.test(String(order.shippingPincode || '')) || !Array.isArray(rawBoxes) || !rawBoxes.length) {
+      return res.status(400).json({ success: false, message: 'Enter city, state, a six-digit delivery PIN and at least one box.' });
+    }
+    const boxes = rawBoxes.map(box => ({
+      weight: Number(box?.weight), length: Number(box?.length), width: Number(box?.width), height: Number(box?.height),
+    }));
+    const multi = boxes.length > 1;
+    for (const [index, box] of boxes.entries()) {
+      if (!Number.isSafeInteger(box.weight) || box.weight <= 0 || (!multi && box.weight > 70000) ||
+          [box.length, box.width, box.height].some(n => !Number.isFinite(n) || n <= 0 || n > 1000)) {
+        return res.status(400).json({ success: false, message: `Box ${index + 1}: enter positive weight (single parcel maximum 70 kg) and dimensions up to 1,000 cm each.` });
+      }
+    }
+    const ewayBill = String(parcel.ewayBill ?? '').replace(/\s/g, '');
+    if (action === 'push' && (ewayBill || Number(order.totalAmount) > 50000) && !/^\d{12}$/.test(ewayBill)) {
+      return res.status(400).json({ success: false, message: 'Enter the 12-digit GST E-way bill number for this order before pushing to Shipmozo.' });
+    }
+    const weight = boxes.reduce((sum, box) => sum + box.weight, 0);
+    const dimensions = boxes.map(box => ({ ...box, no_of_box: 1 }));
+    const { length, width, height } = boxes[0];
+    const warehouseId = String((order.shipmozoReferenceId ? order.shipmozoPackage?.warehouseId : record.settings?.defaultWarehouseId) || '').trim();
     if (!warehouseId) return res.status(400).json({ success: false, message: 'Choose a default pickup warehouse in Integration Apps' });
     const packageInfo = {
+      ...(order.shipmozoPackage?.maxCharge ? { maxCharge: order.shipmozoPackage.maxCharge } : {}),
       city: String(city).trim(),
       state: String(state).trim(),
-      weight: numbers[0],
-      length: numbers[1],
-      width: numbers[2],
-      height: numbers[3],
+      boxes, weight, ewayBill,
+      ...(!multi && { length, width, height }),
       warehouseId,
     };
+    const warehouse = (await loadWarehouses(record.credentials)).find(w => String(w.id) === warehouseId);
+    if (!warehouse) return res.status(400).json({ success: false, message: 'Choose an active pickup warehouse.' });
+    if (action !== 'push') {
+      const cod = String(order.paymentMethod).toUpperCase() === 'COD';
+      const result = await shipmozoRequest(record.credentials, 'rate-calculator', {
+        method: 'POST',
+        body: {
+          pickup_pincode: String(warehouse.pincode), delivery_pincode: String(order.shippingPincode),
+          payment_type: cod ? 'COD' : 'PREPAID', order_amount: Number(order.totalAmount),
+          cod_amount: cod ? Number(order.payableAmount ?? order.totalAmount) : 0,
+          weight, dimensions, ...(!multi && { length, width, height }),
+          shipment_type: 'FORWARD', type_of_package: multi ? 'MPS' : 'SPS',
+        },
+      });
+      const rates = (Array.isArray(result.data) ? result.data : []).map(r => ({
+        id: r.id, name: r.name, total: Number(r.total_charges), eta: r.estimated_delivery, autoPickup: r.pickups_automatically_scheduled === 'YES',
+      })).filter(r => r.id && Number.isFinite(r.total) && r.total > 0).sort((a,b) => a.total - b.total);
+      if (action === 'rates') return res.json({ success: true, rates });
+      const rate = rates.find(r => String(r.id) === String(req.body?.serviceId));
+      if (!rate || rate.total !== Number(req.body?.total) || rate.name !== req.body?.name) {
+        return res.status(409).json({ success: false, message: 'Service or price changed. Check live rates again.' });
+      }
+      if (packageInfo.maxCharge && rate.total > Number(packageInfo.maxCharge)) {
+        return res.status(409).json({ success: false, message: 'This rate exceeds the shipping budget.' });
+      }
+      const assigned = itemData(await shipmozoRequest(record.credentials, 'assign-courier', {
+        method: 'POST',
+        body: { order_id: order.shipmozoOrderId || order.orderId, courier_id: rate.id },
+      }));
+      const updatedOrder = await Order.updateShipmozo(order._id, {
+        referenceId: assigned.reference_id,
+        courier: assigned.courier_company_service || assigned.courier_company || rate.name,
+        trackingNumber: assigned.awb_number || null,
+        status: !assigned.awb_number ? 'Courier assignment requested' : rate.autoPickup ? 'Pickup requested' : 'Courier assigned',
+        package: { ...packageInfo, selectedRate: rate },
+      });
+      return res.json({ success: true, order: updatedOrder });
+    }
+    const phone = String(order.customerPhone || '').replace(/\D/g, '').replace(/^(?:0091|91|0)(?=\d{10}$)/, '');
+    if (!/^\d{10}$/.test(phone)) {
+      return res.status(400).json({ success: false, message: 'Shipmozo requires a 10-digit consignee phone number. Check the order phone number.' });
+    }
     const orderDate = new Date(order.createdAt || Date.now()).toISOString().slice(0, 10);
     const payload = await shipmozoRequest(record.credentials, 'push-order', {
       method: 'POST',
@@ -153,7 +264,7 @@ router.post('/orders/:orderId/push', requireAdminPermission('orders', 'manage'),
         order_id: order.orderId,
         order_date: orderDate,
         consignee_name: order.customerName,
-        consignee_phone: String(order.customerPhone || '').replace(/\D/g, ''),
+        consignee_phone: phone,
         consignee_email: order.customerEmail,
         consignee_address_line_one: [
           order.shippingAddress,
@@ -170,19 +281,18 @@ router.post('/orders/:orderId/push', requireAdminPermission('orders', 'manage'),
           unit_price: Number(item.price || item.unit_price || 0),
         })),
         payment_type: String(order.paymentMethod || '').toLowerCase() === 'cod' ? 'COD' : 'PREPAID',
-        ...(String(order.paymentMethod || '').toLowerCase() === 'cod' ? { cod_amount: String(order.totalAmount) } : {}),
+        ...(String(order.paymentMethod || '').toLowerCase() === 'cod' ? { cod_amount: String(order.payableAmount ?? order.totalAmount) } : {}),
         order_amount: Number(order.totalAmount),
-        weight: packageInfo.weight,
-        length: packageInfo.length,
-        width: packageInfo.width,
-        height: packageInfo.height,
+        weight,
+        ...(multi ? { dimensions, type_of_package: ['B2B', 'MPS'] } : { length, width, height, type_of_package: 'SPS' }),
+        ...(ewayBill && { gst_ewaybill_number: ewayBill }),
         warehouse_id: warehouseId,
-        type_of_package: 'SPS',
         shipment_type: 'FORWARD',
       },
     });
     const result = itemData(payload);
     const referenceId = result.reference_id || result.order_id;
+    if (!referenceId) throw new Error('Missing Shipmozo reference. Check the seller panel before retrying.');
     const updatedOrder = await Order.updateShipmozo(order._id, {
       orderId: String(result.order_id || order.orderId),
       referenceId: String(referenceId || ''),
@@ -201,6 +311,13 @@ router.post('/orders/:orderId/auto-assign', requireAdminPermission('orders', 'ma
     const order = await Order.findById(req.params.orderId);
     if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
     if (!order.shipmozoReferenceId) return res.status(400).json({ success: false, message: 'Push this order to Shipmozo first' });
+    if (order.shipmozoStatus === 'Courier assignment requested') {
+      return res.status(409).json({ success: false, message: 'Assignment pending. Check the AWB in Shipmozo before retrying.' });
+    }
+    if (order.trackingNumber) return res.status(409).json({ success: false, message: 'Courier already assigned' });
+    if (order.shipmozoPackage?.maxCharge) {
+      return res.status(409).json({ success: false, message: 'Auto-assignment cannot guarantee the price limit. Select a courier within budget in Shipmozo.' });
+    }
     const result = itemData(await shipmozoRequest(record.credentials, 'auto-assign-order', {
       method: 'POST', body: { order_id: order.shipmozoOrderId || order.orderId },
     }));
@@ -209,7 +326,6 @@ router.post('/orders/:orderId/auto-assign', requireAdminPermission('orders', 'ma
       courier: result.courier_company || result.courier_company_service || null,
       trackingNumber: result.awb_number || null,
       status: result.awb_number ? 'Courier assigned' : 'Courier assignment requested',
-      orderStatus: result.awb_number ? 'Shipped' : null,
     });
     return res.status(200).json({ success: true, order: updatedOrder, shipmozo: result });
   } catch (error) {
@@ -223,6 +339,9 @@ router.post('/orders/:orderId/schedule-pickup', requireAdminPermission('orders',
     const order = await Order.findById(req.params.orderId);
     if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
     if (!order.shipmozoReferenceId) return res.status(400).json({ success: false, message: 'Push this order to Shipmozo first' });
+    if (!order.trackingNumber || /^Pickup (scheduled|requested)$/i.test(order.shipmozoStatus)) {
+      return res.status(409).json({ success: false, message: 'Check courier assignment and existing pickup first.' });
+    }
     const result = itemData(await shipmozoRequest(record.credentials, 'schedule-pickup', {
       method: 'POST', body: { order_id: order.shipmozoOrderId || order.orderId },
     }));
@@ -230,7 +349,6 @@ router.post('/orders/:orderId/schedule-pickup', requireAdminPermission('orders',
       courier: result.courier || null,
       trackingNumber: result.awb_number || null,
       status: result.awb_number ? 'Pickup scheduled' : 'Pickup requested',
-      orderStatus: result.awb_number ? 'Shipped' : null,
     });
     return res.status(200).json({ success: true, order: updatedOrder, shipmozo: result });
   } catch (error) {

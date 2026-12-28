@@ -1,3 +1,7 @@
+import ProductPhoto, { photoSources } from '../../shared/ProductPhoto.jsx'
+import CustomerRankings from './components/CustomerRankings.jsx';
+import useLiveRecords from './hooks/useLiveRecords.js';
+import OtpActivity from './components/OtpActivity.jsx';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import ReactDOM from 'react-dom/client';
 import { apiFetch } from './utils/api.js';
@@ -36,23 +40,6 @@ import {
   CreditCard
 } from 'lucide-react';
 
-// Import local data and components
-import { products } from './data/products.js';
-import {
-  defaultStaff,
-  defaultCategories,
-  defaultBrands,
-  defaultCoupons,
-  defaultBanners,
-  defaultBlogs,
-  defaultFaqs,
-  defaultTestimonials,
-  defaultSuppliers,
-  defaultLogistics,
-  initialApps,
-  initialSystemLogs
-} from './data/mockData.js';
-
 import DashboardView from './components/DashboardView.jsx';
 import OrdersView from './components/OrdersView.jsx';
 import ProductsView from './components/ProductsView.jsx';
@@ -65,16 +52,6 @@ import PaymentsView from './components/PaymentsView.jsx';
 import Logo from './components/Logo.jsx';
 
 import './index.css';
-
-const readStoredJson = (key, fallback) => {
-  try {
-    const value = localStorage.getItem(key);
-    return value ? JSON.parse(value) : fallback;
-  } catch {
-    localStorage.removeItem(key);
-    return fallback;
-  }
-};
 
 const DatabaseStatusBadge = ({ status }) => {
   const isConnected = status === 'connected';
@@ -103,15 +80,6 @@ const fetchDatabaseProducts = async () => {
     throw new Error(payload.message || `Database products request failed (${response.status})`);
   }
   return payload.products;
-};
-
-const fetchDatabaseStaff = async () => {
-  const response = await apiFetch('/api/staff');
-  const payload = await response.json();
-  if (!response.ok || !payload.success || !Array.isArray(payload.staff)) {
-    throw new Error(payload.message || `Database staff request failed (${response.status})`);
-  }
-  return payload.staff;
 };
 
 function AdminApp() {
@@ -200,7 +168,7 @@ function AdminApp() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [selectedOrderForInvoice, setSelectedOrderForInvoice] = useState(null);
-  const activePermissionModule = activeTab === 'invoice'
+  const activePermissionModule = ['otp_activity', 'customer_rankings'].includes(activeTab) ? 'customers' : activeTab === 'invoice'
     ? 'invoices'
     : activeTab === 'logistics'
       ? 'suppliers'
@@ -215,56 +183,28 @@ function AdminApp() {
   const [showAddProduct, setShowAddProduct] = useState(false);
 
   // Loaded/Mock datasets with LocalStorage persistence
-  // Only admin-managed products should appear on the website. Do not preload a static catalog.
-  const [productsList, setProductsList] = useState(() => readStoredJson('admin_products', []));
-  const [staffList, setStaffList] = useState(() => readStoredJson('admin_staff', defaultStaff));
-  const [categoriesList, setCategoriesList] = useState(() => readStoredJson('admin_categories', defaultCategories));
-  const [brandsList, setBrandsList] = useState(() => readStoredJson('admin_brands', defaultBrands));
-  const [couponsList, setCouponsList] = useState(() => readStoredJson('admin_coupons', defaultCoupons));
-  const [bannersList, setBannersList] = useState(() => readStoredJson('admin_banners', defaultBanners));
-  const [blogsList, setBlogsList] = useState(() => readStoredJson('admin_blogs', defaultBlogs));
-  const [faqsList, setFaqsList] = useState(() => readStoredJson('admin_faqs', defaultFaqs));
-  const [testimonialsList, setTestimonialsList] = useState(() => readStoredJson('admin_testimonials', defaultTestimonials));
-  const [suppliersList, setSuppliersList] = useState(() => readStoredJson('admin_suppliers', defaultSuppliers));
-  const [logisticsZones, setLogisticsZones] = useState(() => readStoredJson('admin_logistics', defaultLogistics));
-  const [appsList, setAppsList] = useState(() => readStoredJson('admin_apps', initialApps));
-  const [systemLogs, setSystemLogs] = useState(() => readStoredJson('admin_system_logs', initialSystemLogs));
-  const [storeSettings, setStoreSettings] = useState(() => readStoredJson('admin_store_settings', {
-    storeName: 'IT SAATHI',
-    gstRate: 18,
-    storePhone: '+91 80060 33345',
-    storeEmail: 'Support@itsaathi.com',
-    lowStockLimit: 10,
-    globalCashbackPercent: 2,
-    storeGstin: '',
-    storeAddress: '',
-    whatsappNumber: '+91 80060 33345',
-    supportHours: 'Mon-Sat, 9:00 AM - 7:00 PM',
-    currencySymbol: '₹',
-    freeShippingMinimum: 0,
-    codEnabled: true,
-    showOutOfStock: true,
-    maintenanceMode: false,
-    announcementText: '',
-    metaTitle: 'IT SAATHI - IT Products & CCTV Solutions',
-    metaDescription: 'Shop CCTV, networking, computer and IT products with GST billing and business support.',
-    facebookUrl: '',
-    youtubeUrl: '',
-    instagramProfileUrl: '',
-    instagramPostUrls: [],
-  }));
+  const [productsList, setProductsList] = useState([]);
+  const [catalogError, setCatalogError] = useState('');
+  const [contentError, setContentError] = useState('');
+  const [retrySave, setRetrySave] = useState(0);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const savedContent = useRef({});
+  const [categoriesList, setCategoriesList] = useState([]);
+  const [brandsList, setBrandsList] = useState([]);
+  const [couponsList, setCouponsList] = useState([]);
+  const [bannersList, setBannersList] = useState([]);
+  const [blogsList, setBlogsList] = useState([]);
+  const [faqsList, setFaqsList] = useState([]);
+  const [testimonialsList, setTestimonialsList] = useState([]);
+  const [suppliersList, setSuppliersList] = useState([]);
+  const [logisticsZones, setLogisticsZones] = useState([]);
+  const [appsList, setAppsList] = useState([]);
+  const [systemLogs, setSystemLogs] = useState([]);
+  const [storeSettings, setStoreSettings] = useState({});
 
   // DB Sync collections
   const [imageMap, setImageMap] = useState({});
   const [isFetchingImages, setIsFetchingImages] = useState(false);
-  const [orders, setOrders] = useState([]);
-  const [isFetchingOrders, setIsFetchingOrders] = useState(false);
-  const [ordersError, setOrdersError] = useState('');
-  const [customers, setCustomers] = useState(() => readStoredJson('admin_customers', []));
-  const [isFetchingCustomers, setIsFetchingCustomers] = useState(false);
-  const [enquiries, setEnquiries] = useState([]);
-  const [isFetchingEnquiries, setIsFetchingEnquiries] = useState(false);
-
   // Shared sub-filters
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -289,6 +229,16 @@ function AdminApp() {
   const [toastType, setToastType] = useState('success');
   const [hasHydratedAdminState, setHasHydratedAdminState] = useState(false);
   const [adminStateSaveStatus, setAdminStateSaveStatus] = useState('idle');
+  const syncReady = isAuthenticated && databaseConnection === 'connected' && hasHydratedAdminState;
+  const canReadCustomers = hasAdminPermission(adminUser, 'customers', 'view') || hasAdminPermission(adminUser, 'cashbacks', 'view');
+  const canReadOrders = hasAdminPermission(adminUser, 'orders', 'view');
+  const [orders, setOrders, isFetchingOrders, ordersError] = useLiveRecords(
+    '/api/orders', 'orders', syncReady && canReadOrders, adminUser, activeTab === 'orders' ? orderStatusFilter : ''
+  );
+  const [customers, setCustomers, isFetchingCustomers, customersError, fetchCustomers] = useLiveRecords(
+    '/api/auth/users', 'users', syncReady && canReadCustomers, adminUser, activeTab === 'customers' ? customerSubTab : ''
+  );
+
   const checkDatabaseConnection = useCallback(async () => {
     try {
       const response = await apiFetch('/api/health');
@@ -299,31 +249,42 @@ function AdminApp() {
     }
   }, []);
 
-  const mergeStateArrays = (serverItems, localItems) => {
-    const merged = Array.isArray(serverItems) ? [...serverItems] : [];
-    if (!Array.isArray(localItems)) return merged;
+  const [enquiries, setEnquiries, , enquiryError] = useLiveRecords(
+    '/api/enquiries', 'enquiries', syncReady && hasAdminPermission(adminUser, 'enquiry', 'view'), adminUser, activeTab === 'enquiry'
+  );
+  const [staffList, setStaffList, , staffError] = useLiveRecords(
+    '/api/staff', 'staff', syncReady && hasAdminPermission(adminUser, 'staff', 'view'), adminUser, activeTab === 'staff'
+  );
 
-    localItems.forEach((localItem) => {
-      const localKey = localItem?._id || localItem?.id || localItem?.email || localItem?.slug || localItem?.name;
-      const existingIndex = localKey
-        ? merged.findIndex((serverItem) => {
-            const serverKey = serverItem?._id || serverItem?.id || serverItem?.email || serverItem?.slug || serverItem?.name;
-            return serverKey === localKey;
-          })
-        : -1;
-
-      if (existingIndex === -1) merged.push(localItem);
-      else merged[existingIndex] = { ...merged[existingIndex], ...localItem };
-    });
-
-    return merged;
+  const currentContent = useRef({});
+  currentContent.current = {
+    categories: categoriesList, brands: brandsList, coupons: couponsList, banners: bannersList,
+    blogs: blogsList, faqs: faqsList, testimonials: testimonialsList, suppliers: suppliersList,
+    logisticsZones, apps: appsList, systemLogs, storeSettings
   };
+  const applyContent = useCallback((state, initial = false) => {
+    const setters = {
+      categories: setCategoriesList, brands: setBrandsList, coupons: setCouponsList,
+      banners: setBannersList, blogs: setBlogsList, faqs: setFaqsList, testimonials: setTestimonialsList,
+      suppliers: setSuppliersList, logisticsZones: setLogisticsZones, apps: setAppsList,
+      systemLogs: setSystemLogs, storeSettings: setStoreSettings
+    };
+    for (const [field, setValue] of Object.entries(setters)) {
+      const value = field === 'storeSettings' ? (state[field] || {}) : (Array.isArray(state[field]) ? state[field] : []);
+      const previous = savedContent.current[field];
+      // Preserve unsaved form edits when another device refreshes the store.
+      if (!initial && (previous !== currentContent.current[field] || JSON.stringify(previous) === JSON.stringify(value))) continue;
+      savedContent.current[field] = value;
+      setValue(value);
+    }
+  }, []);
 
-  const hydrateAdminState = async () => {
+  const hydrateAdminState = async (signal) => {
     let hydrationSucceeded = false;
     try {
-      const response = await apiFetch('/api/admin/state', { headers: getHeaders() });
+      const response = await apiFetch('/api/admin/state', { signal, cache: 'no-store' });
       const payload = await response.json();
+      if (signal.aborted) return false;
       if (response.status === 401 || response.status === 403) {
         localStorage.removeItem('admin_token');
         localStorage.removeItem('admin_user');
@@ -340,7 +301,6 @@ function AdminApp() {
 
       const sessionUser = payload.user || adminUser;
       if (payload.user) {
-        setAdminUser(payload.user);
         localStorage.setItem('admin_user', JSON.stringify(payload.user));
       }
       const localCachePermissions = [
@@ -367,71 +327,20 @@ function AdminApp() {
           localStorage.removeItem(key);
         }
       });
-      const serverState = payload.state;
-      const serverProducts = Array.isArray(serverState.products) ? serverState.products : [];
-      const canView = (moduleId) => hasAdminPermission(sessionUser, moduleId, 'view');
-      const databaseProducts = canView('products') ? await fetchDatabaseProducts() : [];
-      const databaseStaff = canView('staff') ? await fetchDatabaseStaff() : [];
-      const persistedProducts = databaseProducts.length ? databaseProducts : serverProducts;
-      const localState = {
-        products: readStoredJson('admin_products', []),
-        customers: readStoredJson('admin_customers', []),
-        categories: readStoredJson('admin_categories', defaultCategories),
-        brands: readStoredJson('admin_brands', defaultBrands),
-        coupons: readStoredJson('admin_coupons', defaultCoupons),
-        banners: readStoredJson('admin_banners', defaultBanners),
-        blogs: readStoredJson('admin_blogs', defaultBlogs),
-        faqs: readStoredJson('admin_faqs', defaultFaqs),
-        testimonials: readStoredJson('admin_testimonials', defaultTestimonials),
-        suppliers: readStoredJson('admin_suppliers', defaultSuppliers),
-        logisticsZones: readStoredJson('admin_logistics', defaultLogistics),
-        apps: readStoredJson('admin_apps', initialApps),
-        systemLogs: readStoredJson('admin_system_logs', initialSystemLogs),
-        storeSettings: readStoredJson('admin_store_settings', storeSettings),
-      };
-      const stateWithProducts = { ...serverState, products: persistedProducts };
-      const isFullAdministrator = String(sessionUser?.role || '').toLowerCase() === 'admin';
-      const persistedState = !isFullAdministrator || serverState.updatedAt ? stateWithProducts : {
-        ...stateWithProducts,
-        products: databaseProducts.length ? persistedProducts : mergeStateArrays(persistedProducts, localState.products),
-        customers: mergeStateArrays(serverState.customers, localState.customers),
-        categories: mergeStateArrays(serverState.categories, localState.categories),
-        brands: mergeStateArrays(serverState.brands, localState.brands),
-        coupons: mergeStateArrays(serverState.coupons, localState.coupons),
-        banners: mergeStateArrays(serverState.banners, localState.banners),
-        blogs: mergeStateArrays(serverState.blogs, localState.blogs),
-        faqs: mergeStateArrays(serverState.faqs, localState.faqs),
-        testimonials: mergeStateArrays(serverState.testimonials, localState.testimonials),
-        suppliers: mergeStateArrays(serverState.suppliers, localState.suppliers),
-        logisticsZones: mergeStateArrays(serverState.logisticsZones, localState.logisticsZones),
-        apps: mergeStateArrays(serverState.apps, localState.apps),
-        systemLogs: mergeStateArrays(serverState.systemLogs, localState.systemLogs),
-        storeSettings: { ...serverState.storeSettings, ...localState.storeSettings },
-      };
-
-      const hydratedProducts = persistedState.products || [];
-      // The database response is already persisted. Do not send it back as a
-      // replace-all sync during login, which could overwrite newer catalog data.
-      lastSavedProductSnapshot.current = JSON.stringify(hydratedProducts);
-      setProductsList(hydratedProducts);
-      setCustomers(persistedState.customers || []);
-      setStaffList(databaseStaff);
-      setCategoriesList(persistedState.categories || []);
-      setBrandsList(persistedState.brands || []);
-      setCouponsList(persistedState.coupons || []);
-      setBannersList(persistedState.banners || []);
-      setBlogsList(persistedState.blogs || []);
-      setFaqsList(persistedState.faqs || []);
-      setTestimonialsList(persistedState.testimonials || []);
-      setSuppliersList(persistedState.suppliers || []);
-      setLogisticsZones(persistedState.logisticsZones || []);
-      setAppsList(persistedState.apps || []);
-      setSystemLogs(persistedState.systemLogs || []);
-      setStoreSettings(persistedState.storeSettings || {});
+      savedContent.current = {};
+      applyContent(payload.state, true);
+      setContentError('');
+      setAdminStateSaveStatus('idle');
+      lastSavedProductSnapshot.current = '[]';
+      setCatalogReady(false);
+      setProductsList([]);
+      setImageMap({});
+      if (payload.user) setAdminUser(payload.user);
       hydrationSucceeded = true;
       return true;
     } catch (error) {
-      console.error('Admin state hydration failed; keeping local state:', error.message);
+      if (signal.aborted) return false;
+      setContentError(error.message);
       setToastMessage(`Admin data could not be loaded from the server: ${error.message}`);
       setToastType('error');
       return false;
@@ -445,8 +354,7 @@ function AdminApp() {
 
     const canManage = (moduleId) => hasAdminPermission(adminUser, moduleId, 'manage');
     const stateToPersist = {};
-    if (canManage('products')) stateToPersist.products = productsList;
-    if (canManage('customers')) stateToPersist.customers = customers;
+
     if (canManage('categories')) stateToPersist.categories = categoriesList;
     if (canManage('brands')) stateToPersist.brands = brandsList;
     if (canManage('coupons')) stateToPersist.coupons = couponsList;
@@ -466,24 +374,38 @@ function AdminApp() {
         Object.entries(storeSettings).filter(([key]) => ['cashbackPerDeliveredOrder', 'globalCashbackPercent'].includes(key))
       );
     }
+    const originals = { ...currentContent.current };
+    for (const field of Object.keys(stateToPersist)) {
+      if (originals[field] === savedContent.current[field]) {
+        delete stateToPersist[field];
+      }
+    }
     if (!Object.keys(stateToPersist).length) {
-      setAdminStateSaveStatus('idle');
       return undefined;
     }
     const saveVersion = ++adminStateSaveVersion.current;
     setAdminStateSaveStatus('saving');
     const saveTimer = setTimeout(() => {
+      const baseline = savedContent.current;
       const saveRequest = adminStateSaveQueue.current.catch(() => {}).then(async () => {
+        if (baseline !== savedContent.current) return;
+        const patch = { ...stateToPersist };
+        if (patch.storeSettings) {
+          patch.storeSettings = Object.fromEntries(Object.entries(patch.storeSettings).filter(
+            ([key, value]) => JSON.stringify(value) !== JSON.stringify(baseline.storeSettings?.[key])
+          ));
+        }
         const response = await apiFetch('/api/admin/state', {
           method: 'PUT',
           headers: getHeaders(),
-          body: JSON.stringify({ state: stateToPersist }),
+          body: JSON.stringify({ state: patch }),
         });
         const payload = await response.json().catch(() => ({}));
         if (!response.ok || !payload.success) {
           const message = payload.message || `Save failed (${response.status})`;
           throw new Error(payload.code ? `${message} (${payload.code})` : message);
         }
+        for (const field of Object.keys(stateToPersist)) baseline[field] = originals[field];
       });
       adminStateSaveQueue.current = saveRequest;
       saveRequest.then(
@@ -502,23 +424,11 @@ function AdminApp() {
     }, 250);
 
     return () => clearTimeout(saveTimer);
-  }, [hasHydratedAdminState, isAuthenticated, databaseConnection, productsList, customers, categoriesList, brandsList, couponsList, bannersList, blogsList, faqsList, testimonialsList, suppliersList, logisticsZones, appsList, systemLogs, storeSettings, adminUser]);
+  }, [hasHydratedAdminState, isAuthenticated, databaseConnection, categoriesList, brandsList, couponsList, bannersList, blogsList, faqsList, testimonialsList, suppliersList, logisticsZones, appsList, systemLogs, storeSettings, adminUser, retrySave]);
 
-  // Persistent local cache updates
+  // Catalog writes use the dedicated product API only.
   useEffect(() => {
-    if (!hasHydratedAdminState) return;
-    if (!hasAdminPermission(adminUser, 'products', 'view')) {
-      localStorage.removeItem('admin_products');
-      return;
-    }
-    const value = JSON.stringify(productsList);
-    localStorage.setItem('admin_products', value);
-    localStorage.setItem('itsaathi_catalog_products', value);
-    localStorage.setItem('itsaathi_catalog_source', 'admin');
-    if (databaseConnection !== 'connected' || !hasAdminPermission(adminUser, 'products', 'manage')) return;
-
-    window.dispatchEvent(new CustomEvent('itsaathi-catalog-sync', { detail: productsList }));
-
+    if (!syncReady || !hasAdminPermission(adminUser, 'products', 'manage')) return;
     let isCurrent = true;
     persistProductCatalog(productsList).catch((error) => {
       if (isCurrent) {
@@ -529,43 +439,7 @@ function AdminApp() {
     });
 
     return () => { isCurrent = false; };
-  }, [hasHydratedAdminState, databaseConnection, productsList, persistProductCatalog, adminUser]);
-  useEffect(() => {
-    localStorage.setItem('admin_categories', JSON.stringify(categoriesList));
-  }, [categoriesList]);
-  useEffect(() => {
-    localStorage.setItem('admin_brands', JSON.stringify(brandsList));
-  }, [brandsList]);
-  useEffect(() => {
-    localStorage.setItem('admin_coupons', JSON.stringify(couponsList));
-  }, [couponsList]);
-  useEffect(() => {
-    localStorage.setItem('admin_banners', JSON.stringify(bannersList));
-  }, [bannersList]);
-  useEffect(() => {
-    localStorage.setItem('admin_blogs', JSON.stringify(blogsList));
-  }, [blogsList]);
-  useEffect(() => {
-    localStorage.setItem('admin_faqs', JSON.stringify(faqsList));
-  }, [faqsList]);
-  useEffect(() => {
-    localStorage.setItem('admin_testimonials', JSON.stringify(testimonialsList));
-  }, [testimonialsList]);
-  useEffect(() => {
-    localStorage.setItem('admin_suppliers', JSON.stringify(suppliersList));
-  }, [suppliersList]);
-  useEffect(() => {
-    localStorage.setItem('admin_logistics', JSON.stringify(logisticsZones));
-  }, [logisticsZones]);
-  useEffect(() => {
-    localStorage.setItem('admin_apps', JSON.stringify(appsList));
-  }, [appsList]);
-  useEffect(() => {
-    localStorage.setItem('admin_system_logs', JSON.stringify(systemLogs));
-  }, [systemLogs]);
-  useEffect(() => {
-    localStorage.setItem('admin_store_settings', JSON.stringify(storeSettings));
-  }, [storeSettings]);
+  }, [syncReady, productsList, persistProductCatalog, adminUser]);
 
   // Auth checks & bootstrapping
   useEffect(() => {
@@ -599,16 +473,10 @@ function AdminApp() {
 
   useEffect(() => {
     if (!isAuthenticated || databaseConnection !== 'connected' || hasHydratedAdminState) return undefined;
-    let active = true;
-    hydrateAdminState().then((hydrated) => {
-      if (!active || !hydrated) return;
-      if (hasAdminPermission(adminUser, 'products', 'view')) fetchProductImages();
-      if (hasAdminPermission(adminUser, 'orders', 'view')) fetchOrders();
-      if (hasAdminPermission(adminUser, 'customers', 'view') || hasAdminPermission(adminUser, 'cashbacks', 'view')) fetchCustomers();
-      if (hasAdminPermission(adminUser, 'enquiry', 'view')) fetchEnquiries();
-    });
-    return () => { active = false; };
-  }, [isAuthenticated, databaseConnection, hasHydratedAdminState, adminUser]);
+    const controller = new AbortController();
+    hydrateAdminState(controller.signal);
+    return () => controller.abort();
+  }, [isAuthenticated, databaseConnection, hasHydratedAdminState, loadAttempt]);
 
   useEffect(() => {
     if (!isAuthenticated || !hasHydratedAdminState ||
@@ -620,21 +488,6 @@ function AdminApp() {
   }, [isAuthenticated, hasHydratedAdminState, adminUser, activePermissionModule]);
 
   useEffect(() => {
-    if (!isAuthenticated || databaseConnection !== 'connected' || !hasHydratedAdminState ||
-        !hasAdminPermission(adminUser, 'orders', 'view')) return undefined;
-    const refreshOrders = () => {
-      if (document.visibilityState === 'visible') fetchOrders();
-    };
-    const refreshInterval = window.setInterval(refreshOrders, 15000);
-    window.addEventListener('focus', refreshOrders);
-
-    return () => {
-      window.clearInterval(refreshInterval);
-      window.removeEventListener('focus', refreshOrders);
-    };
-  }, [isAuthenticated, databaseConnection, hasHydratedAdminState, adminUser]);
-
-  useEffect(() => {
     checkDatabaseConnection();
     const interval = window.setInterval(checkDatabaseConnection, 30000);
     window.addEventListener('focus', checkDatabaseConnection);
@@ -644,24 +497,24 @@ function AdminApp() {
     };
   }, [checkDatabaseConnection]);
 
-  const getHeaders = () => {
+  const getHeaders = useCallback(() => {
     const token = localStorage.getItem('admin_token');
     return {
       'Authorization': `Bearer ${token}`,
       'Content-Type': 'application/json'
     };
-  };
+  }, []);
 
-  const showToast = (message, type = 'success') => {
+  const showToast = useCallback((message, type = 'success') => {
     setToastMessage(message);
     setToastType(type);
     setTimeout(() => {
       setToastMessage('');
     }, 4000);
-  };
+  }, []);
 
   // API requests
-  const fetchProductImages = async () => {
+  const fetchProductImages = useCallback(async () => {
     setIsFetchingImages(true);
     try {
       const response = await apiFetch('/api/products/images');
@@ -676,60 +529,73 @@ function AdminApp() {
     } finally {
       setIsFetchingImages(false);
     }
+  }, [showToast]);
+
+  const currentProducts = useRef(productsList);
+  currentProducts.current = productsList;
+  const [catalogReady, setCatalogReady] = useState(false);
+  const [refreshIndex, setRefreshIndex] = useState(0);
+
+  const canReadProducts = hasAdminPermission(adminUser, 'products', 'view');
+
+  useEffect(() => {
+    if (!syncReady) return;
+    let active = true;
+    let pending = false;
+    const refresh = async () => {
+      if (document.hidden || pending) return;
+      pending = true;
+      const version = adminStateSaveVersion.current;
+      const snapshot = lastSavedProductSnapshot.current;
+      const readContent = async () => {
+        const res = await apiFetch('/api/admin/state', { cache: 'no-store' });
+        const payload = await res.json();
+        if (!res.ok || !payload.success || !payload.state) throw new Error(payload.message || 'Settings unavailable');
+        if (!active || version !== adminStateSaveVersion.current) return;
+        applyContent(payload.state);
+        setContentError('');
+      };
+      const readProducts = async () => {
+        if (!canReadProducts || pendingProductSyncs.current.size) return;
+        const items = await fetchDatabaseProducts();
+        if (!active || pendingProductSyncs.current.size || lastSavedProductSnapshot.current !== snapshot ||
+            JSON.stringify(currentProducts.current) !== snapshot) return;
+        const updated = JSON.stringify(items);
+        if (updated !== snapshot) {
+          lastSavedProductSnapshot.current = updated;
+          setProductsList(items);
+        }
+        setCatalogReady(true);
+        setCatalogError('');
+      };
+      await Promise.all([
+        readContent().catch(error => { if (active) setContentError(error.message); }),
+        readProducts().catch(error => { if (active) setCatalogError(error.message); }),
+      ]);
+      pending = false;
+    };
+    refresh();
+    if (canReadProducts) fetchProductImages();
+    const timer = window.setInterval(() => {
+      refresh();
+      if (canReadProducts && !document.hidden) fetchProductImages();
+    }, 30000);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [syncReady, adminUser, canReadProducts, applyContent, fetchProductImages, refreshIndex]);
+
+  const refreshAll = () => {
+    window.dispatchEvent(new Event('itsaathi-refresh-records'));
+    setRefreshIndex(n => n + 1);
+    if (adminStateSaveStatus === 'error') setRetrySave(n => n + 1);
   };
 
-  const fetchOrders = async () => {
-    setIsFetchingOrders(true);
-    try {
-      const response = await apiFetch('/api/orders', { headers: getHeaders() });
-      const data = await response.json();
-      if (!response.ok || !data.success || !Array.isArray(data.orders)) {
-        throw new Error(data.message || `Orders request failed (${response.status})`);
-      }
-      setOrders(data.orders);
-      setOrdersError('');
-    } catch (err) {
-      console.error('Error fetching orders:', err);
-      setOrdersError(err instanceof Error ? err.message : 'Unable to refresh orders.');
-    } finally {
-      setIsFetchingOrders(false);
-    }
-  };
-
-  const fetchCustomers = async () => {
-    setIsFetchingCustomers(true);
-    try {
-      const response = await apiFetch('/api/auth/users', { headers: getHeaders() });
-      const data = await response.json();
-      if (!response.ok || !data.success || !Array.isArray(data.users)) {
-        throw new Error(data.message || `Customers request failed (${response.status})`);
-      }
-      setCustomers(data.users);
-      localStorage.setItem('admin_customers', JSON.stringify(data.users));
-    } catch (error) {
-      console.error('Error fetching customers:', error);
-      showToast(error.message || 'Customers could not be loaded from the database.', 'error');
-    } finally {
-      setIsFetchingCustomers(false);
-    }
-  };
-
-  const fetchEnquiries = async () => {
-    setIsFetchingEnquiries(true);
-    try {
-      const response = await apiFetch('/api/enquiries', { headers: getHeaders() });
-      const data = await response.json();
-      if (!response.ok || !data.success || !Array.isArray(data.enquiries)) {
-        throw new Error(data.message || `Enquiries request failed (${response.status})`);
-      }
-      setEnquiries(data.enquiries);
-    } catch (error) {
-      console.error('Error fetching enquiries:', error);
-      showToast(error.message || 'Enquiries could not be loaded from the database.', 'error');
-    } finally {
-      setIsFetchingEnquiries(false);
-    }
-  };
 
   const updateOrderStatus = async (orderId, newStatus) => {
     try {
@@ -778,22 +644,29 @@ function AdminApp() {
     try {
       const formData = new FormData();
       formData.append('productSlug', activeProduct.slug);
-
-      if (insertMethod === 'upload') {
-        if (selectedFile) {
-          formData.append('image', selectedFile);
-        } else if (filePreview.startsWith('/uploads/')) {
-          formData.append('imageUrl', filePreview);
-        } else {
-          throw new Error('Please select an image file to upload.');
+      formData.append('productId', activeProduct.id);
+      let photo = selectedFile;
+      if (insertMethod === 'url') {
+        try {
+          const url = new URL(externalUrl.trim());
+          if (url.protocol !== 'https:') throw new Error();
+          const source = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(20000) });
+          if (!source.ok) throw new Error();
+          photo = await source.blob();
+        } catch {
+          throw new Error('This link cannot be copied. Please upload the image file directly. Your previous photo is unchanged.');
         }
-      } else {
-        if (!externalUrl.trim()) {
-          throw new Error('Please enter a valid web image URL.');
-        }
-        formData.append('imageUrl', externalUrl.trim());
       }
-
+      if (!photo || !photo.size || photo.size > 5242880) throw new Error('Choose a photo up to 5 MB.');
+      const preview = URL.createObjectURL(photo);
+      try {
+        const test = new Image();
+        test.src = preview;
+        await test.decode();
+      } catch {
+        throw new Error('Cannot read the image. Please choose another file.');
+      } finally { URL.revokeObjectURL(preview); }
+      formData.append('image', photo, 'photo');
       const response = await apiFetch('/api/products/image', {
         method: 'POST',
         headers: localStorage.getItem('admin_token')
@@ -807,7 +680,8 @@ function AdminApp() {
       if (response.ok && data.success) {
         setImageMap(prev => ({
           ...prev,
-          [activeProduct.slug]: data.data.imageUrl
+          [activeProduct.slug]: data.data.imageUrl,
+          [data.data.productSlug]: data.data.imageUrl
         }));
         showToast(`Image updated successfully for ${activeProduct.name}`);
         setIsModalOpen(false);
@@ -839,7 +713,8 @@ function AdminApp() {
         },
         body: JSON.stringify({
           productSlug: activeProduct.slug,
-          imageUrl: ''
+          productId: activeProduct.id,
+          remove: true
         }),
       });
 
@@ -848,10 +723,11 @@ function AdminApp() {
       if (response.ok && data.success) {
         setImageMap(prev => {
           const next = { ...prev };
-          delete next[activeProduct.slug];
+          next[activeProduct.slug] = null;
+          next[data.data.productSlug] = null;
           return next;
         });
-        showToast(`Image mapping removed for ${activeProduct.name}`);
+        showToast(`Photo removed for ${activeProduct.name}`);
         setIsModalOpen(false);
       } else {
         throw new Error(data.message || 'Failed to remove association');
@@ -865,23 +741,10 @@ function AdminApp() {
 
   const openInsertModal = (product) => {
     setActiveProduct(product);
-    const existingImage = imageMap[product.slug] || '';
-    if (existingImage && !existingImage.startsWith('/uploads/')) {
-      setInsertMethod('url');
-      setExternalUrl(existingImage);
-      setSelectedFile(null);
-      setFilePreview('');
-    } else if (existingImage && existingImage.startsWith('/uploads/')) {
-      setInsertMethod('upload');
-      setExternalUrl('');
-      setSelectedFile(null);
-      setFilePreview(existingImage);
-    } else {
-      setInsertMethod('upload');
-      setExternalUrl('');
-      setSelectedFile(null);
-      setFilePreview('');
-    }
+    setInsertMethod('upload');
+    setExternalUrl('');
+    setSelectedFile(null);
+    setFilePreview('');
     setModalError('');
     setIsModalOpen(true);
   };
@@ -1039,7 +902,7 @@ function AdminApp() {
   };
 
   const handleLogout = () => {
-    apiFetch('/api/auth/logout', { method: 'POST' }).catch((error) => {
+    apiFetch('/api/auth/admin-logout', { method: 'POST' }).catch((error) => {
       console.error('Unable to clear admin refresh session:', error);
     });
     localStorage.removeItem('admin_token');
@@ -1053,8 +916,8 @@ function AdminApp() {
   // Auth gate render
   if (!isAuthenticated) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6 font-sans">
-        <div className="w-full max-w-md overflow-hidden rounded-[24px] border border-slate-200 bg-white p-8 shadow-xl animate-in fade-in zoom-in-95 duration-300">
+      <div className="flex min-h-dvh items-center justify-center bg-slate-50 p-3 sm:p-6 font-sans">
+        <div className="w-full max-w-md overflow-hidden rounded-[24px] border border-slate-200 bg-white p-5 sm:p-8 shadow-xl animate-in fade-in zoom-in-95 duration-300">
           <div className="text-center">
             <div className="flex justify-center mb-3">
               <Logo variant="horizontal" size="md" />
@@ -1180,7 +1043,7 @@ function AdminApp() {
   const categories = ['Overview', 'Catalog', 'Sales', 'Marketing', 'CMS Content', 'Corporate', 'Settings'];
 
   return (
-    <div className="flex min-h-screen bg-slate-50 font-sans text-slate-800">
+    <div className="flex min-h-dvh bg-slate-50 font-sans text-slate-800">
       
       {/* Toast Notification */}
       {toastMessage && (
@@ -1198,16 +1061,23 @@ function AdminApp() {
           <Logo variant="horizontal" size="fill" showTagline={false} />
         </div>
         <button
+          aria-label={sidebarOpen ? 'Close navigation' : 'Open navigation'}
+          aria-expanded={sidebarOpen}
+          aria-controls="admin-navigation"
           onClick={() => setSidebarOpen(!sidebarOpen)}
-          className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+          className="rounded-lg p-3 text-slate-500 hover:bg-slate-100"
         >
           {sidebarOpen ? <X size={20} /> : <Menu size={20} />}
         </button>
       </div>
 
       {/* COLLAPSIBLE SIDEBAR */}
-      <aside className={`fixed bottom-0 top-16 z-20 w-64 border-r border-slate-200 bg-white overflow-y-auto transition-transform duration-300 lg:top-0 lg:translate-x-0 ${
-        sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+      {sidebarOpen && (
+        <button aria-label="Dismiss navigation" className="fixed inset-x-0 bottom-0 top-16 z-40 bg-slate-950/40 lg:hidden"
+          onClick={() => setSidebarOpen(false)} />
+      )}
+      <aside id="admin-navigation" className={`fixed left-0 bottom-0 top-16 z-40 lg:z-20 w-64 max-w-full border-r border-slate-200 bg-white overflow-y-auto overscroll-contain transition-[transform,translate,visibility] duration-300 lg:top-0 lg:translate-x-0 ${
+        sidebarOpen ? 'translate-x-0' : 'invisible -translate-x-full lg:visible lg:translate-x-0'
       }`}>
         {/* Brand header */}
         <div className="hidden h-36 items-center justify-center border-b border-slate-200 px-4 lg:flex">
@@ -1345,7 +1215,7 @@ function AdminApp() {
             {ordersMenuOpen && (
               <div className="pl-6 space-y-1 pr-1 border-l border-slate-100 ml-4 animate-in slide-in-from-top-1 duration-150">
                 {[
-                  { label: 'All Orders', module: 'orders', action: () => { setActiveTab('orders'); setOrderStatusFilter('All'); } },
+                  { label: 'All Orders', module: 'orders', action: () => { setActiveTab('orders'); setOrderSearchTerm(''); setOrderStatusFilter('All'); } },
                   { label: 'Pre Order Report', module: 'orders', action: () => { setActiveTab('orders'); setOrderStatusFilter('Pending'); } },
                   { label: 'GST Tax Invoices', module: 'invoices', action: () => { setActiveTab('invoice'); } }
                 ].filter((sub) => hasAdminPermission(adminUser, sub.module, 'view')).map((sub, i) => {
@@ -1430,6 +1300,8 @@ function AdminApp() {
               <div className="pl-6 space-y-1 pr-1 border-l border-slate-100 ml-4 animate-in slide-in-from-top-1 duration-150">
                 {[
                   { label: 'Pending Customers', module: 'customers', action: () => { setActiveTab('customers'); setCustomerSubTab('pending_reg'); } },
+                  ...(canReadOrders ? [{ label: 'Customer Rankings', module: 'customers', action: () => setActiveTab('customer_rankings') }] : []),
+                  { label: 'OTP Activity', module: 'customers', action: () => setActiveTab('otp_activity') },
                   { label: 'All Customers', module: 'customers', action: () => { setActiveTab('customers'); setCustomerSubTab('all'); } },
                   { label: 'Import / Export CSV', module: 'data_management', action: () => { setActiveTab('data_management'); } },
                   { label: 'Dead Customers', module: 'customers', action: () => { setActiveTab('customers'); setCustomerSubTab('dead'); } },
@@ -1437,7 +1309,7 @@ function AdminApp() {
                   { label: 'Cashback Management', module: 'cashbacks', action: () => { setActiveTab('cashbacks'); } },
                   { label: 'Pending Registration', module: 'customers', action: () => { setActiveTab('customers'); setCustomerSubTab('pending_reg'); } }
                 ].filter((sub) => hasAdminPermission(adminUser, sub.module, 'view')).map((sub, i) => {
-                  const isCurrent = (activeTab === 'customers' && (
+                  const isCurrent = (sub.label === 'Customer Rankings' && activeTab === 'customer_rankings') || (sub.label === 'OTP Activity' && activeTab === 'otp_activity') || (activeTab === 'customers' && (
                     (sub.label === 'Pending Customers' && customerSubTab === 'pending_reg') ||
                     (sub.label === 'All Customers' && customerSubTab === 'all') ||
                     (sub.label === 'Dead Customers' && customerSubTab === 'dead') ||
@@ -1522,7 +1394,7 @@ function AdminApp() {
       </aside>
 
       {/* MASTER CONTENT CONTAINER */}
-      <main className="flex-1 lg:pl-64 pt-16 lg:pt-0 min-h-screen flex flex-col">
+      <main className="min-w-0 flex-1 lg:pl-64 pt-16 lg:pt-0 min-h-dvh flex flex-col">
         {/* Top bar header */}
         <header className="hidden h-16 items-center justify-between bg-white border-b border-slate-200 px-8 shrink-0 lg:flex">
           <div className="flex items-center gap-3">
@@ -1544,7 +1416,7 @@ function AdminApp() {
         </header>
 
         {/* Switch tab contents */}
-        <div className="flex-1 p-6 md:p-8 overflow-y-auto">
+        <div className="min-w-0 flex-1 p-3 sm:p-6 md:p-8 overflow-auto">
           <div className="mb-4 flex justify-end lg:hidden">
             <div className="flex flex-wrap items-center justify-end gap-2">
               <DatabaseStatusBadge status={databaseConnection} />
@@ -1565,6 +1437,24 @@ function AdminApp() {
               No admin modules are assigned to this account yet. Ask an administrator to grant access.
             </div>
           )}
+          {[contentError && 'Store settings: ' + contentError, catalogError && 'Products: ' + catalogError,
+            enquiryError && 'Enquiries: ' + enquiryError, staffError && 'Staff: ' + staffError].filter(Boolean).map(message => (
+            <p role="alert" key={message} className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">{message}</p>
+          ))}
+          {syncReady && (
+            <div className="mb-3 flex justify-end">
+              <button type="button" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 disabled:opacity-60"
+                disabled={isFetchingCustomers || isFetchingOrders}
+                onClick={refreshAll}>
+                {isFetchingCustomers || isFetchingOrders ? 'Refreshing?' : 'Refresh data'}
+              </button>
+            </div>
+          )}
+          {hasHydratedAdminState && customersError && ['dashboard', 'customers', 'cashbacks'].includes(activeTab) && (
+            <div role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+              Customers could not be refreshed: {customersError}
+            </div>
+          )}
           {hasHydratedAdminState && ordersError && (activeTab === 'dashboard' || activeTab === 'orders') && (
             <div role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
               Orders could not be refreshed: {ordersError}. New orders may not appear until the connection is restored.
@@ -1581,7 +1471,24 @@ function AdminApp() {
               testimonials={testimonialsList}
               imageMap={imageMap}
               lowStockLimit={storeSettings.lowStockLimit}
-              setActiveTab={setActiveTab}
+              canView={module => hasAdminPermission(adminUser, module, 'view')}
+              setActiveTab={(tab, filter) => {
+                if (tab === 'orders') {
+                  setOrderSearchTerm('');
+                  setOrderStatusFilter(filter || 'All');
+                }
+                if (tab === 'customers') setCustomerSubTab('all');
+                if (tab === 'inventory' || tab === 'products') {
+                  setProductFilterMode(tab === 'inventory' ? 'inventory' : 'all');
+                  setShowAddProduct(false);
+                  setSearchTerm('');
+                  setSelectedCategory('All');
+                  setSelectedStatus(filter || 'All');
+                  setCurrentPage(1);
+                  tab = 'products';
+                }
+                setActiveTab(tab);
+              }}
             />
           )}
 
@@ -1612,7 +1519,7 @@ function AdminApp() {
               orders={orders}
               showToast={showToast}
               selectedOrderForInvoice={selectedOrderForInvoice}
-              gstRate={storeSettings.gstRate ?? 18}
+              storeSettings={storeSettings} gstRate={storeSettings.gstRate ?? 18}
             />
             </fieldset>
           )}
@@ -1625,7 +1532,7 @@ function AdminApp() {
           )}
 
           {hasHydratedAdminState && activeTab === 'products' && hasAdminPermission(adminUser, 'products', 'view') && (
-            <fieldset disabled={!hasAdminPermission(adminUser, 'products', 'manage')} className="min-w-0 border-0 p-0">
+            <fieldset disabled={!catalogReady || !hasAdminPermission(adminUser, 'products', 'manage')} className="min-w-0 border-0 p-0">
             <ProductsView
               products={productsList}
               setProducts={setProductsList}
@@ -1633,7 +1540,7 @@ function AdminApp() {
               persistProductUpdate={persistProductUpdate}
               imageMap={imageMap}
               isFetchingImages={isFetchingImages}
-              fetchProductImages={fetchProductImages}
+              fetchProductImages={refreshAll}
               openInsertModal={openInsertModal}
               currentPage={currentPage}
               setCurrentPage={setCurrentPage}
@@ -1653,6 +1560,13 @@ function AdminApp() {
             </fieldset>
           )}
 
+          {hasHydratedAdminState && activeTab === 'customer_rankings' && canReadOrders && hasAdminPermission(adminUser, 'customers', 'view') && (
+            <CustomerRankings canMessage={hasAdminPermission(adminUser, 'customers', 'manage')} session={adminUser} />
+          )}
+
+          {hasHydratedAdminState && activeTab === 'otp_activity' && hasAdminPermission(adminUser, 'customers', 'view') && (
+            <OtpActivity getHeaders={getHeaders} canManage={hasAdminPermission(adminUser, 'customers', 'manage')} />
+          )}
           {hasHydratedAdminState && activeTab === 'customers' && hasAdminPermission(adminUser, 'customers', 'view') && (
             <fieldset disabled={!hasAdminPermission(adminUser, 'customers', 'manage')} className="min-w-0 border-0 p-0">
             <CustomersView
@@ -1720,7 +1634,7 @@ function AdminApp() {
           )}
 
           {/* Grouped lesser tabs inside OtherModulesView */}
-          {hasHydratedAdminState && activeTab !== 'dashboard' && activeTab !== 'orders' && activeTab !== 'products' && activeTab !== 'customers' && activeTab !== 'data_management' && activeTab !== 'stock_requirements' && activeTab !== 'payments' && activeTab !== 'invoice' && hasAdminPermission(adminUser, activePermissionModule, 'view') && (
+          {hasHydratedAdminState && activeTab !== 'dashboard' && activeTab !== 'orders' && activeTab !== 'products' && activeTab !== 'customers' && activeTab !== 'otp_activity' && activeTab !== 'data_management' && activeTab !== 'stock_requirements' && activeTab !== 'payments' && activeTab !== 'invoice' && hasAdminPermission(adminUser, activePermissionModule, 'view') && (
             <fieldset disabled={!hasAdminPermission(adminUser, activePermissionModule, 'manage')} className="min-w-0 border-0 p-0">
             <OtherModulesView
               activeTab={activeTab}
@@ -1741,20 +1655,22 @@ function AdminApp() {
               storeSettings={storeSettings} setStoreSettings={setStoreSettings}
               enquiries={enquiries} setEnquiries={setEnquiries}
               showToast={showToast}
+              canManageCashback={hasAdminPermission(adminUser, 'cashbacks', 'manage')}
+              canManageSettings={hasAdminPermission(adminUser, 'settings', 'manage')}
             />
             </fieldset>
           )}
         </div>
       </main>
 
-      {/* CLOUDINARY IMAGE ASSOCIATE MODAL */}
+      {/* PRODUCT PHOTO EDITOR */}
       {isModalOpen && activeProduct && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl animate-in fade-in zoom-in-95 duration-200">
+          <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl animate-in fade-in zoom-in-95 duration-200">
             <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-6 py-4">
               <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Cloud Imagery Sync</span>
-                <h3 className="text-sm font-black text-slate-900">Map Photo: {activeProduct.name}</h3>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Product Photos</span>
+                <h3 className="text-sm font-black text-slate-900">Product: {activeProduct.name}</h3>
               </div>
               <button
                 onClick={() => setIsModalOpen(false)}
@@ -1772,6 +1688,10 @@ function AdminApp() {
                 </div>
               )}
 
+              <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-2 text-xs">
+                <ProductPhoto product={activeProduct} images={imageMap} className="h-12 w-12 object-contain" />
+                <span>Save a copy in the store database. Saving a new photo replaces the current one.</span>
+              </div>
               {/* Toggle upload method */}
               <div className="flex gap-2 rounded-xl bg-slate-100 p-1 border">
                 <button
@@ -1815,7 +1735,7 @@ function AdminApp() {
                     type="file"
                     id="file-upload"
                     className="hidden"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
                     onChange={handleFileChange}
                   />
 
@@ -1870,14 +1790,14 @@ function AdminApp() {
               {/* Action Buttons */}
               <div className="flex gap-2 border-t border-slate-100 pt-4 justify-between">
                 <div>
-                  {imageMap[activeProduct.slug] && (
+                  {photoSources(activeProduct, imageMap).length > 0 && (
                     <button
                       type="button"
                       onClick={handleImageDelete}
                       disabled={isSubmitting}
                       className="rounded-xl border border-red-200 text-red-600 hover:bg-red-50 px-4 py-2 text-xs font-bold transition disabled:opacity-50 cursor-pointer"
                     >
-                      Delete Association
+                      Remove Photo
                     </button>
                   )}
                 </div>
@@ -1894,7 +1814,7 @@ function AdminApp() {
                     disabled={isSubmitting}
                     className="rounded-xl bg-red-600 px-5 py-2 text-xs font-bold text-white shadow-sm hover:bg-red-700 transition disabled:opacity-50 cursor-pointer"
                   >
-                    {isSubmitting ? 'Syncing...' : 'Save Mapping'}
+                    {isSubmitting ? 'Saving...' : 'Save Photo'}
                   </button>
                 </div>
               </div>

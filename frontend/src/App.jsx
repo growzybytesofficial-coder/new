@@ -1,4 +1,4 @@
-import { HashRouter, Route, Routes } from 'react-router-dom'
+import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import Layout from './components/Layout.jsx'
 import Home from './pages/Home.jsx'
 import Shop from './pages/Shop.jsx'
@@ -32,6 +32,8 @@ export default function App() {
                     <Route path="contact" element={<Contact />} />
                     <Route path="cart" element={<Cart />} />
                     <Route path="account" element={<Account />} />
+                    <Route path="forgot-password" element={<Navigate to="/account" replace />} />
+                    <Route path="forgot-password/:id/:key" element={<Navigate to="/account" replace />} />
                     <Route path="wallet" element={<Wallet />} />
                     <Route path="blogs" element={<Blogs />} />
                     <Route path="blogs/:slug" element={<Blogs />} />

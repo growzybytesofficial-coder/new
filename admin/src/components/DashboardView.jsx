@@ -17,6 +17,72 @@ import {
   ArrowRight
 } from 'lucide-react';
 
+const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function MonthlyLineChart({ title, description, data, metric, color, formatValue }) {
+  const chart = { left: 68, right: 510, top: 22, bottom: 170 };
+  const maxValue = Math.max(0, ...data.map((month) => month[metric]));
+  const chartMax = Math.max(4, Math.ceil(maxValue / 4) * 4);
+  const points = data.map((month, index) => ({
+    x: chart.left + (index * (chart.right - chart.left)) / (data.length - 1),
+    y: chart.bottom - (month[metric] / chartMax) * (chart.bottom - chart.top),
+    ...month,
+  }));
+  const linePath = points.map((point, index) =>
+    `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`
+  ).join(' ');
+  const areaPath = `${linePath} L ${chart.right} ${chart.bottom} L ${chart.left} ${chart.bottom} Z`;
+  const total = data.reduce((sum, month) => sum + month[metric], 0);
+
+  return (
+    <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <div className="mb-2 flex items-start justify-between gap-3">
+        <div>
+          <h3 className="text-base font-bold text-slate-900">{title}</h3>
+          <p className="mt-0.5 text-xs text-slate-500">{description}</p>
+        </div>
+        <div className="shrink-0 text-right">
+          <div className="text-sm font-black text-slate-800">{formatValue(total)}</div>
+          <div className="text-[10px] font-semibold text-slate-400">Year total</div>
+        </div>
+      </div>
+
+      <div className="h-56 w-full">
+        <svg
+          viewBox="0 0 520 215"
+          className="h-full w-full"
+          role="img"
+          aria-label={`${title}: monthly totals for ${new Date().getFullYear()}`}
+        >
+          {[0, 1, 2, 3, 4].map((tick) => {
+            const value = (chartMax * tick) / 4;
+            const y = chart.bottom - (value / chartMax) * (chart.bottom - chart.top);
+            return (
+              <g key={tick}>
+                <line x1={chart.left} y1={y} x2={chart.right} y2={y} stroke="#e8edf4" strokeWidth="1" />
+                <text x={chart.left - 9} y={y + 4} textAnchor="end" fill="#8190a5" fontSize="10">
+                  {formatValue(value)}
+                </text>
+              </g>
+            );
+          })}
+          <path d={areaPath} fill={color} fillOpacity="0.08" />
+          <path d={linePath} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+          {points.map((point, index) => (
+            <g key={point.label}>
+              <circle cx={point.x} cy={point.y} r="4.5" fill="white" stroke={color} strokeWidth="2" />
+              <title>{`${point.label}: ${formatValue(point[metric])}`}</title>
+              <text x={point.x} y="196" textAnchor="middle" fill="#8793a5" fontSize="10">
+                {point.label}
+              </text>
+            </g>
+          ))}
+        </svg>
+      </div>
+    </section>
+  );
+}
+
 export default function DashboardView({
   orders,
   customers,
@@ -27,6 +93,7 @@ export default function DashboardView({
   testimonials = [],
   imageMap = {},
   lowStockLimit = 10,
+  canView,
   setActiveTab
 }) {
   const [timeRange, setTimeRange] = useState('7d');
@@ -68,6 +135,18 @@ export default function DashboardView({
   const totalRevenue = orders
     .filter(o => normalizeOrderStatus(o.status) === 'delivered')
     .reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
+
+  const reportYear = new Date().getFullYear();
+  const monthlyReport = MONTH_LABELS.map((label) => ({ label, revenue: 0, orders: 0 }));
+  orders.forEach((order) => {
+    const createdAt = new Date(order.createdAt);
+    if (Number.isNaN(createdAt.getTime()) || createdAt.getFullYear() !== reportYear) return;
+    const month = monthlyReport[createdAt.getMonth()];
+    month.orders += 1;
+    if (normalizeOrderStatus(order.status) === 'delivered') {
+      month.revenue += Number(order.totalAmount) || 0;
+    }
+  });
 
   const pendingCashback = customers.reduce((sum, customer) => sum + (Number(customer.cashbackBalance) || 0), 0);
   const usedCashback = customers.reduce((sum, customer) => sum + (Number(customer.usedCashback) || 0), 0);
@@ -158,23 +237,23 @@ export default function DashboardView({
 
   const cards = [
     { title: 'Total Orders', count: orders.length, desc: 'Orders synced from database', icon: ShoppingBag, color: 'text-blue-700 bg-blue-50 border-blue-200', badge: `Today ${todayOrderCount}`, tab: 'orders' },
-    { title: 'Pending Orders', count: pendingOrders.length, desc: 'Awaiting dispatch approval', icon: Clock, color: 'text-amber-600 bg-amber-50 border-amber-200', badge: 'Needs action', tab: 'orders' },
-    { title: 'Dispatch Order', count: dispatchOrdersCount, desc: 'In processing / shipped', icon: TrendingUp, color: 'text-sky-600 bg-sky-50 border-sky-200', badge: `Active ${dispatchOrdersCount}`, tab: 'orders' },
-    { title: 'Delivered Orders', count: deliveredOrders.length, desc: 'Successfully completed orders', icon: CheckCircle, color: 'text-emerald-700 bg-emerald-50 border-emerald-200', badge: 'All time', tab: 'orders' },
-    { title: 'Pending Preorder', count: pendingPreorderCount, desc: 'Awaiting stock releases', icon: Database, color: 'text-indigo-600 bg-indigo-50 border-indigo-200', badge: `Today ${pendingPreorderCount}`, tab: 'orders' },
-    { title: 'Cancel Orders', count: cancelledOrders.length, desc: 'Cancelled requests', icon: Trash2, color: 'text-red-600 bg-red-50 border-red-200', badge: `Today ${cancelledOrders.filter(order => new Date(order.createdAt) >= startOfToday).length}`, tab: 'orders' },
-    { title: 'Return Orders', count: returnedOrdersCount, desc: 'Return tickets', icon: RefreshCw, color: 'text-orange-600 bg-orange-50 border-orange-200', badge: `Active ${returnedOrdersCount}`, tab: 'orders' },
+    { title: 'Pending Orders', filter: 'Pending', count: pendingOrders.length, desc: 'Awaiting dispatch approval', icon: Clock, color: 'text-amber-600 bg-amber-50 border-amber-200', badge: 'Needs action', tab: 'orders' },
+    { title: 'Dispatch Order', filter: 'Dispatch', count: dispatchOrdersCount, desc: 'In processing / shipped', icon: TrendingUp, color: 'text-sky-600 bg-sky-50 border-sky-200', badge: `Active ${dispatchOrdersCount}`, tab: 'orders' },
+    { title: 'Delivered Orders', filter: 'Delivered', count: deliveredOrders.length, desc: 'Successfully completed orders', icon: CheckCircle, color: 'text-emerald-700 bg-emerald-50 border-emerald-200', badge: 'All time', tab: 'orders' },
+    { title: 'Pending Preorder', filter: 'Preorder', count: pendingPreorderCount, desc: 'Awaiting stock releases', icon: Database, color: 'text-indigo-600 bg-indigo-50 border-indigo-200', badge: 'All time', tab: 'orders' },
+    { title: 'Cancel Orders', filter: 'Cancelled', count: cancelledOrders.length, desc: 'Cancelled requests', icon: Trash2, color: 'text-red-600 bg-red-50 border-red-200', badge: `Today ${cancelledOrders.filter(order => new Date(order.createdAt) >= startOfToday).length}`, tab: 'orders' },
+    { title: 'Return Orders', filter: 'Returned', count: returnedOrdersCount, desc: 'Return tickets', icon: RefreshCw, color: 'text-orange-600 bg-orange-50 border-orange-200', badge: `Active ${returnedOrdersCount}`, tab: 'orders' },
     { title: 'Wholesaler', count: wholesalersCount, desc: 'Special pricing partners', icon: Users, color: 'text-emerald-600 bg-emerald-50 border-emerald-200', badge: `Active ${customers.filter(c => (c.role === 'wholesaler' || c.role === 'manager') && c.status === 'Active').length}`, tab: 'customers' },
-    { title: 'Retailer', count: retailersCount, desc: 'B2C shoppers registered', icon: Users, color: 'text-teal-600 bg-teal-50 border-teal-200', badge: `Active ${customers.filter(c => (c.role === 'retailer' || !c.role || c.role === 'customer') && c.status !== 'Suspended').length}`, tab: 'customers' },
+    { title: 'Retailer', count: retailersCount, desc: 'B2C shoppers registered', icon: Users, color: 'text-teal-600 bg-teal-50 border-teal-200', badge: `Active ${customers.filter(c => (c.role === 'retailer' || !c.role || c.role === 'customer') && c.status === 'Active' && !c.isBlocked).length}`, tab: 'customers' },
     { title: 'Referral', count: referralsCount, desc: 'Promoters tracking codes', icon: Award, color: 'text-purple-600 bg-purple-50 border-purple-200', badge: 'Total referrals', tab: 'cashbacks' },
-    { title: 'Collection', count: `₹${totalRevenue.toLocaleString('en-IN')}`, desc: 'Delivered billing collection', icon: ShoppingBag, color: 'text-red-700 bg-red-50 border-red-200', badge: `Today ₹${todayDeliveredRevenue.toLocaleString('en-IN')}`, tab: 'orders' },
+    { title: 'Collection', filter: 'Delivered', count: `₹${totalRevenue.toLocaleString('en-IN')}`, desc: 'Delivered billing collection', icon: ShoppingBag, color: 'text-red-700 bg-red-50 border-red-200', badge: `Today ₹${todayDeliveredRevenue.toLocaleString('en-IN')}`, tab: 'orders' },
     { title: 'Total Cashback', count: `₹${pendingCashback.toLocaleString('en-IN')}`, desc: 'Pending cashback credit', icon: Gift, color: 'text-pink-600 bg-pink-50 border-pink-200', badge: 'Pending pool', tab: 'cashbacks' },
     { title: 'Used Cashback', count: `₹${usedCashback.toLocaleString('en-IN')}`, desc: 'Redeemed promo credits', icon: Gift, color: 'text-rose-600 bg-rose-50 border-rose-200', badge: 'Redeemed total', tab: 'cashbacks' },
     { title: 'Supplier', count: suppliers.length, desc: 'Partner manufacturing units', icon: Users, color: 'text-cyan-600 bg-cyan-50 border-cyan-200', badge: `Active ${suppliers.filter(supplier => supplier.status === 'Active').length}`, tab: 'suppliers' },
     { title: 'Total Product', count: totalProductsCount, desc: 'Total items in master file', icon: Database, color: 'text-slate-700 bg-slate-50 border-slate-200', badge: 'Active catalog', tab: 'products' },
-    { title: 'Active Product', count: activeProductsCount, desc: 'Visible on customer shop', icon: CheckCircle, color: 'text-green-600 bg-green-50 border-green-200', badge: 'Live', tab: 'products' },
-    { title: 'Inactive Product', count: inactiveProductsCount, desc: 'Drafted / hidden products', icon: ShieldAlert, color: 'text-gray-500 bg-gray-50 border-gray-200', badge: 'Drafts', tab: 'products' },
-    { title: 'Out of Stock SKUs', count: outOfStockCount, desc: 'Reorder alerts triggered', icon: AlertTriangle, color: 'text-amber-700 bg-amber-50 border-amber-200', badge: 'Low Stock', tab: 'products' },
+    { title: 'Active Product', filter: 'Active', count: activeProductsCount, desc: 'Visible on customer shop', icon: CheckCircle, color: 'text-green-600 bg-green-50 border-green-200', badge: 'Live', tab: 'products' },
+    { title: 'Inactive Product', filter: 'Inactive', count: inactiveProductsCount, desc: 'Drafted / hidden products', icon: ShieldAlert, color: 'text-gray-500 bg-gray-50 border-gray-200', badge: 'Drafts', tab: 'products' },
+    { title: 'Out of Stock SKUs', filter: 'SoldOut', count: outOfStockCount, desc: 'Reorder alerts triggered', icon: AlertTriangle, color: 'text-amber-700 bg-amber-50 border-amber-200', badge: 'Low Stock', tab: 'products' },
     { title: 'Total Brands', count: brands.length, desc: 'Manufacturer brands listed', icon: Tag, color: 'text-blue-600 bg-blue-50 border-blue-200', badge: 'Partners', tab: 'brands' },
     { title: 'Active Brands', count: activeBrands, desc: 'Active brands filters', icon: CheckCircle, color: 'text-emerald-600 bg-emerald-50 border-emerald-200', badge: 'Active', tab: 'brands' },
     { title: 'Inactive Brand', count: inactiveBrands, desc: 'Suspended brands filters', icon: X => <span>X</span>, color: 'text-slate-400 bg-slate-50 border-slate-200', badge: 'Inactive', tab: 'brands' },
@@ -208,12 +287,12 @@ export default function DashboardView({
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-        {cards.map((card, i) => {
+        {cards.filter(card => canView(card.tab)).map((card, i) => {
           const IconComponent = card.icon;
           return (
             <button
               key={i}
-              onClick={() => setActiveTab(card.tab)}
+              onClick={() => setActiveTab(card.tab, card.filter)}
               className={`text-left rounded-xl border p-4 shadow-sm transition hover:scale-102 hover:shadow-md cursor-pointer group ${card.color}`}
             >
               <div className="flex justify-between items-start gap-2">
@@ -232,6 +311,25 @@ export default function DashboardView({
             </button>
           );
         })}
+      </div>
+
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+        <MonthlyLineChart
+          title="Monthly Revenue Report"
+          description={`Delivered sales collection in ${reportYear}`}
+          data={monthlyReport}
+          metric="revenue"
+          color="#10b981"
+          formatValue={(value) => `₹${Number(value).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
+        />
+        <MonthlyLineChart
+          title="Monthly Order Analytics"
+          description={`Orders placed in ${reportYear}`}
+          data={monthlyReport}
+          metric="orders"
+          color="#294879"
+          formatValue={(value) => Number(value).toLocaleString('en-IN')}
+        />
       </div>
 
       {/* Chart and Category Row */}

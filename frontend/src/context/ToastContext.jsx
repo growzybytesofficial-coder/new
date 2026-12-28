@@ -25,7 +25,7 @@ export function ToastProvider({ children }) {
     <ToastContext.Provider value={{ addToast, removeToast }}>
       {children}
       {/* Toast Notification Container */}
-      <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-3 max-w-sm w-full px-4 pointer-events-none">
+      <div className="fixed bottom-[calc(8.5rem_+_env(safe-area-inset-bottom))] right-0 sm:bottom-5 sm:right-5 z-50 flex flex-col gap-3 max-w-sm w-full px-4 pointer-events-none">
         {toasts.map((toast) => (
           <div
             key={toast.id}

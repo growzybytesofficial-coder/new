@@ -1,6 +1,9 @@
+import ProductPhoto from '../../../shared/ProductPhoto.jsx'
+import ProductRating from '../components/ProductRating'
+import { formatPriceAmount } from '../../../shared/price.mjs';
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, ShoppingCart, Eye, Heart, Check, Star, Zap, BellRing } from 'lucide-react'
+import { ArrowRight, ShoppingCart, Eye, Heart, Check, Zap, BellRing } from 'lucide-react'
 import { useCart } from '../context/CartContext'
 import { useWishlist } from '../context/WishlistContext'
 import { useToast } from '../context/ToastContext'
@@ -17,7 +20,6 @@ export default function ProductCard({ product, onQuickView }) {
   const { addToast } = useToast()
   const { productImages } = useProductImages()
 
-  const imageUrl = productImages[product.slug] || product.image || null
   const isWished = isInWishlist(product.slug)
   const isOutOfStock = Number(product.stock) <= 0
 
@@ -66,7 +68,7 @@ export default function ProductCard({ product, onQuickView }) {
 
   return (
     <>
-      <div className="group relative flex flex-col justify-between overflow-hidden rounded-2xl sm:rounded-[26px] border border-slate-200/90 bg-white shadow-sm transition-all duration-300 hover:-translate-y-1.5 hover:shadow-[0_20px_45px_rgba(15,23,42,0.12)] hover:border-red-200">
+      <div className="store-product group relative flex flex-col justify-between overflow-hidden rounded-2xl sm:rounded-[26px] border border-slate-200/90 bg-white shadow-sm transition-all duration-300 hover:-translate-y-1.5 hover:shadow-[0_20px_45px_rgba(15,23,42,0.12)] hover:border-red-200">
         {/* Top Floating Badges */}
         <div className="relative">
           {/* Action buttons (Wishlist) */}
@@ -86,7 +88,7 @@ export default function ProductCard({ product, onQuickView }) {
           </div>
 
           {/* Badge & Discount */}
-          <div className="absolute left-3.5 top-3.5 z-20 flex flex-col gap-1.5 items-start">
+          <div className="product-badges absolute left-3.5 top-3.5 z-20 flex flex-col gap-1.5 items-start">
             <span className="rounded-full bg-red-600 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-white shadow-md shadow-red-950/20">
               {isOutOfStock ? 'Out of Stock' : (product.badge || 'PRO')}
             </span>
@@ -100,32 +102,19 @@ export default function ProductCard({ product, onQuickView }) {
           {/* Product Image Stage */}
           <Link
             to={`/product/${product.slug}`}
-              className="relative flex h-36 sm:h-52 w-full items-center justify-center overflow-hidden bg-slate-50/70 p-3 sm:p-6 border-b border-slate-100/80 transition-colors group-hover:bg-slate-50"
+              className="product-stage relative flex h-36 sm:h-52 w-full items-center justify-center overflow-hidden bg-slate-50/70 p-3 sm:p-6 border-b border-slate-100/80 transition-colors group-hover:bg-slate-50"
           >
-            {imageUrl ? (
-              <img
-                src={imageUrl}
-                alt={product.name}
-                className="h-full max-h-28 sm:max-h-40 w-full object-contain transition-transform duration-500 ease-out group-hover:scale-110"
-                onError={(e) => {
-                  e.target.src = 'https://images.unsplash.com/photo-1598450847827-7a7be5258086?w=200'
-                }}
-              />
-            ) : (
-              <div className="flex h-full w-full flex-col items-center justify-center rounded-2xl bg-gradient-to-br from-slate-100 to-slate-200 border border-slate-200 p-4 text-center text-slate-800">
-                <div className="text-sm font-black uppercase tracking-wider">{product.name}</div>
-                <div className="mt-1 text-[11px] text-slate-500">{(product.categories || [product.category]).filter(Boolean).join(', ')}</div>
-              </div>
-            )}
+            <ProductPhoto product={product} images={productImages} loading="lazy" className="h-full max-h-28 sm:max-h-40 w-full object-contain transition-transform duration-500 ease-out group-hover:scale-110" />
 
+          </Link>
             {/* Quick View Hover Pill */}
             <button
+              aria-label="Quick view"
               onClick={handleOpenQuickView}
-              className="absolute bottom-3 left-1/2 -translate-x-1/2 translate-y-8 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-300 inline-flex items-center gap-1.5 rounded-full bg-white/95 text-slate-900 border border-slate-200/90 backdrop-blur-md px-4 py-1.5 text-xs font-bold shadow-md hover:bg-red-600 hover:text-white hover:border-red-600 cursor-pointer"
+              className="card-preview absolute bottom-3 left-1/2 -translate-x-1/2 translate-y-8 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-300 inline-flex items-center gap-1.5 rounded-full bg-white/95 text-slate-900 border border-slate-200/90 backdrop-blur-md px-4 py-1.5 text-xs font-bold shadow-md hover:bg-red-600 hover:text-white hover:border-red-600 cursor-pointer"
             >
-              <Eye size={13} /> Quick View
+              <Eye size={15} /> <span>Quick View</span>
             </button>
-          </Link>
         </div>
 
         {/* Card Body */}
@@ -136,10 +125,7 @@ export default function ProductCard({ product, onQuickView }) {
               <span className="max-w-[72%] truncate uppercase tracking-wider text-[8px] sm:text-[10px] text-red-700 bg-red-50 px-1.5 sm:px-2 py-0.5 rounded-md font-black">
                 {(product.categories || [product.category]).filter(Boolean).join(', ')}
               </span>
-              <div className="flex items-center gap-1 text-amber-500 text-[10px] sm:text-[11px] font-bold">
-                <Star size={12} className="fill-amber-400 text-amber-400" />
-                4.9
-              </div>
+              <ProductRating product={product} />
             </div>
 
             {/* Title */}
@@ -150,18 +136,15 @@ export default function ProductCard({ product, onQuickView }) {
             >
               {product.name}
             </Link>
-
-            <p className="mt-1 sm:mt-2 text-[10px] sm:text-xs leading-relaxed text-slate-500 line-clamp-2">
-              {product.short || product.desc}
-            </p>
+            <div className="mt-1 text-[11px] font-semibold text-emerald-700">Testing Warranty</div>
           </div>
 
           {/* Pricing & Footer Actions */}
           <div className="mt-3 sm:mt-5 pt-3 sm:pt-4 border-t border-slate-100">
-            <div className="flex items-baseline justify-between mb-4">
-              <div className="flex min-w-0 items-baseline gap-1 sm:gap-2">
+            <div className="product-price flex flex-wrap items-baseline justify-between mb-4">
+              <div className="flex flex-wrap min-w-0 items-baseline gap-1 sm:gap-2">
                 <span className="text-lg sm:text-2xl font-black text-red-700 font-mono">
-                  ₹{Number(product.price).toLocaleString('en-IN')}
+                  ₹{formatPriceAmount(Number(product.price))}
                 </span>
                 {product.oldPrice && (
                   <span className="text-xs font-medium text-slate-400 line-through">
@@ -172,7 +155,7 @@ export default function ProductCard({ product, onQuickView }) {
               <span className="hidden sm:inline text-[10px] font-mono text-slate-400">{product.sku}</span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="product-actions flex items-center gap-2">
               <Link
                 to={`/product/${product.slug}`}
                 className="btn-secondary flex-1 py-2 sm:py-2.5 px-1 sm:px-3 text-[10px] sm:text-xs font-bold justify-center rounded-xl"

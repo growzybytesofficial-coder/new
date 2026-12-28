@@ -1,8 +1,8 @@
 import jwt from 'jsonwebtoken';
 
-export const generateAccessToken = (userId) => {
+export const generateAccessToken = (userId, sessionVersion = 0) => {
   return jwt.sign(
-    { id: userId },
+    { id: userId, sessionVersion },
     process.env.JWT_ACCESS_SECRET || 'fallback_access_secret_1234567890',
     { expiresIn: '15m' }
   );
@@ -14,9 +14,9 @@ export const generateAdminAccessToken = (adminId) => jwt.sign(
   { expiresIn: '15m' }
 );
 
-export const generateRefreshToken = (userId, tokenType = 'customer') => {
+export const generateRefreshToken = (userId, tokenType = 'customer', sessionVersion = 0) => {
   return jwt.sign(
-    { id: userId, tokenType },
+    { id: userId, tokenType, sessionVersion },
     process.env.JWT_REFRESH_SECRET || 'fallback_refresh_secret_1234567890',
     { expiresIn: '7d' }
   );
@@ -30,8 +30,8 @@ const refreshCookieOptions = () => ({
 });
 
 export const sendTokenResponse = (user, statusCode, res) => {
-  const accessToken = generateAccessToken(user._id);
-  const refreshToken = generateRefreshToken(user._id);
+  const accessToken = generateAccessToken(user._id, user.sessionVersion);
+  const refreshToken = generateRefreshToken(user._id, 'customer', user.sessionVersion);
 
   // Remove password and other secrets before sending response
   const userObj = user.toObject();
@@ -53,7 +53,7 @@ export const sendAdminTokenResponse = (admin, statusCode, res) => {
   delete user.password;
   const refreshToken = generateRefreshToken(admin.id, 'admin');
   res.status(statusCode)
-    .cookie('refreshToken', refreshToken, refreshCookieOptions())
+    .cookie('adminRefreshToken', refreshToken, refreshCookieOptions())
     .json({
       success: true,
       accessToken: generateAdminAccessToken(admin.id),

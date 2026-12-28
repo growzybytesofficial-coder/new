@@ -1,3 +1,4 @@
+import { applyPricePercentage } from '../../../shared/price.mjs';
 import React, { useState, useEffect } from 'react';
 import {
   X,
@@ -9,9 +10,17 @@ import {
   AlertCircle,
   Sparkles,
   AlignLeft,
-  CheckCircle2
+  CheckCircle2,
+  Plus,
+  Trash2
 } from 'lucide-react';
 import CategoryMultiSelect from './CategoryMultiSelect.jsx';
+
+const DEFAULT_BULK_PRICING = [
+  { minQty: 5, type: 'discount', value: 5 },
+  { minQty: 20, type: 'discount', value: 12 },
+  { minQty: 50, type: 'discount', value: 20 },
+];
 
 export default function EditProductModal({
   isOpen,
@@ -37,7 +46,8 @@ export default function EditProductModal({
     badge: 'In Stock',
     short: '',
     description: '',
-    specs: ''
+    specs: '',
+    bulkPricing: DEFAULT_BULK_PRICING.map((tier) => ({ ...tier }))
   });
 
   const [errorMsg, setErrorMsg] = useState('');
@@ -66,7 +76,7 @@ export default function EditProductModal({
         price: (() => {
           const purchaseRate = Number(product.purchaseRate);
           if (purchaseRate > 0) {
-            return Math.round(purchaseRate * (1 + (Number(product.supplierMargin ?? 20) || 0) / 100));
+            return applyPricePercentage(purchaseRate, Number(product.supplierMargin ?? 20) || 0);
           }
           return product.salePrice ?? product.price ?? '';
         })(),
@@ -85,13 +95,49 @@ export default function EditProductModal({
           ? product.specs.join('\n')
           : typeof product.specs === 'string'
           ? product.specs
-          : ''
+          : '',
+        bulkPricing: Array.isArray(product.bulkPricing)
+          ? product.bulkPricing.map((tier) => ({ ...tier }))
+          : DEFAULT_BULK_PRICING.map((tier) => ({ ...tier }))
       });
       setErrorMsg('');
     }
   }, [product]);
 
   if (!isOpen || !product) return null;
+
+  const updateBulkPricingTier = (index, field, value) => {
+    setFormData((current) => ({
+      ...current,
+      bulkPricing: current.bulkPricing.map((tier, tierIndex) => (
+        tierIndex === index ? { ...tier, [field]: value } : tier
+      )),
+    }));
+  };
+
+  const addBulkPricingTier = () => {
+    setFormData((current) => {
+      const lastMinimum = current.bulkPricing.reduce(
+        (maximum, tier) => Math.max(maximum, Number(tier.minQty) || 0),
+        0
+      );
+      return {
+        ...current,
+        bulkPricing: [...current.bulkPricing, {
+          minQty: lastMinimum + 10,
+          type: 'discount',
+          value: 0,
+        }],
+      };
+    });
+  };
+
+  const removeBulkPricingTier = (index) => {
+    setFormData((current) => ({
+      ...current,
+      bulkPricing: current.bulkPricing.filter((_, tierIndex) => tierIndex !== index),
+    }));
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -109,10 +155,31 @@ export default function EditProductModal({
       return;
     }
 
+    const bulkPricing = formData.bulkPricing.map((tier) => ({
+      minQty: Number(tier.minQty),
+      type: tier.type,
+      value: Number(tier.value),
+    }));
+    if (bulkPricing.some((tier) => (
+      !Number.isSafeInteger(tier.minQty) || tier.minQty < 1 || tier.minQty > 1000000 ||
+      !['discount', 'cashback'].includes(tier.type) ||
+      !Number.isFinite(tier.value) || tier.value < 0 ||
+      (tier.type === 'discount' && tier.value > 100) ||
+      (tier.type === 'cashback' && tier.value > 1000000)
+    ))) {
+      setErrorMsg('Each tier needs a valid minimum quantity and a non-negative discount or cashback amount.');
+      return;
+    }
+    if (new Set(bulkPricing.map((tier) => tier.minQty)).size !== bulkPricing.length) {
+      setErrorMsg('Each bulk pricing tier must have a different minimum quantity.');
+      return;
+    }
+
     const updatedSpecs = formData.specs
       .split('\n')
       .map(s => s.trim())
       .filter(Boolean);
+    bulkPricing.sort((left, right) => left.minQty - right.minQty);
 
     const updatedProduct = {
       ...product,
@@ -138,7 +205,8 @@ export default function EditProductModal({
       badge: formData.badge,
       short: formData.short.trim(),
       description: formData.description.trim() || formData.short.trim(),
-      specs: updatedSpecs
+      specs: updatedSpecs,
+      bulkPricing
     };
 
     setIsSaving(true);
@@ -154,7 +222,7 @@ export default function EditProductModal({
   };
 
   const wholesalePrice = Number(formData.price) || 0;
-  const retailPrice = Math.round(wholesalePrice * (1 + (Number(formData.retailPercentage) || 0) / 100));
+  const retailPrice = applyPricePercentage(wholesalePrice, Number(formData.retailPercentage) || 0);
   const toOptionalNumber = (value) => value === '' ? null : Number(value);
 
   return (
@@ -255,13 +323,13 @@ export default function EditProductModal({
                   <input type="number" min="0" step="0.01" value={formData.oldPrice} onChange={(e) => setFormData({ ...formData, oldPrice: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal" />
                 </label>
                 <label className="space-y-1 text-[10px] font-bold text-slate-600">Wholesale Price
-                  <input type="number" min="0" step="0.01" value={wholesalePrice} readOnly className="w-full rounded border border-slate-200 bg-slate-100 px-2 py-1.5 text-xs" />
+                  <input type="number" min="0" step="0.01" value={wholesalePrice.toFixed(2)} readOnly className="w-full rounded border border-slate-200 bg-slate-100 px-2 py-1.5 text-xs" />
                 </label>
-                <label className="space-y-1 text-[10px] font-bold text-slate-600">Retail Percentage
+                <label className="space-y-1 text-[10px] font-bold text-slate-600">Retail Percentage (0% keeps wholesale price)
                   <input type="number" min="-99.99" max="999999.99" step="0.01" value={formData.retailPercentage} onChange={(e) => setFormData({ ...formData, retailPercentage: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal" />
                 </label>
                 <label className="space-y-1 text-[10px] font-bold text-slate-600">Retail Price
-                  <input type="number" value={retailPrice} readOnly className="w-full rounded border border-slate-200 bg-slate-100 px-2 py-1.5 text-xs" />
+                  <input type="number" step="0.01" value={retailPrice.toFixed(2)} readOnly className="w-full rounded border border-slate-200 bg-slate-100 px-2 py-1.5 text-xs" />
                 </label>
                 <label className="space-y-1 text-[10px] font-bold text-slate-600">Quantity *
                   <input type="number" min="0" step="1" value={formData.stock} onChange={(e) => setFormData({ ...formData, stock: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal" />
@@ -283,6 +351,75 @@ export default function EditProductModal({
                 <label className="space-y-1 text-[10px] font-bold text-slate-600">Pre-order Days
                   <input type="number" min="0" step="1" value={formData.preOrderDays} onChange={(e) => setFormData({ ...formData, preOrderDays: e.target.value })} className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal" />
                 </label>
+              </div>
+            </details>
+
+            <details open className="rounded-xl border border-slate-200">
+              <summary className="cursor-pointer border-b border-slate-100 px-4 py-3 text-xs font-black text-slate-800">
+                Quantity Discounts &amp; Cashback
+              </summary>
+              <div className="space-y-3 p-4">
+                <p className="text-[11px] text-slate-500">
+                  Set the minimum quantity for each tier. The highest matching tier applies to the whole product quantity.
+                  Cashback is a fixed amount per unit and is deducted immediately from the sale price.
+                </p>
+                {formData.bulkPricing.map((tier, index) => (
+                  <div key={index} className="grid grid-cols-1 items-end gap-3 rounded-xl border border-slate-200 p-3 sm:grid-cols-[1fr_1.2fr_1fr_auto]">
+                    <label className="space-y-1 text-[10px] font-bold text-slate-600">
+                      Minimum quantity
+                      <input
+                        type="number"
+                        min="1"
+                        max="1000000"
+                        step="1"
+                        required
+                        value={tier.minQty}
+                        onChange={(event) => updateBulkPricingTier(index, 'minQty', event.target.value)}
+                        className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal"
+                      />
+                    </label>
+                    <label className="space-y-1 text-[10px] font-bold text-slate-600">
+                      Benefit
+                      <select
+                        value={tier.type}
+                        onChange={(event) => updateBulkPricingTier(index, 'type', event.target.value)}
+                        className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal"
+                      >
+                        <option value="discount">Percentage discount</option>
+                        <option value="cashback">Cashback per unit</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1 text-[10px] font-bold text-slate-600">
+                      {tier.type === 'discount' ? 'Discount (%)' : 'Cashback (₹ / unit)'}
+                      <input
+                        type="number"
+                        min="0"
+                        max={tier.type === 'discount' ? '100' : '1000000'}
+                        step="0.01"
+                        required
+                        value={tier.value}
+                        onChange={(event) => updateBulkPricingTier(index, 'value', event.target.value)}
+                        className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs font-normal"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => removeBulkPricingTier(index)}
+                      aria-label={`Remove quantity tier ${index + 1}`}
+                      className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-red-200 px-2 text-[10px] font-bold text-red-600 transition hover:bg-red-50"
+                    >
+                      <Trash2 size={13} /> Remove
+                    </button>
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  onClick={addBulkPricingTier}
+                  disabled={formData.bulkPricing.length >= 100}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-2 text-[11px] font-bold text-slate-700 transition hover:border-red-300 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Plus size={14} /> Add quantity tier
+                </button>
               </div>
             </details>
 

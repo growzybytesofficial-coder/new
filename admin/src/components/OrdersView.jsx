@@ -1,3 +1,7 @@
+import { billingText } from '../../../shared/billing.mjs'
+import { lookupPin } from '../../../shared/pincode.mjs'
+import OrderBillEditor from './OrderBillEditor.jsx'
+import { billLines, storeGstRate, orderTaxRows } from '../utils/invoiceTax.js'
 import React, { useState } from 'react';
 import {
   ShoppingBag,
@@ -37,12 +41,26 @@ export default function OrdersView({
   showToast,
   onGenerateTaxInvoice
 }) {
+  const [billOrder, setBillOrder] = useState(null);
   const [selectedOrderForInvoice, setSelectedOrderForInvoice] = useState(null);
   const [trackingNumber, setTrackingNumber] = useState('');
   const [privateNote, setPrivateNote] = useState('');
   const [shipmozoConnected, setShipmozoConnected] = useState(false);
   const [shipmozoBusy, setShipmozoBusy] = useState(false);
-  const [shipmozoPackage, setShipmozoPackage] = useState({ city: '', state: '', weight: 500, length: 10, width: 10, height: 5 });
+  const [shipmentError, setShipmentError] = useState('');
+  const [quote, setQuote] = useState(null);
+  const [shippingOnly, setShippingOnly] = useState(false);
+  const [shipmozoPackage, setShipmozoPackage] = useState({ boxes: [] });
+  const [providerRequiresBill, setProviderRequiresBill] = useState(false);
+  const [ewayBill, setEwayBill] = useState('');
+  const updateParcel = patch => {
+    setShipmentError('');
+    setQuote(null);
+    setShipmozoPackage(current => ({ ...current, ...patch }));
+  };
+  const { boxes } = shipmozoPackage;
+  const totalKg = boxes.reduce((sum, box) => sum + Math.round(Number(box.weightKg) * 1000), 0) / 1000;
+
   const [aiSensyConfigured, setAiSensyConfigured] = useState(false);
   const [aiSensyCampaign, setAiSensyCampaign] = useState('');
   const [aiSensyParams, setAiSensyParams] = useState('');
@@ -50,6 +68,17 @@ export default function OrdersView({
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useAdminPageSize(10);
   const selectedOrderTotal = Number(selectedOrderForInvoice?.totalAmount) || 0;
+  const invoiceItems = billLines(selectedOrderForInvoice);
+  const couponTotal = invoiceItems.reduce((sum, item) => sum + Number(item.couponDiscount || 0), 0);
+  const taxableVal = Math.max(0, invoiceItems.reduce((sum, item) =>
+    sum + Number(item.taxableAmount ?? (item.price * item.qty - (item.couponDiscount || 0))), 0));
+  const invoiceTax = invoiceItems.length && invoiceItems.every(item => item.gstAmount != null)
+    ? invoiceItems.reduce((sum, item) => sum + Number(item.gstAmount), 0)
+    : selectedOrderTotal - taxableVal;
+  const invoiceGstLabel = selectedOrderForInvoice?.gstRate == null ? 'GST' : 'GST (' + storeGstRate(selectedOrderForInvoice.gstRate) + '%)';
+  const taxBreakdown = invoiceItems.length && invoiceItems.every(item => item.taxInclusive)
+    ? orderTaxRows(invoiceItems, storeGstRate(selectedOrderForInvoice.gstRate), selectedOrderForInvoice.shippingState)
+    : [{ label: invoiceGstLabel, amount: invoiceTax }]
   const selectedOrderWalletUsed = Number(selectedOrderForInvoice?.walletUsed) || 0;
   const storedPayableAmount = Number(selectedOrderForInvoice?.payableAmount);
   const selectedOrderPayable = selectedOrderForInvoice?.payableAmount != null && Number.isFinite(storedPayableAmount)
@@ -90,7 +119,9 @@ export default function OrdersView({
       phoneField.includes(term) || 
       idField.includes(term);
 
-    const matchesStatus = orderStatusFilter === 'All' || o.status === orderStatusFilter;
+    const status = String(o.status || '').toLowerCase().replace(/[ _-]/g, '');
+    const matchesStatus = orderStatusFilter === 'All' || status === orderStatusFilter.toLowerCase() ||
+      (orderStatusFilter === 'Dispatch' && ['processing', 'shipped'].includes(status));
 
     return matchesSearch && matchesStatus;
   }).sort((a, b) => {
@@ -145,17 +176,22 @@ export default function OrdersView({
     setSelectedOrderIds([]);
   };
 
-  const openInvoiceModal = (order) => {
+  const openInvoiceModal = (order, shipping = false) => {
+    setShippingOnly(shipping);
+    setProviderRequiresBill(false);
+    setEwayBill(order.shipmozoPackage?.ewayBill || '');
+    setShipmentError('');
+    setQuote(null);
     setSelectedOrderForInvoice(order);
     setTrackingNumber(order.trackingNumber || '');
     setPrivateNote(order.privateNote || '');
     setShipmozoPackage({
-      city: order.shipmozoPackage?.city || '',
-      state: order.shipmozoPackage?.state || '',
-      weight: order.shipmozoPackage?.weight || 500,
-      length: order.shipmozoPackage?.length || 10,
-      width: order.shipmozoPackage?.width || 10,
-      height: order.shipmozoPackage?.height || 5,
+      city: order.shipmozoPackage?.city || order.shippingCity || lookupPin(order.shippingPincode)?.city || '',
+      state: order.shipmozoPackage?.state || order.shippingState || lookupPin(order.shippingPincode)?.state || '',
+      boxes: (order.shipmozoPackage?.boxes || [order.shipmozoPackage || {}]).map(box => ({
+        weightKg: (box.weight || 500) / 1000,
+        length: box.length || 10, width: box.width || 10, height: box.height || 5,
+      })),
     });
     setAiSensyParams('');
   };
@@ -167,12 +203,24 @@ export default function OrdersView({
       showToast('Allow pop-ups to open the shipping label.', 'error');
       return null;
     }
+    setShipmentError('');
     setShipmozoBusy(true);
     try {
+      let payload = body;
+      if (action === 'rates' || action === 'push') {
+        const shipmentBoxes = body.boxes.map(({ weightKg, ...dimensions }, index) => {
+          const weight = Math.round(Number(weightKg) * 1000);
+          if (!Number.isSafeInteger(weight) || weight <= 0 || weight / 1000 !== Number(weightKg)) {
+            throw new Error(`Box ${index + 1}: enter a positive weight in kg with up to 3 decimal places.`);
+          }
+          return { ...dimensions, weight };
+        });
+        payload = { ...body, boxes: shipmentBoxes, ...(action === 'push' && { ewayBill }) };
+      }
       const response = await apiFetch(`/api/shipmozo/orders/${encodeURIComponent(selectedOrderForInvoice._id)}/${action}`, {
         method: action === 'label' ? 'GET' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        ...(body ? { body: JSON.stringify(body) } : {}),
+        ...(payload ? { body: JSON.stringify(payload) } : {}),
       });
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.message || `Shipmozo ${action} failed`);
@@ -185,6 +233,8 @@ export default function OrdersView({
         if (!data.label) throw new Error('Shipmozo did not return a label');
         const labelData = data.label.startsWith('data:') ? data.label : `data:image/png;base64,${data.label}`;
         labelWindow.location.href = labelData;
+      } else if (action === 'rates') {
+        setQuote({ parcel: body, rates: data.rates });
       } else if (action === 'track') {
         showToast(`Tracking updated: ${data.tracking?.current_status || 'Status refreshed'}`);
       } else {
@@ -193,13 +243,17 @@ export default function OrdersView({
       return data;
     } catch (error) {
       if (labelWindow) labelWindow.close();
-      showToast(error.message || 'Shipmozo request failed', 'error');
+      if (/e[- ]?way.*required/i.test(error.message)) setProviderRequiresBill(true);
+      setShipmentError(error.message || 'Shipmozo request failed');
       return null;
     } finally {
       setShipmozoBusy(false);
     }
   };
 
+  const selectedRate = quote?.parcel === shipmozoPackage ? quote.selected : null;
+  const billRequired = Number(selectedOrderForInvoice?.totalAmount) > 50000 || providerRequiresBill;
+  const billInvalid = (billRequired || !!ewayBill) && !/^\d{12}$/.test(ewayBill);
   const pushOrderToShipmozo = () => runShipmozoAction('push', shipmozoPackage);
 
   const sendAiSensyUpdate = async () => {
@@ -267,20 +321,20 @@ export default function OrdersView({
       year: 'numeric'
     });
 
-    const itemsRows = (o.items || []).map((it, idx) => {
+    const itemsRows = invoiceItems.map((it, idx) => {
       const lineSubtotal = (it.price * it.qty);
       return `
         <tr style="border-bottom: 1px solid #e2e8f0;">
           <td style="padding: 8px 10px; color: #64748b; font-family: monospace;">${idx + 1}</td>
-          <td style="padding: 8px 10px; font-weight: 700; color: #0f172a;">${it.name || 'Product'}</td>
+          <td style="padding: 8px 10px; font-weight: 700; color: #0f172a;">${it.name || 'Product'}${it.instantCashback ? '<br>₹' + it.originalPrice + ' each · Cashback −₹' + it.instantCashback : ''}</td>
           <td style="padding: 8px 10px; text-align: center; font-family: monospace;">₹${Number(it.price || 0).toLocaleString('en-IN')}</td>
-          <td style="padding: 8px 10px; text-align: center; font-weight: 700;">${it.qty || 1}</td>
+          <td style="padding: 8px 10px; text-align: center; font-weight: 700;">${it.qty || 1}</td><td style="text-align:right">${it.gstAmount == null ? "—" : "₹" + Number(it.gstAmount).toFixed(2)}</td>
           <td style="padding: 8px 10px; text-align: right; font-family: monospace; font-weight: 700;">₹${lineSubtotal.toLocaleString('en-IN')}</td>
         </tr>
       `;
     }).join('');
 
-    const taxableVal = Math.max(0, orderTotal - 49);
+
 
     const printHTML = `
       <!DOCTYPE html>
@@ -478,7 +532,7 @@ export default function OrdersView({
                   <th>Product Specification</th>
                   <th style="text-align: center;">Unit Price</th>
                   <th style="text-align: center;">Qty</th>
-                  <th style="text-align: right;">Net Subtotal</th>
+                  <th style="text-align:right">${invoiceGstLabel}</th><th style="text-align: right;">Net Subtotal</th>
                 </tr>
               </thead>
               <tbody>
@@ -492,13 +546,10 @@ export default function OrdersView({
               </div>
               <div class="totals-table">
                 <div class="totals-row">
-                  <span>Taxable Value:</span>
+                  <span>Coupon −₹${couponTotal.toFixed(2)} · Taxable Value:</span>
                   <span style="font-family: monospace;">₹${taxableVal.toLocaleString('en-IN')}</span>
                 </div>
-                <div class="totals-row">
-                  <span>GST (CGST/SGST):</span>
-                  <span style="font-family: monospace;">₹49</span>
-                </div>
+                ${taxBreakdown.map(row => `<div class="totals-row"><span>${row.label}</span><span>₹${row.amount.toFixed(2)}</span></div>`).join("")}
                 <div class="totals-row">
                   <span>Order total before wallet:</span>
                   <span style="font-family: monospace;">₹${orderTotal.toLocaleString('en-IN')}</span>
@@ -625,6 +676,9 @@ export default function OrdersView({
               }}
             >
               <option value="All">All Tracking States</option>
+              <option value="Dispatch">Processing and shipped</option>
+              <option value="Returned">Returned</option>
+              <option value="Preorder">Preorder</option>
               <option value="Pending">Pending</option>
               <option value="Processing">Processing</option>
               <option value="Shipped">Shipped</option>
@@ -745,6 +799,7 @@ export default function OrdersView({
                         <div className="text-[10px] text-slate-400 flex items-start gap-1 max-w-[180px] leading-tight mt-0.5">
                           <MapPin size={10} className="shrink-0 mt-0.5" />
                           <span className="line-clamp-2 italic">
+                            {o.billingAddress && <div>Bill to: {billingText(o.billingAddress)}</div>}
                             {[o.shippingAddress, o.nearestLandmark && `Landmark: ${o.nearestLandmark}`, o.shippingArea, o.shippingState, o.shippingPincode].filter(Boolean).join(', ')}
                           </span>
                         </div>
@@ -810,6 +865,10 @@ export default function OrdersView({
                       {/* Invoice & Delete Actions */}
                       <td className="px-5 py-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          <button type="button" onClick={() => setBillOrder(o)}
+                            className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-2 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100">
+                            <Upload size={13} />{o.billName ? 'Edit Bill' : 'Upload Bill'}
+                          </button>
                           {onGenerateTaxInvoice && (
                             <button
                               onClick={() => onGenerateTaxInvoice(o)}
@@ -820,6 +879,11 @@ export default function OrdersView({
                               <span className="hidden sm:inline">Tax Bill</span>
                             </button>
                           )}
+                          <button type="button" onClick={() => {
+                            openInvoiceModal(o, true)
+                          }} className="inline-flex h-8 items-center gap-1 rounded-lg bg-red-50 px-2 text-xs font-bold text-red-700 hover:bg-red-100">
+                            <Truck size={14} /> Shipmozo
+                          </button>
                           <button
                             onClick={() => openInvoiceModal(o)}
                             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-900 transition shadow-2xs"
@@ -864,6 +928,13 @@ export default function OrdersView({
       </div>
 
       {/* Invoice packing modal (Printable style overlay) */}
+      {billOrder && (
+        <OrderBillEditor order={billOrder} onClose={() => setBillOrder(null)} onSaved={bill => {
+          setOrders(prev => prev.map(o => o._id === billOrder._id ? { ...o, ...bill } : o))
+          setBillOrder(null)
+          showToast('Bill saved for ' + billOrder.orderId)
+        }} />
+      )}
       {selectedOrderForInvoice && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
           <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl animate-in fade-in zoom-in-95 duration-200">
@@ -871,17 +942,17 @@ export default function OrdersView({
             {/* Modal Actions Header */}
             <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-6 py-4 print:hidden">
               <div>
-                <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Tax Invoice & Packing Slip</span>
-                <h3 className="text-sm font-black text-slate-900">Generate Dispatch slip</h3>
+                <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">{shippingOnly ? selectedOrderForInvoice.orderId : 'Tax Invoice & Packing Slip'}</span>
+                <h3 className="text-sm font-black text-slate-900">{shippingOnly ? 'Shipmozo | Book shipment' : 'Generate Dispatch slip'}</h3>
               </div>
               <div className="flex items-center gap-2">
-                <button
+                {!shippingOnly && <button
                   onClick={triggerPrint}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 transition shadow-xs"
                 >
                   <Printer size={12} />
                   Print Invoice
-                </button>
+                </button>}
                 <button
                   onClick={() => setSelectedOrderForInvoice(null)}
                   className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-400 hover:bg-slate-200 transition"
@@ -894,6 +965,7 @@ export default function OrdersView({
             {/* Invoice Print Container */}
             <div className="p-8 space-y-6 text-xs max-h-[75vh] overflow-y-auto print:overflow-visible print:max-h-none">
               
+              {!shippingOnly && <>
               {/* IT SAATHI Header */}
               <div className="flex justify-between items-start border-b border-slate-200 pb-5">
                 <div>
@@ -933,6 +1005,7 @@ export default function OrdersView({
                 <div>
                   <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Delivery Destination Address</h4>
                   <p className="text-slate-600 font-semibold leading-relaxed italic">
+                    {selectedOrderForInvoice.billingAddress && <div>Bill to: {billingText(selectedOrderForInvoice.billingAddress)}</div>}
                     {[selectedOrderForInvoice.shippingAddress, selectedOrderForInvoice.nearestLandmark && `Landmark: ${selectedOrderForInvoice.nearestLandmark}`, selectedOrderForInvoice.shippingArea, selectedOrderForInvoice.shippingState, selectedOrderForInvoice.shippingPincode].filter(Boolean).join(', ')}
                   </p>
                 </div>
@@ -977,12 +1050,18 @@ export default function OrdersView({
                 )}
               </section>
 
-              {/* Shipmozo booking controls */}
+              </>}
+              {shippingOnly && <>
+              <div className="rounded-xl bg-slate-50 p-4 space-y-1 text-slate-700">
+                <strong>{selectedOrderForInvoice.customerName} &middot; {selectedOrderForInvoice.customerPhone}</strong>
+                <p>{selectedOrderForInvoice.shippingAddress} &middot; {selectedOrderForInvoice.shippingPincode}</p>
+                <p>Order value &#8377;{Number(selectedOrderForInvoice.totalAmount).toLocaleString('en-IN')} &middot; {selectedOrderForInvoice.paymentMethod === 'COD' ? <>COD to collect &#8377;{selectedOrderPayable}</> : 'Prepaid'}</p>
+              </div>
               <section className="space-y-3 rounded-xl border border-slate-200 p-4 print:hidden">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Truck size={15} className="text-red-600" />
-                    <h4 className="text-xs font-black text-slate-900">Shipmozo shipment</h4>
+                    <h4 id="shipmozo-booking" className="text-xs font-black text-slate-900">Shipmozo shipment</h4>
                     {selectedOrderForInvoice.shipmozoStatus && (
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[9px] font-bold text-slate-600">
                         {selectedOrderForInvoice.shipmozoStatus}
@@ -994,45 +1073,105 @@ export default function OrdersView({
                   )}
                 </div>
 
+                {shipmentError && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-800">{shipmentError}</div>}
                 {!shipmozoConnected ? (
                   <p className="text-[11px] text-slate-500">Connect Shipmozo from Integration Apps before booking a courier.</p>
                 ) : (
                   <>
-                    {!selectedOrderForInvoice.shipmozoReferenceId && (
+                    {!selectedOrderForInvoice.trackingNumber && (
                       <>
-                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
-                          {[
-                            ['city', 'Consignee city'], ['state', 'Consignee state'],
-                            ['weight', 'Weight (g)'], ['length', 'Length (cm)'],
-                            ['width', 'Width (cm)'], ['height', 'Height (cm)'],
-                          ].map(([field, label]) => (
-                            <label key={field} className="space-y-1">
-                              <span className="block text-[9px] font-bold uppercase text-slate-400">{label}</span>
-                              <input
-                                required={field === 'city' || field === 'state'}
-                                type={field === 'city' || field === 'state' ? 'text' : 'number'}
-                                min={field === 'city' || field === 'state' ? undefined : '1'}
-                                value={shipmozoPackage[field]}
-                                onChange={(event) => setShipmozoPackage((current) => ({ ...current, [field]: field === 'city' || field === 'state' ? event.target.value : Number(event.target.value) }))}
-                                className="w-full rounded-lg border border-slate-200 px-2 py-2 text-[11px] font-semibold"
-                              />
+                        <fieldset className="space-y-4" disabled={shipmozoBusy || !!selectedOrderForInvoice.shipmozoReferenceId}>
+                          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                            <label htmlFor="shipmozo-eway" className="flex items-center justify-between gap-2 text-sm font-bold text-slate-900">
+                              GST E-Way Bill Number
+                              <span className={billRequired ? 'text-xs text-red-700' : 'text-xs text-slate-500'}>
+                                {billRequired ? 'Required' : 'Optional'}
+                              </span>
                             </label>
-                          ))}
-                        </div>
-                        <p className="text-[10px] text-slate-400">Delivery pincode and pickup warehouse come from the order and Integration Apps settings.</p>
+                            <div className="relative my-2">
+                              <input id="shipmozo-eway" name="gst_ewaybill_number" type="text" inputMode="numeric"
+                                autoComplete="off" required={billRequired} pattern="[0-9]{12}"
+                                aria-invalid={billInvalid} aria-describedby="eway-help" placeholder="Enter 12-digit number"
+                                value={ewayBill}
+                                className="w-full rounded-lg border border-slate-300 bg-white py-3 pl-3 pr-16 font-mono text-sm font-semibold tracking-wide text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                                onChange={e => {
+                                  const digits = e.target.value.replace(/[\s-]/g, '');
+                                  if (!/^\d{0,12}$/.test(digits)) {
+                                    setShipmentError('E-way bill number must contain only 12 digits. Entry unchanged.');
+                                    return;
+                                  }
+                                  setEwayBill(digits);
+                                  if (/e[- ]?way/i.test(shipmentError)) setShipmentError('');
+                                }} />
+                              <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-xs text-slate-500">{ewayBill.length}/12</span>
+                            </div>
+                            <p id="eway-help" aria-live="polite" className={billInvalid ? 'text-xs text-amber-800' : 'text-xs text-slate-600'}>
+                              {ewayBill.length === 12 ? '12 digits entered. Check the number against your E-way bill.' :
+                                ewayBill ? `Enter ${12 - ewayBill.length} more digit${ewayBill.length === 11 ? '' : 's'}.` :
+                                billRequired ? 'Enter the number from your E-way bill to enable Push order.' : 'Enter the 12-digit number if applicable.'}
+                            </p>
+                          </div>
+                          <div className="grid grid-cols-2 gap-3">
+                            {['city', 'state'].map(field => <label key={field} className="font-semibold capitalize">
+                              Consignee {field}
+                              <input className="mt-1 w-full rounded-lg border border-slate-200 p-2" value={shipmozoPackage[field]}
+                                onChange={e => updateParcel({ [field]: e.target.value })} />
+                            </label>)}
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <strong>{boxes.length === 1 ? 'Single box (SPS)' : `Multi-piece (MPS) - ${boxes.length} boxes`} &middot; {totalKg} kg total</strong>
+                            {!selectedOrderForInvoice.shipmozoReferenceId && <button type="button" className="rounded-lg border border-red-200 px-3 py-2 font-bold text-red-700"
+                              onClick={() => updateParcel({ boxes: [...boxes, { ...boxes.at(-1) }] })}>+ Add box</button>}
+                          </div>
+                          {boxes.map((box, index) => <div key={index} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                            <div className="mb-2 flex justify-between">
+                              <strong>Box {index + 1}</strong>
+                              {boxes.length > 1 && !selectedOrderForInvoice.shipmozoReferenceId && <button type="button" className="font-semibold text-red-700"
+                                onClick={() => updateParcel({ boxes: boxes.filter((_, i) => i !== index) })}>Remove</button>}
+                            </div>
+                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                              {Object.entries({ weightKg: 'Weight (kg)', length: 'Length (cm)', width: 'Width (cm)', height: 'Height (cm)' }).map(([field, label]) =>
+                                <label key={field} className="text-[11px] font-semibold text-slate-600">{label}
+                                  <input type="number" min={field === 'weightKg' ? '0.001' : '0.01'} step={field === 'weightKg' ? '0.001' : 'any'}
+                                    value={box[field]} className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2"
+                                    onChange={e => updateParcel({ boxes: boxes.map((current, i) => i === index ? { ...current, [field]: e.target.value } : current) })} />
+                                </label>)}
+                            </div>
+                          </div>)}
+                        </fieldset>
+                        <button type="button" disabled={shipmozoBusy} onClick={() => runShipmozoAction('rates', shipmozoPackage)}
+                          className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Check live rates</button>
+                        {quote?.parcel === shipmozoPackage && <div className="rounded-xl bg-slate-50 p-3 text-xs" role="status">
+                          <strong>{quote.rates.length ? 'Estimated rates including GST' : 'No courier rates available'}</strong>
+                          <div className="max-h-40 overflow-auto">
+                            {quote.rates.map(rate => <label key={rate.id} className={`flex cursor-pointer items-center gap-2 border-b p-2 ${selectedRate === rate ? 'bg-blue-100 text-blue-900' : 'hover:bg-white'}`}>
+                              <input type="radio" name="shipmozo-service" disabled={shipmozoBusy} checked={selectedRate === rate}
+                                onChange={() => setQuote({ ...quote, selected: rate })} />
+                              <span className="flex-1">{rate.name}{rate.eta && <> &middot; {rate.eta}</>}</span><b>&#8377;{rate.total.toFixed(2)}</b>
+                            </label>)}
+                          </div>
+                          {selectedRate ? <p className="mt-2 font-semibold">
+                            Selected: {selectedRate.name} &middot; &#8377;{selectedRate.total.toFixed(2)}{selectedRate.autoPickup && <> &middot; Automatic pickup</>}
+                            {!selectedOrderForInvoice.shipmozoReferenceId && <> &middot; Push first, then confirm assignment.</>}
+                          </p> : <p className="mt-2">Select a service for manual assignment.</p>}
+                        </div>}
                       </>
                     )}
                     <div className="flex flex-wrap gap-2">
                       {!selectedOrderForInvoice.shipmozoReferenceId ? (
-                        <button type="button" disabled={shipmozoBusy} onClick={pushOrderToShipmozo} className="rounded-lg bg-red-600 px-3 py-2 text-[10px] font-bold text-white disabled:opacity-50">
+                        <button type="button" disabled={shipmozoBusy || billInvalid} onClick={pushOrderToShipmozo} className="rounded-lg bg-red-600 px-3 py-2 text-[10px] font-bold text-white disabled:opacity-50">
                           {shipmozoBusy ? 'Working…' : 'Push order to Shipmozo'}
                         </button>
                       ) : (
                         <>
                           {!selectedOrderForInvoice.trackingNumber && (
-                            <button type="button" disabled={shipmozoBusy} onClick={() => runShipmozoAction('auto-assign')} className="rounded-lg bg-red-600 px-3 py-2 text-[10px] font-bold text-white disabled:opacity-50">Auto-assign courier</button>
+                            selectedRate ? <button type="button" disabled={shipmozoBusy}
+                              onClick={() => runShipmozoAction('assign', { serviceId: selectedRate.id, total: selectedRate.total, name: selectedRate.name })}
+                              className="rounded-lg bg-red-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
+                              Confirm & assign {selectedRate.name} &middot; &#8377;{selectedRate.total.toFixed(2)}
+                            </button> : <button type="button" disabled={shipmozoBusy} onClick={() => runShipmozoAction('auto-assign')} className="rounded-lg bg-red-600 px-3 py-2 text-[10px] font-bold text-white disabled:opacity-50">Auto-assign courier</button>
                           )}
-                          <button type="button" disabled={shipmozoBusy} onClick={() => runShipmozoAction('schedule-pickup')} className="rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-700 disabled:opacity-50">Schedule pickup</button>
+                          <button type="button" disabled={shipmozoBusy || !selectedOrderForInvoice.trackingNumber || /^Pickup (scheduled|requested)$/i.test(selectedOrderForInvoice.shipmozoStatus)} onClick={() => runShipmozoAction('schedule-pickup')} className="rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-700 disabled:opacity-50">Schedule pickup</button>
                           {selectedOrderForInvoice.trackingNumber && <>
                             <button type="button" disabled={shipmozoBusy} onClick={() => runShipmozoAction('track')} className="rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-700 disabled:opacity-50">Sync tracking</button>
                             <button type="button" disabled={shipmozoBusy} onClick={() => runShipmozoAction('label')} className="rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-700 disabled:opacity-50">Get label</button>
@@ -1044,6 +1183,8 @@ export default function OrdersView({
                 )}
               </section>
 
+              </>}
+              {!shippingOnly && <>
               {/* Order Items Lines Table */}
               <table className="w-full text-left border-collapse border-b border-slate-200">
                 <thead>
@@ -1052,16 +1193,17 @@ export default function OrdersView({
                     <th className="p-2.5">Product Specification</th>
                     <th className="p-2.5 text-center">Unit Price</th>
                     <th className="p-2.5 text-center">Qty</th>
-                    <th className="p-2.5 text-right">Net Subtotal</th>
+                    <th className="p-2.5 text-right">{invoiceGstLabel}</th><th className="p-2.5 text-right">Net Subtotal</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-semibold text-slate-700">
-                  {selectedOrderForInvoice.items && selectedOrderForInvoice.items.map((it, idx) => (
+                  {invoiceItems.map((it, idx) => (
                     <tr key={idx}>
                       <td className="p-2.5 text-slate-400 font-mono">{idx + 1}</td>
-                      <td className="p-2.5 font-black text-slate-900">{it.name}</td>
+                      <td className="p-2.5 font-black text-slate-900">{it.name}{it.instantCashback > 0 && <small className="block">₹{it.originalPrice} each · Cashback −₹{it.instantCashback}</small>}</td>
                       <td className="p-2.5 text-center font-mono">₹{it.price.toLocaleString('en-IN')}</td>
                       <td className="p-2.5 text-center">{it.qty}</td>
+                      <td className="p-2.5 text-right">{it.gstAmount == null ? "—" : "₹" + Number(it.gstAmount).toFixed(2)}</td>
                       <td className="p-2.5 text-right font-mono">₹{(it.price * it.qty).toLocaleString('en-IN')}</td>
                     </tr>
                   ))}
@@ -1075,13 +1217,14 @@ export default function OrdersView({
                 </div>
                 <div className="w-52 space-y-1.5 font-bold text-slate-500 text-right">
                   <div className="flex justify-between">
-                    <span>Taxable Value:</span>
-                    <span className="font-mono text-slate-800">₹{(selectedOrderForInvoice.totalAmount - 49).toLocaleString('en-IN')}</span>
+                    <span>Coupon −₹{couponTotal.toFixed(2)} · Taxable Value:</span>
+                    <span className="font-mono text-slate-800">₹{taxableVal.toLocaleString('en-IN')}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span>GST (Integrated/CGST):</span>
-                    <span className="font-mono text-slate-800">₹49</span>
-                  </div>
+                  {taxBreakdown.map(row => (
+                    <div key={row.label} className="flex justify-between">
+                      <span>{row.label}</span><span>₹{row.amount.toFixed(2)}</span>
+                    </div>
+                  ))}
                   <div className="flex justify-between">
                     <span>Order total before wallet:</span>
                     <span className="font-mono text-slate-800">₹{selectedOrderTotal.toLocaleString('en-IN')}</span>
@@ -1145,6 +1288,7 @@ export default function OrdersView({
                   Save Invoice properties
                 </button>
               </div>
+              </>}
 
             </div>
           </div>
@@ -1158,31 +1302,29 @@ export default function OrdersView({
           onClose={() => setShowImportModal(false)}
           type="orders"
           onImportSuccess={async (importedRows) => {
-            try {
-              const response = await apiFetch('/api/orders/import', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ orders: importedRows }),
-              });
-              const payload = await response.json();
-              if (!response.ok || !payload.success || !Array.isArray(payload.orders)) {
-                throw new Error(payload.message || `Order import failed (${response.status})`);
-              }
-
-              const importedById = new Map(payload.orders.map(order => [order.orderId, order]));
-              setOrders(prev => {
-                const next = [...prev];
-                importedById.forEach((order, orderId) => {
-                  const index = next.findIndex(existing => existing.orderId === orderId);
-                  if (index >= 0) next[index] = { ...next[index], ...order };
-                  else next.push(order);
-                });
-                return next;
-              });
-              showToast(`${payload.orders.length} order(s) imported to the database.`);
-            } catch (error) {
-              showToast(error.message || 'Order import failed.', 'error');
+            const response = await apiFetch('/api/orders/import', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ orders: importedRows }),
+            });
+            const payload = await response.json();
+            if (!response.ok || !payload.success || !Array.isArray(payload.orders)) {
+              throw new Error(payload.message || `Order import failed (${response.status})`);
             }
+
+            const importedById = new Map(payload.orders.map(order => [order.orderId, order]));
+            setOrders(prev => {
+              const next = [...prev];
+              importedById.forEach((order, orderId) => {
+                const index = next.findIndex(existing => existing.orderId === orderId);
+                if (index >= 0) next[index] = { ...next[index], ...order };
+                else next.push(order);
+              });
+              return next;
+            });
+            setCurrentPage(1);
+            showToast(`${payload.orders.length} order(s) imported to the database.`);
+            return { handled: true };
           }}
           sampleTemplate={[]}
           sampleColumns={orderExportColumns}

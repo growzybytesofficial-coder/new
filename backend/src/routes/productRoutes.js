@@ -2,58 +2,14 @@ import express from 'express';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
-import { v2 as cloudinary } from 'cloudinary';
-import ProductImage from '../models/ProductImage.js';
+import ProductImage, { savePhoto } from '../models/ProductImage.js';
 import { getPool, query, withCatalogWriteLock } from '../config/db.js';
 import { protect } from '../middleware/authMiddleware.js';
 import { requireAdminPermission } from '../middleware/adminMiddleware.js';
 import { toStorefrontProduct } from '../utils/storefrontProduct.js';
-
-const initialProducts = [];
-
-const legacyProductMarkers = [
-  '25 pin m/m cable',
-  'adaptor 12 volt 1.5amp',
-  'hikvision 2mp hd dome surveillance camera',
-  'tp-link ac1200 dual band gigabit wi-fi router',
-  'd-link cat6 utp copper solid lan cable',
-  'scanner cable heavy',
-  'usb to vga 3.0',
-];
+import { normalizeBulkPricing } from '../utils/productPricing.js';
 
 const catalogFilePath = path.resolve(process.cwd(), 'uploads', 'itsaathi_products.json');
-
-const isLegacySeedCatalog = (products) => {
-  if (!Array.isArray(products) || products.length === 0) return false;
-  return products.some((product) => {
-    const name = String(product?.name || '').toLowerCase();
-    return legacyProductMarkers.some((marker) => name.includes(marker));
-  });
-};
-
-const readFileCatalog = () => {
-  try {
-    if (fs.existsSync(catalogFilePath)) {
-      const raw = fs.readFileSync(catalogFilePath, 'utf8');
-      const parsed = JSON.parse(raw);
-      const products = Array.isArray(parsed)
-        ? parsed
-        : parsed && Array.isArray(parsed.products)
-          ? parsed.products
-          : [];
-
-      if (isLegacySeedCatalog(products)) {
-        fs.writeFileSync(catalogFilePath, JSON.stringify([], null, 2), 'utf8');
-        return initialProducts;
-      }
-
-      return products.map(normalizeDatabaseProduct);
-    }
-  } catch (error) {
-    console.warn('Unable to read shared product catalog:', error.message);
-  }
-  return initialProducts;
-};
 
 const parseSpecs = (value) => {
   if (Array.isArray(value)) return value;
@@ -93,6 +49,7 @@ const normalizeDatabaseProduct = (row) => {
     minSaleQty: Math.max(1, Number(row.minSaleQty) || 1),
     stockAlertQty: Math.max(0, Number(row.stockAlertQty) || 0),
     cashbackPercentage: Number(row.cashbackPercentage) || 0,
+    bulkPricing: normalizeBulkPricing(row.bulkPricing),
     boxSize: Math.max(1, Number(row.boxSize) || 1),
     preOrderStatus: row.preOrderStatus === true || [1, '1', 'true', 'yes', 'Yes'].includes(row.preOrderStatus),
     preOrderDays: Math.max(0, Number(row.preOrderDays) || 0),
@@ -114,9 +71,14 @@ const isProductActive = (product) => ![false, 0, '0', 'false'].includes(
   typeof product?.isActive === 'string' ? product.isActive.toLowerCase() : product?.isActive
 );
 
-const isCustomerVisible = (product) => (
-  isProductActive(product) || Number(product?.stock) <= 0
-);
+const readStorefrontCatalog = async () => {
+  const [rows] = await query('SELECT state FROM admin_state WHERE id = 1');
+  const state = typeof rows[0]?.state === 'string' ? JSON.parse(rows[0].state) : rows[0]?.state;
+  const showOutOfStock = state?.storeSettings?.showOutOfStock !== false;
+  return (await readSharedCatalog()).filter(product =>
+    isProductActive(product) && (showOutOfStock || Number(product.stock) > 0)
+  );
+};
 
 const readSharedCatalog = async () => {
   const [rows] = await query('SELECT * FROM products ORDER BY id');
@@ -143,7 +105,7 @@ const readSharedCatalog = async () => {
     });
   }
 
-  return readFileCatalog();
+  return [];
 };
 
 export const getOrderableProducts = async () => (
@@ -188,6 +150,8 @@ const syncDatabaseCatalog = async (products) => {
       if (stockProvided && (!Number.isInteger(stock) || stock < 0)) {
         throw new Error(`Product ${product.id} has an invalid stock value`);
       }
+      const hasBulkPricing = Object.prototype.hasOwnProperty.call(product, 'bulkPricing');
+      const bulkPricing = hasBulkPricing ? normalizeBulkPricing(product.bulkPricing) : null;
 
       const hasCategoryIds = Object.prototype.hasOwnProperty.call(product, 'categoryIds');
       let categoryIds = [];
@@ -228,8 +192,8 @@ const syncDatabaseCatalog = async (products) => {
            supplierMargin, retailPercentage, salePrice, retailPrice, minSaleQty,
            stockAlertQty, cashbackPercentage, boxSize, preOrderStatus, preOrderDays,
            badge, section, short_description, description, specs, image, stock, isActive,
-           seoTitle, seoDescription, seoKeywords)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           seoTitle, seoDescription, seoKeywords, bulkPricing)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
            name = VALUES(name),
            sku = VALUES(sku),
@@ -257,7 +221,8 @@ const syncDatabaseCatalog = async (products) => {
            isActive = IF(?, VALUES(isActive), products.isActive),
            seoTitle = IF(?, VALUES(seoTitle), products.seoTitle),
            seoDescription = IF(?, VALUES(seoDescription), products.seoDescription),
-           seoKeywords = IF(?, VALUES(seoKeywords), products.seoKeywords)`,
+           seoKeywords = IF(?, VALUES(seoKeywords), products.seoKeywords),
+           bulkPricing = IF(?, VALUES(bulkPricing), products.bulkPricing)`,
         [
           product.id,
           String(product.name || ''),
@@ -281,18 +246,20 @@ const syncDatabaseCatalog = async (products) => {
           product.short ?? product.short_description ?? '',
           product.description || '',
           JSON.stringify(parseSpecs(product.specs)),
-          product.image ?? null,
+          product.image?.startsWith?.('/api/products/photo/') ? product.catalogImage ?? null : product.image ?? null,
           stock,
           product.isActive === undefined ? 1 : (product.isActive ? 1 : 0),
           product.seoTitle ?? product.seo_title ?? null,
           product.seoDescription ?? product.seo_description ?? null,
           product.seoKeywords ?? product.seo_keywords ?? null,
-          Object.prototype.hasOwnProperty.call(product, 'image') ? 1 : 0,
+          bulkPricing === null ? null : JSON.stringify(bulkPricing),
+          Object.prototype.hasOwnProperty.call(product, 'image') && !product.image?.startsWith?.('/api/products/photo/') ? 1 : 0,
           stockProvided ? 1 : 0,
           Object.prototype.hasOwnProperty.call(product, 'isActive') ? 1 : 0,
           Object.prototype.hasOwnProperty.call(product, 'seoTitle') || Object.prototype.hasOwnProperty.call(product, 'seo_title') ? 1 : 0,
           Object.prototype.hasOwnProperty.call(product, 'seoDescription') || Object.prototype.hasOwnProperty.call(product, 'seo_description') ? 1 : 0,
           Object.prototype.hasOwnProperty.call(product, 'seoKeywords') || Object.prototype.hasOwnProperty.call(product, 'seo_keywords') ? 1 : 0,
+          hasBulkPricing ? 1 : 0,
         ]
       );
 
@@ -331,62 +298,58 @@ const optionalProtect = (req, res, next) => {
 };
 
 // Filter to only allow image uploads
-const fileFilter = (req, file, cb) => {
-  const allowedTypes = /jpeg|jpg|png|webp|gif|svg/;
-  const mimetype = allowedTypes.test(file.mimetype);
-  const extname = allowedTypes.test(path.extname(file.originalname).toLowerCase());
-
-  if (mimetype && extname) {
-    return cb(null, true);
-  }
-  cb(new Error('Only image files (jpg, jpeg, png, webp, gif, svg) are allowed!'));
-};
-
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
-  fileFilter,
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
 });
-
-const uploadProductImage = (file, productSlug) => {
-  const config = {
-    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-    api_key: process.env.CLOUDINARY_API_KEY,
-    api_secret: process.env.CLOUDINARY_API_SECRET,
-  };
-  if (Object.values(config).some((value) => !value || /^your_/i.test(value))) {
-    const error = new Error('Set real CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET values in the server environment.');
-    error.code = 'CLOUDINARY_NOT_CONFIGURED';
-    throw error;
-  }
-
-  cloudinary.config(config);
-  return new Promise((resolve, reject) => {
-    cloudinary.uploader.upload_stream(
-      {
-        folder: 'itsaathi/products',
-        public_id: productSlug,
-        overwrite: true,
-        resource_type: 'image',
-      },
-      (error, result) => {
-        if (error) return reject(error);
-        if (!result?.secure_url) return reject(new Error('Cloudinary did not return an image URL'));
-        resolve(result.secure_url);
-      }
-    ).end(file.buffer);
-  });
-};
 
 // Helper to get image mappings
 const getImageMap = async () => {
   const mappings = await ProductImage.find({});
-  const responseMap = {};
+  const responseMap = Object.create(null);
   mappings.forEach((mapping) => {
     responseMap[mapping.productSlug] = mapping.imageUrl;
   });
+  // Legacy names changed on rename. Keep only the newest legacy link per stable ID.
+  const legacy = new Map();
+  for (const { productSlug, imageUrl } of mappings) {
+    const id = productSlug.match(/-(prod-\d+)$/i)?.[1];
+    if (id && !legacy.has(id)) legacy.set(id, imageUrl);
+  }
+  const [photos] = await query(
+    `SELECT p.id, p.name, f.revision, f.mediaType FROM products p
+     LEFT JOIN product_photo_files f ON BINARY p.id = BINARY f.productId`
+  );
+  for (const photo of photos) {
+    const { slug } = normalizeDatabaseProduct(photo);
+    if (!photo.revision) {
+      if (!(slug in responseMap) && legacy.has(photo.id)) responseMap[slug] = legacy.get(photo.id);
+      continue;
+    }
+    responseMap[slug] = photo.mediaType ? '/api/products/photo/' + photo.revision : null;
+  }
   return responseMap;
 };
+
+function photoFields(product, map) {
+  const mapped = map[product.slug];
+  if (mapped === null) return { image: null, catalogImage: null, imageRemoved: true };
+  return {
+    image: mapped || product.image || null,
+    catalogImage: mapped && mapped !== product.image ? product.image : null,
+  };
+}
+
+router.get('/photo/:revision', async (req, res, next) => {
+  try {
+    if (!/^[a-f0-9]{32}$/.test(req.params.revision)) return res.sendStatus(404);
+    const [rows] = await query('SELECT mediaType, photo FROM product_photo_files WHERE revision = ? LIMIT 1', [req.params.revision]);
+    if (!rows[0]?.photo) return res.sendStatus(404);
+    res.set({ 'Content-Type': rows[0].mediaType, 'Cache-Control': 'public, max-age=86400',
+      'X-Content-Type-Options': 'nosniff' });
+    return res.send(rows[0].photo);
+  } catch (error) { next(error); }
+});
 
 // GET /api/products/images - Get all product-to-image mappings
 router.get('/images', async (req, res) => {
@@ -427,14 +390,13 @@ router.get('/categories', async (req, res) => {
 router.get('/featured', optionalProtect, async (req, res) => {
   try {
     const imageMap = await getImageMap();
-    const liveProducts = await readSharedCatalog();
+    const liveProducts = await readStorefrontCatalog();
     const featured = liveProducts
-      .filter(isCustomerVisible)
       .filter((p) => p.section === 'featured' || p.badge === 'Popular' || p.badge === 'Best Seller')
       .slice(0, 12)
       .map((p) => ({
         ...toStorefrontProduct(p, req.authType === 'customer'),
-        image: imageMap[p.slug] || p.image || null,
+        ...photoFields(p, imageMap),
       }));
 
     res.status(200).json({
@@ -456,50 +418,38 @@ router.post('/image', protect, requireAdminPermission('products', 'manage'), upl
   try {
     const { productSlug, imageUrl } = req.body;
 
-    if (!productSlug) {
+    if (typeof productSlug !== 'string' || !productSlug.trim()) {
       return res.status(400).json({
         success: false,
         message: 'Product slug is required',
       });
     }
 
-    if (imageUrl === '' && !req.file) {
-      await ProductImage.deleteByProductSlug(productSlug);
-      return res.status(200).json({
-        success: true,
-        message: 'Product image mapping removed successfully',
-      });
+    // Legacy JSON imports can seed links, but never overwrite an uploaded file or deletion.
+    if (req.body.restore === true && typeof imageUrl === 'string' && /^https?:\/\//i.test(imageUrl)) {
+      await query('INSERT IGNORE INTO product_images (id, productSlug, imageUrl) VALUES (UUID(), ?, ?)', [productSlug, imageUrl]);
+      return res.json({ success: true });
     }
-
-    const finalImageUrl = req.file
-      ? await uploadProductImage(req.file, productSlug)
-      : imageUrl;
-
-    if (!finalImageUrl) {
-      return res.status(400).json({
-        success: false,
-        message: 'Either an uploaded image file or a valid imageUrl is required',
-      });
+    const products = await readSharedCatalog();
+    const product = products.find(p => req.body.productId != null
+      ? String(p.id) === String(req.body.productId) : p.slug === productSlug);
+    if (!product) return res.status(404).json({ message: 'Refresh products and try again.' });
+    const remove = req.body.remove === true && !req.file;
+    if (!remove) {
+      const data = req.file?.buffer;
+      const type = data && (
+        data.subarray(0, 3).toString('hex') === 'ffd8ff' ? 'image/jpeg' :
+        data.subarray(0, 8).toString('hex') === '89504e470d0a1a0a' ? 'image/png' :
+        data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP' ? 'image/webp' :
+        ['GIF87a', 'GIF89a'].includes(data.toString('ascii', 0, 6)) ? 'image/gif' : null);
+      if (!type || data.length < 32) return res.status(400).json({ message: 'Choose a valid JPG, PNG, WebP or GIF file.' });
+      req.file.mimetype = type;
     }
-
-    // Upsert the image URL for the product slug
-    const updatedMapping = await ProductImage.upsertByProductSlug(productSlug, finalImageUrl);
-
-    res.status(200).json({
-      success: true,
-      message: 'Product image associated successfully',
-      data: updatedMapping,
-    });
+    const url = await savePhoto(product.id, remove ? null : req.file);
+    return res.json({ success: true, data: { productSlug: product.slug, imageUrl: url } });
   } catch (error) {
-    const configurationError = error.code === 'CLOUDINARY_NOT_CONFIGURED';
-    res.status(configurationError ? 503 : 500).json({
-      success: false,
-      message: configurationError
-        ? 'Product image uploads are not configured'
-        : 'Failed to associate product image',
-      error: error.message,
-      code: error.code,
-    });
+    console.error('Product photo write failed:', error.code);
+    return res.status(500).json({ success: false, message: 'Photo could not be saved. Please retry.' });
   }
 });
 
@@ -606,9 +556,9 @@ router.get('/', optionalProtect, async (req, res) => {
   try {
     const { search, category, section, badge, limit = 50, page = 1 } = req.query;
     const imageMap = await getImageMap();
-    const liveProducts = await readSharedCatalog();
+    const liveProducts = await readStorefrontCatalog();
 
-    let filtered = liveProducts.filter(isCustomerVisible);
+    let filtered = liveProducts;
 
     if (category && category.toLowerCase() !== 'all') {
       const targetCat = category.toLowerCase();
@@ -640,7 +590,7 @@ router.get('/', optionalProtect, async (req, res) => {
     const startIndex = (parsedPage - 1) * parsedLimit;
     const paginated = filtered.slice(startIndex, startIndex + parsedLimit).map((p) => ({
       ...toStorefrontProduct(p, req.authType === 'customer'),
-      image: imageMap[p.slug] || p.image || null,
+      ...photoFields(p, imageMap),
     }));
 
     res.status(200).json({
@@ -666,7 +616,7 @@ router.get('/admin', protect, requireAdminPermission('products', 'view'), async 
     const imageMap = await getImageMap();
     const products = (await readSharedCatalog()).map((product) => ({
       ...product,
-      image: imageMap[product.slug] || product.image || null,
+      ...photoFields(product, imageMap),
     }));
     return res.status(200).json({ success: true, count: products.length, products });
   } catch (error) {
@@ -684,7 +634,7 @@ router.get('/:idOrSlug', optionalProtect, async (req, res) => {
     const { idOrSlug } = req.params;
     const imageMap = await getImageMap();
 
-    const liveProducts = await readSharedCatalog();
+    const liveProducts = await readStorefrontCatalog();
     const product = liveProducts.find(
       (p) =>
         String(p.id) === String(idOrSlug) ||
@@ -698,18 +648,11 @@ router.get('/:idOrSlug', optionalProtect, async (req, res) => {
         message: 'Product not found',
       });
     }
-    if (!isCustomerVisible(product)) {
-      return res.status(404).json({
-        success: false,
-        message: 'Product is unavailable',
-      });
-    }
-
     res.status(200).json({
       success: true,
       product: {
         ...toStorefrontProduct(product, req.authType === 'customer'),
-        image: imageMap[product.slug] || product.image || null,
+        ...photoFields(product, imageMap),
       },
     });
   } catch (error) {

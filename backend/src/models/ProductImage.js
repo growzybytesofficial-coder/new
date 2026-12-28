@@ -4,7 +4,7 @@ import { query } from '../config/db.js';
 const mapProductImage = (row) => ({ ...row, _id: row.id });
 
 export const find = async () => {
-  const [rows] = await query('SELECT * FROM product_images ORDER BY createdAt DESC');
+  const [rows] = await query('SELECT * FROM product_images ORDER BY updatedAt DESC');
   return rows.map(mapProductImage);
 };
 
@@ -22,8 +22,16 @@ export const upsertByProductSlug = async (productSlug, imageUrl) => {
   return rows[0] ? mapProductImage(rows[0]) : null;
 };
 
-export const deleteByProductSlug = async (productSlug) => {
-  await query('DELETE FROM product_images WHERE productSlug = ?', [productSlug]);
-};
+// Store the bytes and the new revision in a single atomic write.
+export async function savePhoto(productId, file) {
+  const revision = randomBytes(16).toString('hex');
+  await query(
+    `INSERT INTO product_photo_files (productId, revision, mediaType, photo)
+     VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE
+     revision = VALUES(revision), mediaType = VALUES(mediaType), photo = VALUES(photo)`,
+    [productId, revision, file?.mimetype ?? null, file?.buffer ?? null]
+  );
+  return file ? '/api/products/photo/' + revision : null;
+}
 
-export default { find, upsertByProductSlug, deleteByProductSlug };
+export default { find, upsertByProductSlug };

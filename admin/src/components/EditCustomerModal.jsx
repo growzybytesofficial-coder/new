@@ -1,3 +1,5 @@
+import { changePin } from '../../../shared/pincode.mjs'
+import PinHint from '../../../shared/PinHint.jsx'
 import React, { useState, useEffect } from 'react';
 import {
   X,
@@ -130,6 +132,8 @@ export default function EditCustomerModal({
       totalSpent: Number(formData.totalSpent) || 0
     };
     delete updatedCustomer.cashbackBalance;
+    delete updatedCustomer.orderCount;
+    delete updatedCustomer.totalSpent;
 
     const saved = await onSave(updatedCustomer);
     if (saved !== false) onClose();
@@ -339,13 +343,19 @@ export default function EditCustomerModal({
                   <label className="text-[10px] font-black uppercase tracking-wider text-slate-500">{label}</label>
                   <input
                     value={formData[field]}
-                    onChange={(e) => setFormData({ ...formData, [field]: e.target.value })}
+                    onChange={e => {
+                      const update = (key, value) => setFormData(prev => ({ ...prev, [key]: value }))
+                      if (field === 'zipCode') changePin(e.target.value, formData.zipCode,
+                        pin => update('zipCode', pin), city => update('city', city), state => update('state', state))
+                      else update(field, e.target.value)
+                    }}
                     maxLength={field === 'zipCode' ? 6 : 500}
                     inputMode={field === 'zipCode' ? 'numeric' : field === 'addressPhone' ? 'tel' : undefined}
                     type={field === 'addressPhone' ? 'tel' : 'text'}
                     required={hasAddress}
                     className="w-full rounded-xl border border-slate-200 p-2.5 font-bold text-xs focus:border-red-600 focus:ring-1 focus:ring-red-600 outline-none text-slate-900"
                   />
+                  {field === 'zipCode' && <PinHint pin={formData.zipCode} />}
                 </div>
               ))}
             </div>
@@ -370,7 +380,7 @@ export default function EditCustomerModal({
                   type="number"
                   min="0"
                   value={formData.orderCount}
-                  onChange={(e) => setFormData({ ...formData, orderCount: e.target.value })}
+                  readOnly
                   className="w-full rounded-xl border border-slate-200 p-2.5 font-bold text-xs text-slate-800 focus:border-red-600 focus:ring-1 focus:ring-red-600 outline-none"
                 />
               </div>
@@ -383,7 +393,7 @@ export default function EditCustomerModal({
                   type="number"
                   min="0"
                   value={formData.totalSpent}
-                  onChange={(e) => setFormData({ ...formData, totalSpent: e.target.value })}
+                  readOnly
                   className="w-full rounded-xl border border-slate-200 p-2.5 font-black text-xs text-slate-900 focus:border-red-600 focus:ring-1 focus:ring-red-600 outline-none"
                 />
               </div>

@@ -1,3 +1,4 @@
+import useLiveRecords from '../hooks/useLiveRecords.js';
 import { useEffect, useMemo, useState } from 'react';
 import {
   BellRing,
@@ -34,36 +35,16 @@ const formatDate = (value) => {
 };
 
 export default function StockRequirementsView() {
-  const [requests, setRequests] = useState([]);
+  const [requests, setRequests, isLoading, fetchError, loadRequests] =
+    useLiveRecords('/api/stock-requirements', 'requests', true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useAdminPageSize(10);
-  const [isLoading, setIsLoading] = useState(true);
+
   const [loadingError, setLoadingError] = useState('');
   const [updatingId, setUpdatingId] = useState('');
   const [sortOption, setSortOption] = useState('default');
-
-  const loadRequests = async () => {
-    setIsLoading(true);
-    setLoadingError('');
-    try {
-      const response = await apiFetch('/api/stock-requirements');
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok || !payload.success || !Array.isArray(payload.requests)) {
-        throw new Error(payload.message || `Requests could not be loaded (${response.status}).`);
-      }
-      setRequests(payload.requests);
-    } catch (error) {
-      setLoadingError(error.message || 'Requests could not be loaded.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadRequests();
-  }, []);
 
   const filteredRequests = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -112,6 +93,7 @@ export default function StockRequirementsView() {
   };
 
   const updateStatus = async (request, status) => {
+    setLoadingError('');
     setUpdatingId(request.id);
     try {
       const response = await apiFetch(`/api/stock-requirements/${encodeURIComponent(request.id)}/status`, {
@@ -222,14 +204,14 @@ export default function StockRequirementsView() {
         </select>
       </div>
 
-      {loadingError && (
+      {(fetchError || loadingError) && (
         <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
-          {loadingError}
+          {fetchError || loadingError}
         </div>
       )}
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        {isLoading ? (
+        {isLoading && !requests.length ? (
           <p className="p-8 text-center text-sm font-semibold text-slate-500">Loading restock requests…</p>
         ) : filteredRequests.length === 0 ? (
           <div className="p-10 text-center">
