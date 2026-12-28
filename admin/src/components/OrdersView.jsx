@@ -251,6 +251,9 @@ export default function OrdersView({
     }
   };
 
+  const awaitingCourier = !selectedOrderForInvoice?.trackingNumber &&
+    !selectedOrderForInvoice?.shipmozoPackage?.selectedRate &&
+    selectedOrderForInvoice?.shipmozoStatus !== 'Courier assignment requested';
   const selectedRate = quote?.parcel === shipmozoPackage ? quote.selected : null;
   const billRequired = Number(selectedOrderForInvoice?.totalAmount) > 50000 || providerRequiresBill;
   const billInvalid = (billRequired || !!ewayBill) && !/^\d{12}$/.test(ewayBill);
@@ -1073,14 +1076,30 @@ export default function OrdersView({
                   )}
                 </div>
 
+                {selectedOrderForInvoice.shipmozoPackage?.selectedRate && (
+                  <p className="font-semibold text-slate-700">
+                    Selected service: {selectedOrderForInvoice.shipmozoPackage.selectedRate.name} #{selectedOrderForInvoice.shipmozoPackage.selectedRate.id}
+                  </p>
+                )}
                 {shipmentError && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-800">{shipmentError}</div>}
                 {!shipmozoConnected ? (
                   <p className="text-[11px] text-slate-500">Connect Shipmozo from Integration Apps before booking a courier.</p>
                 ) : (
                   <>
-                    {!selectedOrderForInvoice.trackingNumber && (
+                    {!awaitingCourier && !selectedOrderForInvoice.trackingNumber && (
+                      <p className="text-xs text-slate-700">
+                        {selectedOrderForInvoice.shipmozoCourier || 'Courier'} &middot; {selectedOrderForInvoice.shipmozoStatus === 'Courier assigned'
+                          ? 'Schedule pickup to request the AWB.' : 'AWB pending. Check the shipment in Shipmozo.'}
+                      </p>
+                    )}
+                    {awaitingCourier && (
                       <>
-                        <fieldset className="space-y-4" disabled={shipmozoBusy || !!selectedOrderForInvoice.shipmozoReferenceId}>
+                        {selectedOrderForInvoice.shipmozoReferenceId ? (
+                          <p className="rounded-lg bg-blue-50 p-3 text-xs text-blue-900">
+                            Order already pushed &middot; {boxes.length} {boxes.length === 1 ? 'box' : 'boxes'} &middot; {totalKg} kg.
+                            Choose a courier from live rates, then confirm assignment.
+                          </p>
+                        ) : <fieldset className="space-y-4" disabled={shipmozoBusy}>
                           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                             <label htmlFor="shipmozo-eway" className="flex items-center justify-between gap-2 text-sm font-bold text-slate-900">
                               GST E-Way Bill Number
@@ -1138,22 +1157,25 @@ export default function OrdersView({
                                 </label>)}
                             </div>
                           </div>)}
-                        </fieldset>
+                        </fieldset>}
                         <button type="button" disabled={shipmozoBusy} onClick={() => runShipmozoAction('rates', shipmozoPackage)}
-                          className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Check live rates</button>
+                          className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">{shipmozoBusy ? 'Working...' : selectedOrderForInvoice.shipmozoReferenceId ? 'Check live rates & choose courier' : 'Check live rates'}</button>
                         {quote?.parcel === shipmozoPackage && <div className="rounded-xl bg-slate-50 p-3 text-xs" role="status">
                           <strong>{quote.rates.length ? 'Estimated rates including GST' : 'No courier rates available'}</strong>
                           <div className="max-h-40 overflow-auto">
                             {quote.rates.map(rate => <label key={rate.id} className={`flex cursor-pointer items-center gap-2 border-b p-2 ${selectedRate === rate ? 'bg-blue-100 text-blue-900' : 'hover:bg-white'}`}>
-                              <input type="radio" name="shipmozo-service" disabled={shipmozoBusy} checked={selectedRate === rate}
+                              <input type="radio" name="shipmozo-service" value={rate.id} disabled={shipmozoBusy} checked={selectedRate === rate}
                                 onChange={() => setQuote({ ...quote, selected: rate })} />
-                              <span className="flex-1">{rate.name}{rate.eta && <> &middot; {rate.eta}</>}</span><b>&#8377;{rate.total.toFixed(2)}</b>
+                              <span className="flex-1">
+                                {rate.name}{rate.eta && <> &middot; {rate.eta}</>}
+                                <span className="ml-2 inline-block rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">Service #{rate.id}</span>
+                              </span><b>&#8377;{rate.total.toFixed(2)}</b>
                             </label>)}
                           </div>
                           {selectedRate ? <p className="mt-2 font-semibold">
-                            Selected: {selectedRate.name} &middot; &#8377;{selectedRate.total.toFixed(2)}{selectedRate.autoPickup && <> &middot; Automatic pickup</>}
+                            Selected: {selectedRate.name} #{selectedRate.id} &middot; &#8377;{selectedRate.total.toFixed(2)}{selectedRate.autoPickup && <> &middot; Automatic pickup</>}
                             {!selectedOrderForInvoice.shipmozoReferenceId && <> &middot; Push first, then confirm assignment.</>}
-                          </p> : <p className="mt-2">Select a service for manual assignment.</p>}
+                          </p> : <p className="mt-2">Select a service, then confirm to assign that exact service ID.</p>}
                         </div>}
                       </>
                     )}
@@ -1164,14 +1186,18 @@ export default function OrdersView({
                         </button>
                       ) : (
                         <>
-                          {!selectedOrderForInvoice.trackingNumber && (
-                            selectedRate ? <button type="button" disabled={shipmozoBusy}
+                          {awaitingCourier && selectedRate && (
+                            <button type="button" disabled={shipmozoBusy}
                               onClick={() => runShipmozoAction('assign', { serviceId: selectedRate.id, total: selectedRate.total, name: selectedRate.name })}
                               className="rounded-lg bg-red-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
-                              Confirm & assign {selectedRate.name} &middot; &#8377;{selectedRate.total.toFixed(2)}
-                            </button> : <button type="button" disabled={shipmozoBusy} onClick={() => runShipmozoAction('auto-assign')} className="rounded-lg bg-red-600 px-3 py-2 text-[10px] font-bold text-white disabled:opacity-50">Auto-assign courier</button>
+                              Confirm & assign {selectedRate.name} #{selectedRate.id} &middot; &#8377;{selectedRate.total.toFixed(2)}
+                            </button>
                           )}
-                          <button type="button" disabled={shipmozoBusy || !selectedOrderForInvoice.trackingNumber || /^Pickup (scheduled|requested)$/i.test(selectedOrderForInvoice.shipmozoStatus)} onClick={() => runShipmozoAction('schedule-pickup')} className="rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-700 disabled:opacity-50">Schedule pickup</button>
+                          {(selectedOrderForInvoice.trackingNumber || selectedOrderForInvoice.shipmozoStatus === 'Courier assigned') &&
+                            !/^Pickup (scheduled|requested)$/i.test(selectedOrderForInvoice.shipmozoStatus) &&
+                            !selectedOrderForInvoice.shipmozoPackage?.selectedRate?.autoPickup && (
+                            <button type="button" disabled={shipmozoBusy} onClick={() => runShipmozoAction('schedule-pickup')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 disabled:opacity-50">Schedule pickup</button>
+                          )}
                           {selectedOrderForInvoice.trackingNumber && <>
                             <button type="button" disabled={shipmozoBusy} onClick={() => runShipmozoAction('track')} className="rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-700 disabled:opacity-50">Sync tracking</button>
                             <button type="button" disabled={shipmozoBusy} onClick={() => runShipmozoAction('label')} className="rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-700 disabled:opacity-50">Get label</button>

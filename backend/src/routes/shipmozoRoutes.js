@@ -171,8 +171,8 @@ router.post(['/orders/:orderId/push', '/orders/:orderId/rates', '/orders/:orderI
     const record = await requireConnection();
     const order = await Order.findById(req.params.orderId);
     if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
-    if (order.shipmozoStatus === 'Courier assignment requested') {
-      return res.status(409).json({ success: false, message: 'Assignment pending. Check the AWB in Shipmozo before retrying.' });
+    if (order.shipmozoPackage?.selectedRate || order.shipmozoStatus === 'Courier assignment requested') {
+      return res.status(409).json({ success: false, message: 'Courier already selected. Check the shipment in Shipmozo before retrying.' });
     }
     const action = req.path.split('/').filter(Boolean).pop();
     if (action === 'assign' && !order.shipmozoReferenceId) return res.status(409).json({ success: false, message: 'Push this order first.' });
@@ -203,6 +203,8 @@ router.post(['/orders/:orderId/push', '/orders/:orderId/rates', '/orders/:orderI
       return res.status(400).json({ success: false, message: 'Enter the 12-digit GST E-way bill number for this order before pushing to Shipmozo.' });
     }
     const weight = boxes.reduce((sum, box) => sum + box.weight, 0);
+    // Shipmozo expects a single package code for both quotes and order creation.
+    const packageType = multi ? 'MPS' : 'SPS';
     const dimensions = boxes.map(box => ({ ...box, no_of_box: 1 }));
     const { length, width, height } = boxes[0];
     const warehouseId = String((order.shipmozoReferenceId ? order.shipmozoPackage?.warehouseId : record.settings?.defaultWarehouseId) || '').trim();
@@ -226,7 +228,7 @@ router.post(['/orders/:orderId/push', '/orders/:orderId/rates', '/orders/:orderI
           payment_type: cod ? 'COD' : 'PREPAID', order_amount: Number(order.totalAmount),
           cod_amount: cod ? Number(order.payableAmount ?? order.totalAmount) : 0,
           weight, dimensions, ...(!multi && { length, width, height }),
-          shipment_type: 'FORWARD', type_of_package: multi ? 'MPS' : 'SPS',
+          shipment_type: 'FORWARD', type_of_package: packageType,
         },
       });
       const rates = (Array.isArray(result.data) ? result.data : []).map(r => ({
@@ -246,9 +248,9 @@ router.post(['/orders/:orderId/push', '/orders/:orderId/rates', '/orders/:orderI
       }));
       const updatedOrder = await Order.updateShipmozo(order._id, {
         referenceId: assigned.reference_id,
-        courier: assigned.courier_company_service || assigned.courier_company || rate.name,
+        courier: assigned.courier || assigned.courier_company_service || assigned.courier_company || rate.name,
         trackingNumber: assigned.awb_number || null,
-        status: !assigned.awb_number ? 'Courier assignment requested' : rate.autoPickup ? 'Pickup requested' : 'Courier assigned',
+        status: rate.autoPickup ? 'Pickup requested' : assigned.courier || assigned.courier_company_service || assigned.courier_company || assigned.awb_number ? 'Courier assigned' : 'Courier assignment requested',
         package: { ...packageInfo, selectedRate: rate },
       });
       return res.json({ success: true, order: updatedOrder });
@@ -284,7 +286,8 @@ router.post(['/orders/:orderId/push', '/orders/:orderId/rates', '/orders/:orderI
         ...(String(order.paymentMethod || '').toLowerCase() === 'cod' ? { cod_amount: String(order.payableAmount ?? order.totalAmount) } : {}),
         order_amount: Number(order.totalAmount),
         weight,
-        ...(multi ? { dimensions, type_of_package: ['B2B', 'MPS'] } : { length, width, height, type_of_package: 'SPS' }),
+        type_of_package: packageType,
+        ...(multi ? { dimensions } : { length, width, height }),
         ...(ewayBill && { gst_ewaybill_number: ewayBill }),
         warehouse_id: warehouseId,
         shipment_type: 'FORWARD',
@@ -311,8 +314,8 @@ router.post('/orders/:orderId/auto-assign', requireAdminPermission('orders', 'ma
     const order = await Order.findById(req.params.orderId);
     if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
     if (!order.shipmozoReferenceId) return res.status(400).json({ success: false, message: 'Push this order to Shipmozo first' });
-    if (order.shipmozoStatus === 'Courier assignment requested') {
-      return res.status(409).json({ success: false, message: 'Assignment pending. Check the AWB in Shipmozo before retrying.' });
+    if (order.shipmozoPackage?.selectedRate || order.shipmozoStatus === 'Courier assignment requested') {
+      return res.status(409).json({ success: false, message: 'Courier already selected. Check the shipment in Shipmozo before retrying.' });
     }
     if (order.trackingNumber) return res.status(409).json({ success: false, message: 'Courier already assigned' });
     if (order.shipmozoPackage?.maxCharge) {
@@ -339,7 +342,9 @@ router.post('/orders/:orderId/schedule-pickup', requireAdminPermission('orders',
     const order = await Order.findById(req.params.orderId);
     if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
     if (!order.shipmozoReferenceId) return res.status(400).json({ success: false, message: 'Push this order to Shipmozo first' });
-    if (!order.trackingNumber || /^Pickup (scheduled|requested)$/i.test(order.shipmozoStatus)) {
+    const manualPickup = order.shipmozoStatus === 'Courier assigned' && order.shipmozoPackage?.selectedRate;
+    if ((!order.trackingNumber && !manualPickup) || order.shipmozoPackage?.selectedRate?.autoPickup ||
+        /^(cancelled|returned|delivered|shipped)$/i.test(order.status) || /^Pickup (scheduled|requested)$/i.test(order.shipmozoStatus)) {
       return res.status(409).json({ success: false, message: 'Check courier assignment and existing pickup first.' });
     }
     const result = itemData(await shipmozoRequest(record.credentials, 'schedule-pickup', {
