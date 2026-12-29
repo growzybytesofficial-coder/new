@@ -81,9 +81,9 @@ export default function ProductCard({ product, onQuickView }) {
                   : 'bg-white/90 text-slate-400 hover:bg-white hover:text-rose-500 hover:scale-110'
               }`}
               title={isWished ? 'Remove from wishlist' : 'Save to wishlist'}
-              aria-label="Wishlist"
+              aria-label="Wishlist" aria-pressed={isWished}
             >
-              <Heart size={14} className={`transition-transform duration-300 ${isWished ? 'fill-rose-500 text-rose-500' : ''}`} />
+              <Heart size={14} className={`transition-transform duration-300 ${isWished ? 'favorite-pop fill-rose-500 text-rose-500' : ''}`} />
             </button>
           </div>
 
@@ -183,7 +183,7 @@ export default function ProductCard({ product, onQuickView }) {
                   title="Add to cart"
                   aria-label="Add to cart"
                 >
-                  {justAdded ? <Check size={18} /> : <ShoppingCart size={18} />}
+                  {justAdded ? <Check className="favorite-pop" size={18} /> : <ShoppingCart size={18} />}
                 </button>
               )}
             </div>

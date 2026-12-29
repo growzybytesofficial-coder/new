@@ -55,7 +55,7 @@ export const registerUser = asyncHandler(async (req, res) => {
 
   const payload = { name, email, phone, companyName, panNumber, gstin, dateOfBirth, referralCode, address, city, state, area, pincode, role, startingStatus };
   const challenge = await beginOtpChallenge({ phone, email, purpose: 'register', payload });
-  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: `Enter the separate codes sent to WhatsApp and email.` });
+  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: `Enter the OTP sent via WhatsApp.` });
 });
 
 function matchesContact(user, method, contact) {
@@ -157,7 +157,7 @@ export const resendLoginOtp = asyncHandler(async (req, res) => {
 
 export const verifyRegistrationOtp = asyncHandler(async (req, res) => {
   const { challengeId, otp } = req.body;
-  const challenge = await verifyOtpChallenge(challengeId, otp, 'register', req.body.emailOtp);
+  const challenge = await verifyOtpChallenge(challengeId, otp, 'register');
   if (!challenge) return res.status(400).json({ success: false, message: 'OTP is invalid, expired, or the request has expired.' });
   const data = challenge.payload;
   if (normalizeOtpPhone(data.phone) !== challenge.mobile) {

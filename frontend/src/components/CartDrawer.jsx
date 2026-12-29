@@ -1,5 +1,5 @@
 import OrderNotice from './OrderNotice'
-import { MIN_ORDER } from '../../../shared/orderPolicy.mjs'
+import { MIN_ORDER, PROCESSING_FEE, orderTotalWithFee } from '../../../shared/orderPolicy.mjs'
 import { storeGstRate } from '../../../shared/invoiceTax.mjs'
 import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
@@ -51,8 +51,8 @@ export default function CartDrawer() {
       />
 
       {/* Slide-out Panel */}
-      <div className="absolute inset-y-0 right-0 flex max-w-full pl-10">
-        <div className="w-screen max-w-md bg-white shadow-2xl flex flex-col border-l border-slate-200 animate-slide-left">
+      <div className="absolute inset-y-0 right-0 flex max-w-full sm:pl-10">
+        <div className="cart-panel w-screen max-w-md bg-white shadow-2xl flex flex-col border-l border-slate-200 animate-slide-left">
           {/* Header */}
           <div className="flex items-center justify-between px-6 py-5 border-b border-slate-100 bg-slate-50/80">
             <div className="flex items-center gap-2.5">
@@ -86,7 +86,7 @@ export default function CartDrawer() {
           </div>
 
           {/* Items List */}
-          <div className="flex-1 overflow-y-auto px-6 py-4 divide-y divide-slate-100">
+          <div className="min-h-0 flex-1 overflow-y-auto px-3 sm:px-6 py-4 divide-y divide-slate-100">
             {cartItems.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-center p-6 space-y-4">
                 <div className="w-20 h-20 rounded-3xl bg-slate-100 flex items-center justify-center text-slate-300">
@@ -109,8 +109,8 @@ export default function CartDrawer() {
             ) : (
               [...availableItems, ...unavailableItems].map((item) => {
                 return (
-                  <div key={item.slug} className="py-4 flex gap-4 items-center group">
-                    <div className="h-20 w-20 shrink-0 rounded-2xl bg-slate-50 border border-slate-200 p-2 flex items-center justify-center overflow-hidden">
+                  <div key={item.slug} className="py-4 flex gap-2 sm:gap-4 items-center group [overflow-wrap:anywhere]">
+                    <div className="size-16 sm:size-20 shrink-0 rounded-2xl bg-slate-50 border border-slate-200 p-2 flex items-center justify-center overflow-hidden">
                       <CartProductImage item={item} />
                     </div>
 
@@ -138,7 +138,7 @@ export default function CartDrawer() {
                         <Link to="/cart" onClick={closeDrawer} className="mt-2 block text-xs font-bold text-amber-800 underline">
                           {item.reason} &middot; Excluded from total. Review cart
                         </Link>
-                      ) : <div className="flex items-center justify-between mt-3">
+                      ) : <div className="flex flex-wrap gap-2 items-center justify-between mt-3">
                         <div className="flex items-center border border-slate-200 rounded-xl bg-slate-50 overflow-hidden shadow-inner">
                           <button
                             onClick={() => updateQty(item.slug, item.qty - 1)}
@@ -205,9 +205,10 @@ export default function CartDrawer() {
                     {amountNeeded === 0 ? 'FREE' : 'Calculated at checkout'}
                   </span>
                 </div>
+                <div className="flex justify-between font-medium"><span>Processing fee</span><span>₹{PROCESSING_FEE}</span></div>
                 <div className="border-t border-slate-200 pt-2 flex justify-between text-base font-black text-slate-900">
                   <span>Estimated Total</span>
-                  <span className="text-red-700">₹{subtotal.toLocaleString('en-IN')}</span>
+                  <span className="text-red-700">₹{orderTotalWithFee(subtotal).toLocaleString('en-IN')}</span>
                 </div>
               </div>
 

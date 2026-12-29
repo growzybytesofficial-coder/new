@@ -44,6 +44,7 @@ export default function Shop() {
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('All')
   const [sortBy, setSortBy] = useState('name')
+  const [budget, setBudget] = useState('')
   const [inStockOnly, setInStockOnly] = useState(false)
   const [onSaleOnly, setOnSaleOnly] = useState(false)
   const [viewMode, setViewMode] = useState('grid') // 'grid' or 'list'
@@ -87,7 +88,7 @@ export default function Shop() {
 
   useEffect(() => {
     setPageLimit(24)
-  }, [search, category, sortBy, onSaleOnly, inStockOnly])
+  }, [search, category, sortBy, onSaleOnly, inStockOnly, budget])
 
   useEffect(() => {
     if (!mobileFiltersOpen) return
@@ -120,6 +121,7 @@ export default function Shop() {
       )
     }
 
+    if (budget) filtered = filtered.filter(item => Number(item.price) <= Number(budget))
     if (inStockOnly) {
       filtered = filtered.filter(item => Number(item.stock) > 0)
     }
@@ -143,7 +145,7 @@ export default function Shop() {
     }
 
     return filtered
-  }, [products, search, category, sortBy, inStockOnly, onSaleOnly])
+  }, [products, search, category, sortBy, inStockOnly, onSaleOnly, budget])
 
   const paginatedProducts = filteredProducts.slice(0, pageLimit)
 
@@ -151,6 +153,7 @@ export default function Shop() {
     search.trim() !== '' ||
     category !== 'All' ||
     sortBy !== 'name' ||
+    budget !== '' ||
     inStockOnly ||
     onSaleOnly
 
@@ -158,11 +161,21 @@ export default function Shop() {
     setSearch('')
     setCategory('All')
     setSortBy('name')
+    setBudget('')
     setInStockOnly(false)
     setOnSaleOnly(false)
     setSearchParams({})
     setMobileFiltersOpen(false)
   }
+
+  const budgetFilter = (
+    <label className="block text-xs font-bold text-slate-700">
+      Maximum price (₹)
+      <input type="text" inputMode="numeric" value={budget} placeholder="Any price" maxLength={9}
+        onChange={e => setBudget(e.target.value.replace(/[^0-9]/g, ''))}
+        className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base" />
+    </label>
+  )
 
   const stockFilter = (
     <label className="flex min-h-10 items-center gap-3 cursor-pointer text-xs font-bold text-slate-700">
@@ -273,6 +286,7 @@ export default function Shop() {
                   </button>
                 </span>
               )}
+              {budget && <button type="button" className="flex items-center gap-1 rounded-full bg-red-50 px-3 py-2 text-xs font-bold text-red-700" onClick={() => setBudget('')}>Up to ₹{Number(budget).toLocaleString('en-IN')} <X size={12} /></button>}
               {inStockOnly && (
                 <button onClick={() => setInStockOnly(false)} className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
                   In stock only <X size={12} />
@@ -348,7 +362,7 @@ export default function Shop() {
             {/* Quick Filter Toggles */}
             <div className="space-y-3 pt-4 border-t border-slate-100">
               <h4 className="text-xs font-black uppercase tracking-wider text-slate-400">Special Filters</h4>
-              {stockFilter}
+              {budgetFilter} {stockFilter}
               <label className="flex items-center gap-3 cursor-pointer text-xs font-bold text-slate-700">
                 <input
                   type="checkbox"
@@ -558,7 +572,7 @@ export default function Shop() {
                   </select>
                 </div>
 
-                {stockFilter}
+                {budgetFilter} {stockFilter}
                 <div>
                   <label className="flex items-center gap-3 cursor-pointer text-xs font-bold text-slate-700">
                     <input

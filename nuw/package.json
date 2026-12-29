@@ -1,0 +1,28 @@
+{
+  "name": "nuw",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "build": "cap sync android",
+    "apk": "npm run build && cd android && gradlew.bat assembleRelease --max-workers=3"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/app": "^7.1.2",
+    "@capacitor/cli": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
+    "@capacitor/haptics": "^7.0.5",
+    "@capacitor/ios": "^7.6.11",
+    "@capacitor/network": "^7.0.4",
+    "@capacitor/share": "^7.0.4"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "playwright-core": "^1.66.1"
+  }
+}

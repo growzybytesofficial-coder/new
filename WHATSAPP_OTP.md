@@ -1,19 +1,8 @@
 # Mandatory signup verification
 
-New customers and wholesalers must enter two different six-digit codes, one from AiSensy WhatsApp and one from email. Registration and resend require both providers. Only temporary challenge data is stored before verification. Both codes expire together after ten minutes. Resending replaces both codes without extending expiry.
+New customers and wholesalers verify their mobile number with a six-digit OTP sent via AiSensy WhatsApp. Signup and resend work with email delivery disabled. Resending replaces the code without extending the ten-minute expiry.
 
-Configure Gmail in the server environment or root .env along with the AiSensy settings below. Use a Gmail app password and keep it private.
-
-```dotenv
-EMAIL_ENABLED=true
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=465
-SMTP_USER=
-SMTP_PASS=
-MAIL_FROM=
-```
-
-Set MAIL_FROM to the authorized sender address. OTP_AUTH_ENABLED controls customer login only. Preserve its current value for unchanged login behavior.
+OTP_AUTH_ENABLED controls customer login only. Preserve its current value for unchanged login behavior.
 
 Create an approved Authentication template with a copy-code button and a ten-minute expiry. In AiSensy, launch an API Campaign using that template and set it live. Use its exact campaign name, which can differ from the template name.
 

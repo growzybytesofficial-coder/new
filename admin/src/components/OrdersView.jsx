@@ -67,6 +67,7 @@ export default function OrdersView({
   const [aiSensyBusy, setAiSensyBusy] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useAdminPageSize(10);
+  const processingFee = Number(selectedOrderForInvoice?.processingFee) || 0;
   const selectedOrderTotal = Number(selectedOrderForInvoice?.totalAmount) || 0;
   const invoiceItems = billLines(selectedOrderForInvoice);
   const couponTotal = invoiceItems.reduce((sum, item) => sum + Number(item.couponDiscount || 0), 0);
@@ -74,7 +75,7 @@ export default function OrdersView({
     sum + Number(item.taxableAmount ?? (item.price * item.qty - (item.couponDiscount || 0))), 0));
   const invoiceTax = invoiceItems.length && invoiceItems.every(item => item.gstAmount != null)
     ? invoiceItems.reduce((sum, item) => sum + Number(item.gstAmount), 0)
-    : selectedOrderTotal - taxableVal;
+    : selectedOrderTotal - processingFee - taxableVal;
   const invoiceGstLabel = selectedOrderForInvoice?.gstRate == null ? 'GST' : 'GST (' + storeGstRate(selectedOrderForInvoice.gstRate) + '%)';
   const taxBreakdown = invoiceItems.length && invoiceItems.every(item => item.taxInclusive)
     ? orderTaxRows(invoiceItems, storeGstRate(selectedOrderForInvoice.gstRate), selectedOrderForInvoice.shippingState)
@@ -552,6 +553,7 @@ export default function OrdersView({
                   <span>Coupon −₹${couponTotal.toFixed(2)} · Taxable Value:</span>
                   <span style="font-family: monospace;">₹${taxableVal.toLocaleString('en-IN')}</span>
                 </div>
+                ${processingFee > 0 ? `<div class="totals-row"><span>Processing fee:</span><span>₹${processingFee.toFixed(2)}</span></div>` : ""}
                 ${taxBreakdown.map(row => `<div class="totals-row"><span>${row.label}</span><span>₹${row.amount.toFixed(2)}</span></div>`).join("")}
                 <div class="totals-row">
                   <span>Order total before wallet:</span>
@@ -1246,6 +1248,7 @@ export default function OrdersView({
                     <span>Coupon −₹{couponTotal.toFixed(2)} · Taxable Value:</span>
                     <span className="font-mono text-slate-800">₹{taxableVal.toLocaleString('en-IN')}</span>
                   </div>
+                  {processingFee > 0 && <div className="flex justify-between"><span>Processing fee:</span><span>₹{processingFee.toFixed(2)}</span></div>}
                   {taxBreakdown.map(row => (
                     <div key={row.label} className="flex justify-between">
                       <span>{row.label}</span><span>₹{row.amount.toFixed(2)}</span>

@@ -61,7 +61,7 @@ const sendEmailCode = async (email, otp) => {
   if (!emailResult?.accepted?.length) throw Object.assign(new Error('Could not send email code. Please try again.'), { statusCode: 503 });
 };
 
-const dispatchOtp = async ({ mobile, email, otp, emailOtp, purpose, method }, resent = false) => {
+const dispatchOtp = async ({ mobile, email, otp, purpose, method }, resent = false) => {
   if (!isOtpEnabledForPurpose(purpose)) throw new Error('OTP verification is currently disabled.');
   const legacy = () => sendOtpToBothChannels({ ...getConfig(), mobile, email, otp, purpose });
   if (purpose === 'admin-login') {
@@ -75,17 +75,13 @@ const dispatchOtp = async ({ mobile, email, otp, emailOtp, purpose, method }, re
     if (whatsappProvider() !== 'aisensy') missing.push('WHATSAPP_OTP_PROVIDER=aisensy');
     if (!process.env.AISENSY_API_KEY?.trim()) missing.push('AISENSY_API_KEY');
     if (!process.env.AISENSY_OTP_CAMPAIGN?.trim()) missing.push('AISENSY_OTP_CAMPAIGN');
-    if (process.env.EMAIL_ENABLED !== 'true') missing.push('EMAIL_ENABLED=true');
-    if (!process.env.SMTP_HOST) missing.push('SMTP_HOST');
-    if (!process.env.SMTP_USER) missing.push('SMTP_USER');
-    if (!process.env.SMTP_PASS) missing.push('SMTP_PASS');
     if (missing.length) {
       throw Object.assign(new Error(`Signup verification is unavailable. Missing server configuration: ${missing.join(', ')}.`), { statusCode: 503 });
     }
   }
-  const channel = signup ? 'WhatsApp + email' : method === 'email' ? 'Email'
+  const channel = signup ? 'WhatsApp' : method === 'email' ? 'Email'
     : whatsappEnabled() ? 'WhatsApp' : method === 'mobile' ? 'SMS' : 'SMS + email';
-  const auditChannel = signup ? "AiSensy + email" : channel === 'WhatsApp' && whatsappProvider() === 'aisensy' ? 'WhatsApp (AiSensy)' : channel;
+  const auditChannel = channel === 'WhatsApp' && whatsappProvider() === 'aisensy' ? 'WhatsApp (AiSensy)' : channel;
   const now = Date.now();
   await query('DELETE FROM customer_otp_activity WHERE createdMs < ?', [now - 30 * 86400000]);
   const [entry] = await query(
@@ -95,10 +91,7 @@ const dispatchOtp = async ({ mobile, email, otp, emailOtp, purpose, method }, re
   let status = 'Failed';
   let messageId;
   try {
-    if (signup) {
-      messageId = await sendWhatsAppOtp(mobile, otp);
-      await sendEmailCode(email, emailOtp);
-    } else if (channel === 'WhatsApp') messageId = await sendWhatsAppOtp(mobile, otp);
+    if (channel === 'WhatsApp') messageId = await sendWhatsAppOtp(mobile, otp);
     else if (channel === 'Email') await sendEmailCode(email, otp);
     else if (channel === 'SMS') await sendSmsOtp(mobile, otp);
     else await legacy();
@@ -109,28 +102,19 @@ const dispatchOtp = async ({ mobile, email, otp, emailOtp, purpose, method }, re
   }
 };
 
-const generateCodes = (purpose) => {
-  const generate = () => String(randomInt(100000, 1000000));
-  const otp = generate();
-  if (purpose !== 'register') return { otp };
-  let emailOtp = generate();
-  while (emailOtp === otp) emailOtp = generate();
-  return { otp, emailOtp };
-};
-
-const codeValue = (purpose, otp, emailOtp) => purpose === 'register' ? otp + ':' + emailOtp : String(otp);
+const generateOtp = () => String(randomInt(100000, 1000000));
 
 export const beginOtpChallenge = async ({ phone, email, purpose, payload }) => {
   const method = purpose === 'login' ? payload?.method : undefined;
   const mobile = method === 'email' ? '' : normalizeOtpPhone(phone);
   const normalizedEmail = String(email || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) throw new Error('A valid email address is required for OTP verification.');
-  const { otp, emailOtp } = generateCodes(purpose);
-  const { channel, activityId } = await dispatchOtp({ mobile, email: normalizedEmail, otp, emailOtp, purpose, method });
+  const otp = generateOtp();
+  const { channel, activityId } = await dispatchOtp({ mobile, email: normalizedEmail, otp, purpose, method });
 
   const challengeId = randomUUID();
   const expiresAtMs = Date.now() + CHALLENGE_TTL_MS;
-  const otpHash = await bcrypt.hash(codeValue(purpose, otp, emailOtp), 10);
+  const otpHash = await bcrypt.hash(String(otp), 10);
   await query('DELETE FROM otp_challenges WHERE expiresAtMs < ?', [Date.now()]);
   await query(
     'INSERT INTO otp_challenges (id, mobile, email, otpHash, purpose, payload, expiresAtMs, activityId) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -140,8 +124,7 @@ export const beginOtpChallenge = async ({ phone, email, purpose, payload }) => {
   return { challengeId, channel, mobile: `+${mobile}`, email: normalizedEmail };
 };
 
-export const verifyOtpChallenge = async (challengeId, otp, purpose, emailOtp) => {
-  if (purpose === 'register' && (!/^\d{6}$/.test(String(emailOtp || '')) || String(otp) === String(emailOtp))) return false;
+export const verifyOtpChallenge = async (challengeId, otp, purpose) => {
   if (!/^\d{6}$/.test(String(otp || ''))) return false;
   const id = String(challengeId || '');
   const [rows] = await query(
@@ -155,7 +138,7 @@ export const verifyOtpChallenge = async (challengeId, otp, purpose, emailOtp) =>
   }
   const payload = typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload;
   const challenge = { mobile: row.mobile, purpose: row.purpose, payload };
-  if (!row.otpHash || !(await bcrypt.compare(codeValue(purpose, otp, emailOtp), row.otpHash))) return false;
+  if (!row.otpHash || !(await bcrypt.compare(String(otp), row.otpHash))) return false;
   const connection = await getPool().getConnection();
   try {
     await connection.beginTransaction();
@@ -217,16 +200,16 @@ export const resendOtpChallenge = async (challengeId, purpose, expectedActivity 
     throw error;
   }
 
-  const { otp, emailOtp } = generateCodes(purpose);
+  const otp = generateOtp();
   const payload = typeof challenge.payload === 'string' ? JSON.parse(challenge.payload) : challenge.payload;
   const { channel, activityId } = await dispatchOtp({
     method: purpose === 'login' ? payload?.method : undefined,
     mobile: challenge.mobile,
     email: challenge.email,
-    otp, emailOtp,
+    otp,
     purpose,
   }, true);
-  const otpHash = await bcrypt.hash(codeValue(purpose, otp, emailOtp), 10);
+  const otpHash = await bcrypt.hash(String(otp), 10);
   const [updated] = await query(
     'UPDATE otp_challenges SET otpHash = ?, activityId = ? WHERE id = ? AND lastResentAtMs = ? AND expiresAtMs > ?',
     [otpHash, activityId, id, now, Date.now()]

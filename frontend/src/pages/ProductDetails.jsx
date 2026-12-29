@@ -1,4 +1,5 @@
-import ProductPhoto from '../../../shared/ProductPhoto.jsx'
+import { CompareProducts, useProductHistory } from '../components/ShoppingTools'
+import ProductZoom from '../components/ProductZoom'
 import OrderNotice from '../components/OrderNotice'
 import ProductRating from '../components/ProductRating'
 import { useStoreContact } from '../context/StoreContentContext.jsx'
@@ -82,6 +83,7 @@ export default function ProductDetails() {
   }, [])
 
   const product = products.find((item) => item.slug === slug)
+  useProductHistory(product?.slug)
   const isOutOfStock = product ? Number(product.stock) <= 0 : false
   const isWished = product ? isInWishlist(product.slug) : false
 
@@ -247,7 +249,7 @@ export default function ProductDetails() {
               </button>
             </div>
 
-            <ProductPhoto product={product} images={productImages} className="max-h-80 w-full object-contain transition-transform duration-500 hover:scale-110 cursor-zoom-in" />
+            <ProductZoom key={slug} product={product} images={productImages} />
           </div>
 
           {/* Guarantee Badges */}
@@ -420,6 +422,7 @@ export default function ProductDetails() {
           </div>
 
           <div>
+            <div className="mb-3"><CompareProducts key={slug} product={product} products={products} /></div>
             {/* WhatsApp Wholesale Quote */}
             <a
               href={`https://wa.me/${contact.whatsapp}?text=Hello%20IT%20SAATHI%2C%20I%20am%20interested%20in%20wholesale%20pricing%20for%3A%20${encodeURIComponent(product.name)}%20(SKU%3A%20${product.sku})%20Qty%3A%20${qty}`}
@@ -434,7 +437,7 @@ export default function ProductDetails() {
         </div>
       </div>
 
-      <div key={slug} className="container-main space-y-4">
+      <div key={`info-${slug}`} className="container-main space-y-4">
         {(product.description || product.short) && (
           <InfoSection title="Product Information">
             <p className="whitespace-pre-line text-sm leading-relaxed text-slate-600">{product.description || product.short}</p>
@@ -483,7 +486,7 @@ export default function ProductDetails() {
 
       {/* Suggested Products Carousel */}
       {relatedProducts.length > 0 && (
-        <RelatedProducts key={slug} items={relatedProducts} category={product.category} />
+        <RelatedProducts key={`related-${slug}`} items={relatedProducts} category={product.category} />
       )}
       <StockRequestModal
         product={product}

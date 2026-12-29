@@ -411,6 +411,7 @@ const initializeSchema = async () => {
       shippingPincode VARCHAR(6) NOT NULL DEFAULT '',
       items JSON NOT NULL,
       totalAmount DECIMAL(12, 2) NOT NULL,
+      processingFee DECIMAL(12, 2) NOT NULL DEFAULT 0,
       gstRate DECIMAL(5, 2) NULL,
       payableAmount DECIMAL(12, 2) NULL,
       walletUsed DECIMAL(12, 2) NOT NULL DEFAULT 0,
@@ -537,6 +538,12 @@ const initializeSchema = async () => {
       settings JSON NOT NULL,
       updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS apk_downloads (
+      browserId CHAR(36) CHARACTER SET ascii NOT NULL,
+      downloadDay DATE NOT NULL,
+      downloads INT UNSIGNED NOT NULL DEFAULT 1,
+      PRIMARY KEY (browserId, downloadDay)
+    ) ENGINE=InnoDB`,
     `CREATE TABLE IF NOT EXISTS app_migrations (
       name VARCHAR(100) PRIMARY KEY,
       completedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -552,6 +559,7 @@ const initializeSchema = async () => {
   // Keep upgrades additive so existing customer, order, and catalog data is preserved.
   await ensureColumns('orders', {
     billingAddress: 'TEXT NULL',
+    processingFee: 'DECIMAL(12, 2) NOT NULL DEFAULT 0',
     gstRate: 'DECIMAL(5, 2) NULL',
     alternatePhone: 'VARCHAR(32) NULL',
     nearestLandmark: 'VARCHAR(255) NULL',

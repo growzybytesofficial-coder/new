@@ -250,6 +250,7 @@ router.post('/checkout', protect, customerOnly, async (req, res) => {
       shippingPincode: String(body.shippingPincode).trim(),
       items: verified.items,
       totalAmount,
+      processingFee: verified.processingFee,
       gstRate: verified.gstRate,
       cashbackReward,
       paymentMethod: 'Razorpay',

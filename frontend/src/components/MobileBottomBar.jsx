@@ -21,9 +21,9 @@ export default function MobileBottomBar({ onScrollTop }) {
       {cartCount > 0 && !isDrawerOpen && !/^\/cart\/?$/.test(pathname) && (
         <Link
           to="/cart"
-          className="absolute bottom-full left-1/2 mb-3 flex w-max max-w-[94vw] -translate-x-1/2 items-center gap-3 rounded-full bg-green-700 p-1.5 pl-2 text-white shadow-lg shadow-green-950/25 active:bg-green-800"
+          className="cart-shortcut absolute bottom-full left-1/2 mb-3 flex w-max max-w-[94vw] -translate-x-1/2 items-center gap-3 rounded-full bg-green-700 p-1.5 pl-2 text-white shadow-lg shadow-green-950/25 active:bg-green-800"
         >
-          <span aria-hidden="true" className="flex -space-x-3">
+          <span key={cartCount} aria-hidden="true" className="cart-thumbs flex -space-x-3">
             {cartItems.slice(-3).map(item => (
               <span key={item.slug} className="grid size-9 place-items-center overflow-hidden rounded-full border border-green-100 bg-white p-1">
                 <CartProductImage item={item} />
@@ -52,7 +52,7 @@ export default function MobileBottomBar({ onScrollTop }) {
               className={({ isActive }) =>
                 `flex flex-col items-center justify-center gap-1 relative px-2.5 py-1 rounded-2xl transition ${
                   isActive
-                    ? 'text-red-600 font-black'
+                    ? 'bg-red-50 text-red-700 font-black'
                     : 'text-slate-500 hover:text-slate-900 font-semibold'
                 }`
               }

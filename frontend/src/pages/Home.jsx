@@ -1,6 +1,9 @@
+import { RecentlyViewed } from '../components/ShoppingTools'
 import { useStoreContact } from '../context/StoreContentContext.jsx'
 import { catalogHighlights } from '../utils/catalogHighlights.js'
 import { useState, useEffect, useMemo } from 'react'
+import DiscoverProduct from '../components/DiscoverProduct'
+import DownloadApp from '../components/DownloadApp'
 import { Link } from 'react-router-dom'
 import {
   ArrowRight,
@@ -208,7 +211,7 @@ export default function Home() {
     : []
 
   const stats = [
-    { value: products.length, label: 'Catalog Products', suffix: 'Available to browse' },
+    { value: '1050+', label: 'Catalog Products', suffix: 'Available to browse' },
     { value: products.filter(p => Number(p.stock) > 0).length, label: 'In Stock', suffix: 'Products' },
     { value: visibleBrands.length, label: 'Brands', suffix: 'Active partners' },
     { value: visibleCategoryCards.length, label: 'Categories', suffix: 'Shop by department' },
@@ -228,10 +231,10 @@ export default function Home() {
   return (
     <div className="store-home space-y-12 sm:space-y-16">
       {/* 1. HERO SECTION WITH DYNAMIC BADGES & GLASS CARDS */}
-      <section className="network-intro relative pt-8 sm:pt-14">
-        <div className="container-main relative grid items-center gap-12 lg:grid-cols-[1.1fr_0.9fr]">
+      <section className="network-intro relative pt-5 sm:pt-14">
+        <div className="container-main relative grid grid-cols-1 items-center gap-6 lg:gap-12 lg:grid-cols-[1.1fr_0.9fr]">
           {/* Left Column: Heading & Interactive Search */}
-          <div className="space-y-6">
+          <div className="min-w-0 space-y-4 sm:space-y-6">
             <div className="flex flex-wrap items-center gap-2">
               <span className="eyebrow">
                 <Sparkles size={14} className="text-red-600 animate-spin" style={{ animationDuration: '6s' }} />
@@ -302,11 +305,14 @@ export default function Home() {
               )}
             </div>
 
+            <DiscoverProduct products={products} />
+
             {/* Quick Actions */}
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <Link to="/shop" className="btn-primary px-7 py-3.5 text-sm font-black shadow-xl shadow-red-950/20">
                 Explore Full Catalog <ArrowRight className="ml-2" size={18} />
               </Link>
+              <DownloadApp />
               <Link to="/about" className="btn-secondary px-6 py-3.5 text-sm font-bold">
                 About IT Saathi
               </Link>
@@ -352,6 +358,8 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      <RecentlyViewed products={products} />
 
       {/* 3. FLASH DEALS WITH LIVE COUNTDOWN TIMER */}
       <section className="container-main">

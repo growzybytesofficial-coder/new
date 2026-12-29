@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import ApkDownloads from './ApkDownloads.jsx';
 import {
   ShoppingBag,
   Clock,
@@ -312,6 +313,8 @@ export default function DashboardView({
           );
         })}
       </div>
+
+      <ApkDownloads />
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         <MonthlyLineChart

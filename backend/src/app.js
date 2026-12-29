@@ -3,6 +3,9 @@ import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
+import { trackApkDownload, apkStats } from './services/apkDownloads.js';
+import { protect } from './middleware/authMiddleware.js';
+import { requireAdminPermission } from './middleware/adminMiddleware.js';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -162,6 +165,7 @@ app.use('/api/coupons', couponRoutes);
 app.use('/api/store', storeRoutes);
 app.use('/api/enquiries', enquiryRoutes);
 app.use('/api/admin/state', adminStateRoutes);
+app.get('/api/admin/apk-downloads', protect, requireAdminPermission('dashboard'), apkStats);
 app.use('/api/shipmozo', shipmozoRoutes);
 app.use('/api/aisensy', aisensyRoutes);
 app.use('/api/payments', paymentRoutes);
@@ -220,12 +224,17 @@ export const setupFrontendRouting = async (targetApp = app) => {
   ];
   let frontendDist = candidateFrontendDirs.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) || candidateFrontendDirs[0];
 
-  targetApp.get('/downloads/IT-Saathi.apk', (req, res, next) => {
+  targetApp.get(['/downloads/android', '/downloads/IT-Saathi.apk'], (req, res, next) => {
     const apk = path.join(frontendDist, 'downloads', 'IT-Saathi.apk');
-    res.set('Cache-Control', 'no-cache');
+    res.set('Cache-Control', 'private, no-store');
     if (!fs.existsSync(apk)) return res.status(404).send('Android download unavailable');
+    trackApkDownload(req, res);
     res.type('application/vnd.android.package-archive');
-    res.download(apk, 'IT-Saathi.apk', err => { if (err) next(err); });
+    // A download manager can request multiple ranges for one tap. Serve a single
+    // complete attachment so the finish listener can count that transfer once.
+    res.download(apk, 'IT-Saathi.apk', {
+      acceptRanges: false, lastModified: false, cacheControl: false,
+    }, err => { if (err) next(err); });
   });
 
   const hasFrontendDist = fs.existsSync(path.join(frontendDist, 'index.html'));

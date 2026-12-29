@@ -1,4 +1,4 @@
-import { checkCoupon } from '../../../shared/orderPolicy.mjs';
+import { checkCoupon, orderTotalWithFee } from '../../../shared/orderPolicy.mjs';
 import { randomBytes } from 'crypto';
 import { getPool, query } from '../config/db.js';
 
@@ -30,6 +30,7 @@ const mapOrder = (row, includePrivateNote = true) => {
     _id: row.id,
     items: parseItems(row.items),
     totalAmount: Number(row.totalAmount),
+    processingFee: Number(row.processingFee) || 0,
     gstRate: row.gstRate == null ? null : Number(row.gstRate),
     payableAmount: row.payableAmount == null ? Number(row.totalAmount) : Number(row.payableAmount),
     walletUsed: Number(row.walletUsed) || 0,
@@ -97,7 +98,7 @@ export const create = async (data) => {
       if (!data.paymentAttemptId) {
         const subtotal = data.items.reduce((sum, item) => sum + Math.round(item.lineTotal * 100), 0) / 100;
         const result = checkCoupon(coupon, subtotal);
-        if (!result.valid || Math.abs(subtotal - result.discount - data.totalAmount) > 0.02) {
+        if (!result.valid || Math.abs(orderTotalWithFee(subtotal - result.discount, data.processingFee ?? 0) - data.totalAmount) > 0.02) {
           throw Object.assign(new Error(result.message || 'Coupon changed. Please reapply it.'), { statusCode: 409 });
         }
       }
@@ -128,10 +129,10 @@ export const create = async (data) => {
       `INSERT INTO orders
         (id, orderId, customerName, customerEmail, customerPhone, alternatePhone, shippingAddress, billingAddress,
          nearestLandmark, shippingArea, shippingState, shippingPincode,
-         items, totalAmount, gstRate, payableAmount, walletUsed, cashbackReward, status, paymentMethod,
+         items, totalAmount, processingFee, gstRate, payableAmount, walletUsed, cashbackReward, status, paymentMethod,
          couponApplied, trackingNumber, privateNote, whatsappOptIn, paymentStatus,
          razorpayOrderId, razorpayPaymentId, paymentAttemptId)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         data.orderId,
@@ -147,6 +148,7 @@ export const create = async (data) => {
         data.shippingPincode,
         JSON.stringify(data.items),
         Number(data.totalAmount),
+        data.processingFee ?? 0,
         data.gstRate == null ? null : Number(data.gstRate),
         payableAmount,
         walletUsed,
@@ -248,8 +250,8 @@ export const upsertMany = async (orders) => {
         `INSERT INTO orders
           (id, orderId, customerName, customerEmail, customerPhone, alternatePhone, shippingAddress,
            nearestLandmark, shippingArea, shippingState, shippingPincode,
-           items, totalAmount, status, paymentMethod, couponApplied, trackingNumber, privateNote, whatsappOptIn)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           items, totalAmount, processingFee, status, paymentMethod, couponApplied, trackingNumber, privateNote, whatsappOptIn)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
            customerName = VALUES(customerName),
            customerEmail = VALUES(customerEmail),
@@ -262,6 +264,7 @@ export const upsertMany = async (orders) => {
            shippingPincode = VALUES(shippingPincode),
            items = VALUES(items),
            totalAmount = VALUES(totalAmount),
+           processingFee = VALUES(processingFee),
            status = VALUES(status),
            paymentMethod = VALUES(paymentMethod),
            couponApplied = VALUES(couponApplied),
@@ -282,6 +285,7 @@ export const upsertMany = async (orders) => {
           order.shippingPincode || '',
           JSON.stringify(order.items),
           Number(order.totalAmount),
+          order.processingFee ?? 0,
           order.status || 'Pending',
           order.paymentMethod || 'COD',
           order.couponApplied || null,

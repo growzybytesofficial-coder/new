@@ -1,3 +1,4 @@
+import { PROCESSING_FEE, orderTotalWithFee } from '../../../shared/orderPolicy.mjs'
 import { lookupPin } from '../../../shared/pincode.mjs'
 import useLiveRecords from '../hooks/useLiveRecords.js';
 import React, { useState, useRef, useEffect } from 'react';
@@ -103,6 +104,7 @@ export const DEFAULT_ADMIN_INVOICE = {
     }
   ],
 
+  processingFee: PROCESSING_FEE,
   shippingCharge: 0,
   extraDiscount: 0,
   walletApplied: 0,
@@ -144,6 +146,7 @@ export default function TaxInvoiceView({
       return {
         ...DEFAULT_ADMIN_INVOICE,
         ...parsed,
+        processingFee: parsed.processingFee ?? 0,
         placeOfSupply: withStateCode(placeOfSupply, stateCode),
         stateCode: stateCode || '',
         companyAddress: parsed.companyAddress === 'Near Jain Temple, Sadar Bazar, Mathura - 281001, Uttar Pradesh'
@@ -239,7 +242,7 @@ export default function TaxInvoiceView({
             description: 'EIRA Hardware / Surveillance Equipment',
             hsn: '85258900',
             qty: 1,
-            unitPrice: Number(order.totalAmount || 1000),
+            unitPrice: Math.max(0, sourceOrderTotal - Number(order.processingFee || 0)),
             taxRate: orderGstRate
           }
         ];
@@ -275,6 +278,7 @@ export default function TaxInvoiceView({
       stateCode: buyerStateCode,
 
       items: formattedItems,
+      processingFee: Number(order.processingFee) || 0,
       shippingCharge: Number(order.shippingPrice || 0),
       extraDiscount: 0,
       walletApplied: Number(order.walletUsed) || 0,
@@ -313,12 +317,14 @@ export default function TaxInvoiceView({
         (Number(item.couponDiscount) || 0)
       )
     ), 0);
-    const invoiceTotal = tax.grossSubtotal;
+    const processingFee = Number(invoiceData.processingFee) || 0;
+    const invoiceTotal = orderTotalWithFee(tax.grossSubtotal, processingFee);
     const walletApplied = Math.min(Math.max(0, Number(invoiceData.walletApplied) || 0), invoiceTotal);
     const finalAmount = Math.max(0, invoiceTotal - walletApplied);
 
     return {
       ...tax,
+      processingFee,
       invoiceTotal,
       itemsSubtotal,
       walletApplied,
@@ -450,6 +456,7 @@ export default function TaxInvoiceView({
           to: invoiceData.billingEmail,
           customerName: invoiceData.billingName,
           invoiceNumber: invoiceData.invoiceNumber,
+          processingFee: totals.processingFee,
           totalAmount: totals.finalAmount,
           invoiceTotal: totals.invoiceTotal,
           walletUsed: totals.walletApplied,
@@ -1194,6 +1201,7 @@ export default function TaxInvoiceView({
                     </div>
                   )}
 
+                  {totals.processingFee > 0 && <div className="flex justify-between text-slate-600"><span>Processing fee:</span><strong>₹{totals.processingFee.toFixed(2)}</strong></div>}
                   {totals.shipping > 0 && (
                     <div className="flex justify-between text-slate-600">
                       <span>Shipping / fixed charges (GST inclusive):</span>

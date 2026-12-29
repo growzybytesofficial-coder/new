@@ -1,3 +1,10 @@
+export const PROCESSING_FEE = 177
+
+// Apply once after product discounts, outside the product GST calculation.
+export function orderTotalWithFee(discountedSubtotal, fee = PROCESSING_FEE) {
+  return (Math.round(discountedSubtotal * 100) + Math.round(fee * 100)) / 100
+}
+
 export const MIN_ORDER = 2000
 export const minimumLabel = 'Minimum order value :- ₹' + MIN_ORDER.toLocaleString('en-IN')
 

@@ -1,6 +1,7 @@
+import { PROCESSING_FEE } from '../../../shared/orderPolicy.mjs'
 import { billingText } from '../../../shared/billing.mjs'
 import { billLines, storeGstRate, orderTaxRows, resolveIndianStateCode, getIndianStateName } from '../../../shared/invoiceTax.mjs'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { formatPriceAmount } from '../../../shared/price.mjs'
 
@@ -9,6 +10,20 @@ const money = value => '₹' + formatPriceAmount(value)
 export default function BillButton({ order, items, wallet, total, rate, shippingState, settings }) {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [result, setResult] = useState(null)
+  const [retryUrl, setRetryUrl] = useState('')
+  const billKey = JSON.stringify([order?.orderId, wallet, total, rate, shippingState, settings?.storeGstin,
+    items?.map(({ sku, name, qty, price, couponDiscount, gstAmount }) => [sku, name, qty, price, couponDiscount, gstAmount])])
+  useEffect(() => {
+    setResult(null)
+    setFailed(false)
+  }, [billKey])
+  useEffect(() => {
+    if (!result?.blob) return
+    const url = URL.createObjectURL(result.blob)
+    setRetryUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [result])
   const rows = order ? billLines(order) : items
   if (!rows?.length) return null
   const sum = key => rows.reduce((n, row) => n + Number(row[key] || 0), 0)
@@ -18,6 +33,7 @@ export default function BillButton({ order, items, wallet, total, rate, shipping
   const state = order?.shippingState || shippingState
   const supply = getIndianStateName(resolveIndianStateCode(state)) || 'State pending'
   const taxes = orderTaxRows(rows, gstRate, state, settings)
+  const fee = order ? Number(order.processingFee) || 0 : PROCESSING_FEE
   const summary = [
     ['Gross', sum('grossAmount')],
     ['Quantity discount', Math.round((sum('lineTotal') + sum('instantCashback') - sum('grossAmount')) * 100) / 100 || 0],
@@ -26,6 +42,7 @@ export default function BillButton({ order, items, wallet, total, rate, shipping
     ['Coupon', -sum('couponDiscount') || 0],
     ['Taxable Amt', sum('taxableAmount')],
     ...taxes.map(row => ['+ ' + row.label, row.amount]),
+    ...(fee > 0 ? [['Processing fee', fee]] : []),
     ['Total incl. GST', amount],
     ['Wallet', -credit || 0],
     ['Final amount', order?.payableAmount ?? amount - credit],
@@ -38,9 +55,10 @@ export default function BillButton({ order, items, wallet, total, rate, shipping
   async function download() {
     setBusy(true)
     setFailed(false)
+    setResult(null)
     try {
       const { downloadBill } = await import('../utils/downloadBill')
-      downloadBill({ order, rows, summary, gstRate, supply, settings })
+      setResult(await downloadBill({ order, rows, summary, gstRate, supply, settings }))
     } catch {
       setFailed(true)
     } finally {
@@ -56,7 +74,11 @@ export default function BillButton({ order, items, wallet, total, rate, shipping
       <button type="button" className="rounded-xl border border-slate-300 px-4 py-3 text-slate-800" onClick={() => window.print()}>
         Print
       </button>
-      {failed && <p role="alert" className="text-red-700">Could not create PDF. Please retry or refresh the page.</p>}
+      {result?.saved && <p role="status" className="w-full break-all text-emerald-700">{result.location ? 'Saved to ' + result.location : 'PDF saved.'}</p>}
+      {result?.saved === false && <p role="status">Save cancelled. Tap Download to retry.</p>}
+      {result?.blob && retryUrl && <p role="status" className="w-full text-slate-700">PDF ready. <a className="text-red-700 underline" href={retryUrl} download={result.name}>Download again</a></p>}
+      {result?.updateRequired && <p role="alert">Update the IT Saathi app to save PDFs. Open itsaathi.in in Chrome to get the latest APK.</p>}
+      {failed && <p role="alert" className="text-red-700">Could not save PDF. Please try again.</p>}
     </div>
     {createPortal(<section id="cart-bill">
       <style>{`

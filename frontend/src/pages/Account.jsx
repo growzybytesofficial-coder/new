@@ -38,7 +38,6 @@ export default function Account() {
   const [loading, setLoading] = useState(true)
   const [authMode, setAuthMode] = useState('login') // 'login' | 'register'
   const [otpChallenge, setOtpChallenge] = useState(null)
-  const [emailOtp, setEmailOtp] = useState('')
   const [otpCode, setOtpCode] = useState('')
   const [otpResendSeconds, setOtpResendSeconds] = useState(0)
   const [otpResending, setOtpResending] = useState(false)
@@ -253,12 +252,12 @@ export default function Account() {
       const data = await res.json()
 
       if (res.ok && data.success && data.otpRequired) {
-        setOtpChallenge({ challengeId: data.challengeId, purpose: 'register', phone: data.mobile, email: data.email, channel: data.channel })
+        setOtpChallenge({ challengeId: data.challengeId, purpose: 'register', phone: data.mobile, channel: data.channel })
         setOtpResendSeconds(30)
         setSuccessMsg(data.message || 'Verification code sent to your mobile number and email address.')
         return
       }
-      setErrorMsg(data.message || 'Registration requires WhatsApp and email verification.')
+      setErrorMsg(data.message || 'Registration requires WhatsApp verification.')
     } catch (err) {
       setErrorMsg('Connection error. Could not complete registration.')
     } finally {
@@ -278,7 +277,7 @@ export default function Account() {
       })
       const data = await res.json()
       if (!res.ok || !data.success) throw new Error(data.message || 'Could not resend the verification code.')
-      setEmailOtp(''); setOtpCode('')
+      setOtpCode('')
       setOtpResendSeconds(30)
       if (data.channel) setOtpChallenge(prev => prev && ({ ...prev, channel: data.channel }))
       setSuccessMsg(data.message)
@@ -300,7 +299,7 @@ export default function Account() {
       const res = await apiFetch(`/api/auth/${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ challengeId: otpChallenge.challengeId, otp: otpCode.trim(), emailOtp: otpChallenge.purpose === 'register' ? emailOtp : undefined })
+        body: JSON.stringify({ challengeId: otpChallenge.challengeId, otp: otpCode.trim() })
       })
       const data = await res.json()
       if (res.ok && data.success && data.accessToken) {
@@ -316,7 +315,7 @@ export default function Account() {
         setIdentifier('')
         setSuccessMsg(otpChallenge.purpose === 'register' ? 'Account created and OTP verified.' : 'OTP verified. Logged in successfully!')
         setOtpChallenge(null)
-        setEmailOtp(''); setOtpCode('')
+        setOtpCode('')
       } else {
         setErrorMsg(data.message || 'OTP verification failed.')
       }
@@ -539,7 +538,7 @@ export default function Account() {
                     <Smartphone className="mx-auto mb-2 text-red-600" size={22} />
                     <p className="font-semibold text-slate-700">
                       {otpChallenge.purpose === 'register'
-                        ? `Enter both codes sent to WhatsApp on ${otpChallenge.phone} and email at ${otpChallenge.email}.`
+                        ? `Enter the 6-digit OTP sent via WhatsApp to ${otpChallenge.phone}.`
                         : `Enter the 6-digit code sent via ${otpChallenge.channel} to ${otpChallenge.destination}.`}
                     </p>
                   </div>
@@ -555,21 +554,13 @@ export default function Account() {
                     required
                     className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 px-4 text-center text-lg tracking-[0.4em] outline-none focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100"
                   />
-                  {otpChallenge.purpose === 'register' && (
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">
-                      Email OTP
-                      <input type="text" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required
-                        value={emailOtp} onChange={e => setEmailOtp(e.target.value.replace(/\D/g, ''))}
-                        className="mt-2 w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 text-center text-lg tracking-[0.4em]" />
-                    </label>
-                  )}
-                  <button type="submit" disabled={actionLoading || otpResending || otpCode.length !== 6 || (otpChallenge.purpose === 'register' && emailOtp.length !== 6)} className="w-full rounded-full bg-slate-950 py-3.5 text-sm font-bold text-white transition hover:bg-red-600 disabled:opacity-50">
+                  <button type="submit" disabled={actionLoading || otpResending || otpCode.length !== 6} className="w-full rounded-full bg-slate-950 py-3.5 text-sm font-bold text-white transition hover:bg-red-600 disabled:opacity-50">
                     {actionLoading ? 'Verifying OTP...' : 'Verify OTP'}
                   </button>
                   <button type="button" disabled={actionLoading || otpResending || otpResendSeconds > 0} onClick={handleResendOtp} className="w-full py-2 text-xs font-bold text-red-600 disabled:text-slate-400">
                     {otpResending ? 'Sending code...' : otpResendSeconds > 0 ? `Resend code in ${otpResendSeconds}s` : 'Resend code'}
                   </button>
-                  <button type="button" disabled={actionLoading || otpResending} onClick={() => { setOtpChallenge(null); setEmailOtp(''); setOtpCode(''); setOtpResendSeconds(0); setSuccessMsg(''); setErrorMsg(''); }} className="w-full py-2 text-xs font-bold text-slate-500 hover:text-slate-900">
+                  <button type="button" disabled={actionLoading || otpResending} onClick={() => { setOtpChallenge(null); setOtpCode(''); setOtpResendSeconds(0); setSuccessMsg(''); setErrorMsg(''); }} className="w-full py-2 text-xs font-bold text-slate-500 hover:text-slate-900">
                     Back
                   </button>
                 </form>
@@ -843,7 +834,7 @@ export default function Account() {
                     disabled={actionLoading}
                     className="w-full rounded-full bg-slate-950 py-3.5 text-sm font-bold text-white transition hover:bg-red-600 focus:ring-4 focus:ring-red-100 disabled:opacity-50 mt-2 shadow-md inline-flex items-center justify-center gap-2"
                   >
-                    {actionLoading ? 'Sending codes...' : 'Send verification codes'}
+                    {actionLoading ? 'Sending OTP...' : 'Send WhatsApp OTP'}
                   </button>
                 </form>
               )}
@@ -852,10 +843,10 @@ export default function Account() {
         ) : (
           
           /* LOGGED IN ACCOUNT CONSOLE */
-          <div className="grid gap-8 md:grid-cols-4">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[250px_minmax(0,1fr)] lg:gap-8">
             
             {/* Sidebar Menu */}
-            <div className="space-y-6 md:col-span-1">
+            <div className="min-w-0 space-y-6">
               
               {/* Profile Card Summary */}
               <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm text-center">
@@ -960,7 +951,7 @@ export default function Account() {
             </div>
 
             {/* Main Tab View */}
-            <div className="md:col-span-3 space-y-6">
+            <div className="min-w-0 space-y-6 [overflow-wrap:anywhere]">
               
               {/* Profile Overview and Welcome header banner */}
               <div className="rounded-3xl bg-gradient-to-br from-slate-950 via-slate-900 to-red-950 p-6 md:p-8 text-white shadow-lg flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
@@ -1097,13 +1088,13 @@ export default function Account() {
               )}
 
               {activeTab === 'orders' && (
-                <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-                  <div className="flex items-center justify-between mb-6 flex-wrap gap-4">
+                <div className="rounded-3xl border border-slate-200 bg-white p-3 sm:p-6 shadow-sm">
+                  <div className="flex flex-col items-start gap-1 mb-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:mb-6">
                     <h2 className="text-lg font-black text-slate-900 tracking-tight flex items-center gap-2">
                       <ShoppingBag size={18} className="text-red-600" />
                       Order Ledger
                     </h2>
-                    <span className="text-xs font-medium text-slate-500">Linked to: {user.email}</span>
+                    <span className="min-w-0 max-w-full text-xs font-medium text-slate-500">Linked to: {user.email}</span>
                   </div>
 
                   {isFetchingOrders ? (
@@ -1136,7 +1127,7 @@ export default function Account() {
                           <div key={order._id || order.orderId} className="overflow-hidden rounded-2xl border border-slate-200 bg-white hover:border-slate-300 transition duration-300 shadow-xs">
                             
                             {/* Order Header */}
-                            <div className="bg-red-50/70 border-b border-red-100 p-4 text-slate-900 flex justify-between items-center flex-wrap gap-3">
+                            <div className="bg-red-50/70 border-b border-red-100 p-3 sm:p-4 text-slate-900 grid grid-cols-2 items-center gap-3 sm:flex sm:justify-between sm:flex-wrap">
                               <div>
                                 <span className="text-[9px] uppercase tracking-wider text-slate-500 block font-bold">Order ID</span>
                                 <span className="font-black text-red-700 text-sm">{order.orderId}</span>
@@ -1157,8 +1148,8 @@ export default function Account() {
                                 </span>
                                 <span className="text-sm font-black text-red-700">₹{payableAmount.toLocaleString('en-IN')}</span>
                               </div>
-                              <div>
-                                <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                              <div className="text-right">
+                                <span className={`inline-flex max-w-full items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
                                   order.status === 'Delivered' ? 'bg-emerald-100 text-emerald-800' :
                                   order.status === 'Cancelled' ? 'bg-red-100 text-red-800' :
                                   order.status === 'Shipped' ? 'bg-blue-100 text-blue-800' : 'bg-red-600 text-white animate-pulse'
@@ -1169,19 +1160,19 @@ export default function Account() {
                             </div>
 
                             {/* Order Body */}
-                            <div className="p-4 md:p-5 space-y-4 text-xs font-medium">
+                            <div className="p-3 sm:p-5 space-y-4 text-xs font-medium">
                               
                               {/* Items List */}
-                              <div className="space-y-2 border-b border-slate-100 pb-3">
+                              <div className="divide-y divide-slate-100 border-b border-slate-100">
                                 {billLines(order).map((itm, i) => (
-                                  <div key={i} className="flex justify-between items-center text-slate-700">
-                                    <div className="flex-1 truncate pr-4">
+                                  <div key={i} className="grid grid-cols-2 items-center gap-x-3 gap-y-1 py-3 first:pt-0 sm:grid-cols-[minmax(0,1fr)_auto_auto] text-slate-700">
+                                    <div className="col-span-2 min-w-0 sm:col-span-1">
                                       <span className="font-bold text-slate-900">{itm.name}</span>
-                                      <span className="text-slate-400 text-[10px] ml-2">SKU: {itm.sku}</span>
+                                      <span className="block text-slate-500 text-[11px] sm:inline sm:ml-2">SKU: {itm.sku}</span>
                                       {itm.gstAmount != null && <p className="text-xs text-slate-600">GST {order.gstRate != null && '(' + storeGstRate(order.gstRate) + '%)'} ₹{Number(itm.gstAmount).toFixed(2)}</p>}
                                     </div>
                                     <div className="text-slate-500">Qty: {itm.qty}</div>
-                                    <div className="min-w-[80px] text-right font-bold text-slate-900">₹{(itm.price * itm.qty).toLocaleString('en-IN')}</div>
+                                    <div className="sm:min-w-[80px] text-right font-bold text-slate-900">₹{(itm.price * itm.qty).toLocaleString('en-IN')}</div>
                                   </div>
                                 ))}
                               </div>
@@ -1196,6 +1187,7 @@ export default function Account() {
                                 </div>
                                 <div>
                                   <span className="block font-black text-slate-700 uppercase tracking-wide text-[9px] mb-1">Billing Summary</span>
+                                  {order.processingFee > 0 && <p>Processing fee: ₹{order.processingFee}</p>}
                                   <p>Payment: <span className="font-bold">{order.paymentMethod === 'COD'
                                     ? 'Cash on Delivery (COD)'
                                     : order.paymentMethod === 'Razorpay'

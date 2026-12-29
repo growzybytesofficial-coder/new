@@ -3,7 +3,7 @@ import { changePin, lookupPin } from '../../../shared/pincode.mjs'
 import { billingText, readBilling } from '../../../shared/billing.mjs'
 import PinHint from '../../../shared/PinHint.jsx'
 import OrderNotice from '../components/OrderNotice'
-import { MIN_ORDER } from '../../../shared/orderPolicy.mjs'
+import { MIN_ORDER, PROCESSING_FEE, orderTotalWithFee } from '../../../shared/orderPolicy.mjs'
 import { billLines, storeGstRate } from '../../../shared/invoiceTax.mjs'
 import { inclusiveOrderItems, orderTaxRows } from '../../../shared/invoiceTax.mjs'
 import { useStoreContact } from '../context/StoreContentContext.jsx'
@@ -234,7 +234,7 @@ export default function Cart() {
   const gstRate = storeGstRate(content?.settings?.gstRate)
   const billItems = inclusiveOrderItems(cartItems, couponDiscount, gstRate, content?.settings)
   const includedTaxes = orderTaxRows(billItems, gstRate, shippingState, content?.settings)
-  const grandTotal = Math.round(discountedSubtotal * 100) / 100
+  const grandTotal = cartItems.length ? orderTotalWithFee(discountedSubtotal) : 0
   const walletAppliedPreview = useWallet ? Math.min(walletBalance, grandTotal) : 0
   const payablePreview = Math.max(0, grandTotal - walletAppliedPreview)
 
@@ -561,6 +561,7 @@ export default function Cart() {
                 {placedOrder.gstRate != null && placedOrder.items?.every(item => item.gstAmount != null) && (
                   <p className="mt-2 text-sm font-semibold">GST ({storeGstRate(placedOrder.gstRate)}%) ₹{billLines(placedOrder).reduce((sum, item) => sum + Number(item.gstAmount), 0).toFixed(2)}</p>
                 )}
+                {placedOrder.processingFee > 0 && <p className="text-sm">Processing fee: ₹{placedOrder.processingFee}</p>}
                 <BillButton order={placedOrder} settings={content?.settings} />
               </div>
               <div className="text-right">
@@ -928,6 +929,7 @@ export default function Cart() {
                   <span>Delivery / Dispatch</span>
                   <span className="font-bold text-emerald-600">FREE</span>
                 </div>
+                <div className="flex justify-between font-semibold text-slate-800"><span>Processing fee</span><span>₹{PROCESSING_FEE}</span></div>
                 {includedTaxes.map(row => (
                   <div key={row.label} className="flex justify-between text-slate-500">
                     <span>{row.label} included</span>

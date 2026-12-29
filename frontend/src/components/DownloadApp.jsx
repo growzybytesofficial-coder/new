@@ -38,16 +38,15 @@ function AppleInstall({ device }) {
 }
 
 export default function DownloadApp() {
-  if (import.meta.env.VITE_NATIVE_APP === 'true') return null
+  if (import.meta.env.VITE_NATIVE_APP === 'true' || window.Capacitor?.isNativePlatform?.()) return null
   const ipad = /iPad/i.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
   if (ipad || /iPhone|iPod/i.test(navigator.userAgent)) {
     if (navigator.standalone || window.matchMedia('(display-mode: standalone)').matches) return null
     return <AppleInstall device={ipad ? 'iPad' : 'iPhone'} />
   }
-  if (import.meta.env.VITE_SHOW_APK_DOWNLOAD !== 'true') return null
   return (
-    <a href="/downloads/IT-Saathi.apk" download="IT-Saathi.apk"
+    <a href="/downloads/android" download="IT-Saathi.apk"
       className={buttonStyle}>
       <Download size={20} aria-hidden="true" />
       <span className="text-left leading-tight">

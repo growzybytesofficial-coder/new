@@ -1,6 +1,6 @@
 import { readBilling } from '../../../shared/billing.mjs';
 import billRoutes from './billRoutes.js';
-import { checkCoupon, MIN_ORDER, minimumLabel } from '../../../shared/orderPolicy.mjs';
+import { checkCoupon, MIN_ORDER, minimumLabel, PROCESSING_FEE, orderTotalWithFee } from '../../../shared/orderPolicy.mjs';
 import { inclusiveOrderItems, storeGstRate } from '../../../shared/invoiceTax.mjs';
 import { stockIssue } from '../../../shared/cartStock.mjs';
 import express from 'express';
@@ -116,7 +116,7 @@ export const calculateVerifiedOrder = async ({ items, couponApplied, submittedTo
   }
 
   const discountedSubtotal = Math.max(0, subtotal - discount);
-  const expectedTotal = Math.round(discountedSubtotal * 100) / 100;
+  const expectedTotal = orderTotalWithFee(discountedSubtotal);
   if (Math.abs(expectedTotal - Number(submittedTotal)) > 0.02) {
     const error = new Error('Cart prices changed. Refresh your cart and review the total before paying.');
     error.statusCode = 409;
@@ -126,6 +126,7 @@ export const calculateVerifiedOrder = async ({ items, couponApplied, submittedTo
   return {
     items: inclusiveOrderItems(verifiedItems, discount, gstRate, state?.storeSettings),
     totalAmount: expectedTotal,
+    processingFee: PROCESSING_FEE,
     gstRate,
     hasProductCashback,
   };
@@ -253,6 +254,7 @@ router.post('/', protect, customerOnly, async (req, res) => {
       shippingPincode: String(shippingPincode).trim(),
       items: orderItems,
       totalAmount: orderTotal,
+      processingFee: verified.processingFee,
       gstRate: verified.gstRate,
       paymentMethod: paymentMethod || 'COD',
       couponApplied: couponApplied ? couponApplied.trim().toUpperCase() : null,
@@ -312,12 +314,14 @@ router.post('/import', protectAdminRoute('manage'), async (req, res) => {
     const row = input[index];
     const orderId = row?.orderId ?? row?.order_id;
     const totalAmount = Number(row?.totalAmount ?? row?.total_amount);
+    const processingFee = Number(row?.processingFee ?? row?.processing_fee ?? 0);
     const requestedStatus = row?.status ?? row?.order_status;
     const status = requestedStatus == null || String(requestedStatus).trim() === ''
       ? 'Pending'
       : normalizeOrderImportStatus(requestedStatus);
     if (!row || typeof row !== 'object' || Array.isArray(row) ||
       !String(orderId || '').trim() || String(orderId).length > 64 ||
+      !Number.isFinite(processingFee) || processingFee < 0 || processingFee > totalAmount ||
       !Array.isArray(row.items) || !Number.isFinite(totalAmount) || totalAmount < 0 ||
       (row.couponApplied !== undefined && row.couponApplied !== null &&
         (typeof row.couponApplied !== 'string' || row.couponApplied.length > 128)) ||
@@ -349,6 +353,7 @@ router.post('/import', protectAdminRoute('manage'), async (req, res) => {
       shippingState: String(row.shippingState ?? row.shipping_state ?? ''),
       shippingPincode: String(row.shippingPincode ?? row.shipping_pincode ?? ''),
       items: row.items,
+      processingFee,
       totalAmount,
       status,
       paymentMethod: String(row.paymentMethod ?? row.payment_method ?? 'COD'),
@@ -475,6 +480,7 @@ router.post('/invoice/email', protectAdminRoute('manage', 'invoices'), async (re
   try {
     const { to, customerName, invoiceNumber, totalAmount, invoiceTotal, walletUsed, items } = req.body;
     const walletApplied = Math.max(0, Number(walletUsed) || 0);
+    const processingFee = Math.max(0, Number(req.body.processingFee) || 0);
     const orderTotal = Math.max(0, Number(invoiceTotal) || Number(totalAmount) + walletApplied);
 
     if (!to) {
@@ -492,12 +498,13 @@ router.post('/invoice/email', protectAdminRoute('manage', 'invoices'), async (re
     const emailResult = await sendEmail({
       to,
       subject: `IT SAATHI - Tax Invoice #${invoiceNumber || 'INV'}`,
-      text: `Hello ${customerName || 'Customer'},\n\nPlease find details for Tax Invoice #${invoiceNumber || 'INV'}. Order total: ₹${orderTotal}.${walletApplied > 0 ? ` Wallet applied: ₹${walletApplied}.` : ''} Final amount due: ₹${totalAmount}.\n\nThank you for choosing IT SAATHI.`,
+      text: `Hello ${customerName || 'Customer'},\n\nPlease find details for Tax Invoice #${invoiceNumber || 'INV'}. ${processingFee ? "Processing fee: ₹" + processingFee + ". " : ""}Order total: ₹${orderTotal}.${walletApplied > 0 ? ` Wallet applied: ₹${walletApplied}.` : ''} Final amount due: ₹${totalAmount}.\n\nThank you for choosing IT SAATHI.`,
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px;">
           <h2 style="color: #0066cc;">IT SAATHI - Tax Invoice</h2>
           <p>Hello <strong>${customerName || 'Customer'}</strong>,</p>
           <p>Your invoice <strong>#${invoiceNumber || 'INV'}</strong> has been processed.</p>
+          ${processingFee ? `<p><strong>Processing fee:</strong> ₹${processingFee}</p>` : ""}
           <p><strong>Order total:</strong> ₹${orderTotal}</p>
           ${walletApplied > 0 ? `<p><strong>Wallet applied:</strong> -₹${walletApplied}</p>` : ''}
           <p><strong>Final amount due:</strong> ₹${totalAmount}</p>

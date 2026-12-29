@@ -21,7 +21,7 @@ const {default:connect,query,closeDB}=await import('../src/config/db.js')
 const {default:app}=await import('../src/app.js')
 const {default:AdminUser}=await import('../src/models/AdminUser.js')
 await connect()
-await query("INSERT INTO products(id,name,sku,price,stock,category) VALUES ('qa','Test Cable','QA',100,50,'Cables')")
+await query("INSERT INTO products(id,name,sku,price,stock,category) VALUES ('qa','Test Cable','QA',1000,50,'Cables')")
 await query("REPLACE INTO admin_state(id,state) VALUES (1,?)",[JSON.stringify({storeSettings:{cashbackPerDeliveredOrder:10,gstRate:18}})])
 const server=app.listen(0,'127.0.0.1')
 await new Promise(r=>server.once('listening',r))
@@ -36,48 +36,42 @@ async function api(path,data,method=data?'POST':'GET'){
 try{
 await api('health')
 const user={name:'Test Customer',phone:'9000000000',email:'test@example.com',password:key(),role:'customer',address:'QA Street',state:'Delhi',city:'Delhi',area:'Delhi',pincode:'110001'}
-const {default:nodemailer}=await import('nodemailer')
 const originalFetch=globalThis.fetch
-const originalTransport=nodemailer.createTransport
-let otp,emailOtp
+let otp
 try {
- Object.assign(process.env,{WHATSAPP_OTP_ENABLED:'true',WHATSAPP_OTP_PROVIDER:'aisensy',AISENSY_API_KEY:'test',AISENSY_OTP_CAMPAIGN:'test',EMAIL_ENABLED:'true',SMTP_HOST:'smtp.gmail.com',SMTP_USER:'test',SMTP_PASS:'test'})
+ Object.assign(process.env,{WHATSAPP_OTP_ENABLED:'true',WHATSAPP_OTP_PROVIDER:'aisensy',AISENSY_API_KEY:'test',AISENSY_OTP_CAMPAIGN:'test',EMAIL_ENABLED:'false'})
  globalThis.fetch=(url,opts)=>{
    if(String(url).startsWith(base+'/'))return originalFetch(url,opts)
    assert.equal(url,'https://backend.aisensy.com/campaign/t1/api/v2')
    otp=JSON.parse(opts.body).templateParams[0]
    return Response.json({success:true,submitted_message_id:'qa'})
  }
- nodemailer.createTransport=()=>({sendMail:async mail=>{
-   emailOtp=mail.text.match(/\d{6}/)[0]
-   return {accepted:[mail.to],messageId:'qa'}
- }})
  const {challengeId,accessToken}=await api('auth/register',user)
  assert.ok(challengeId && !accessToken)
- assert.notEqual(otp,emailOtp)
+ assert.match(otp,/^[0-9]{6}$/)
  const verify='auth/verify-registration-otp'
- await assert.rejects(api(verify,{challengeId,otp}))
- await assert.rejects(api(verify,{challengeId,otp,emailOtp:otp}))
- assert.ok((await api(verify,{challengeId,otp,emailOtp})).accessToken)
+ await assert.rejects(api(verify,{challengeId,otp:'000000'}))
+ assert.ok((await api(verify,{challengeId,otp})).accessToken)
 } finally {
  globalThis.fetch=originalFetch
- nodemailer.createTransport=originalTransport
  process.env.EMAIL_ENABLED='false'
 }
 token=(await api('auth/login',{email:user.email,password:user.password})).accessToken
 assert.ok(token)
 await api('auth/me')
-const cart={customerName:user.name,customerEmail:user.email,customerPhone:user.phone,shippingAddress:'QA Street',shippingArea:'Delhi',shippingState:'Delhi',shippingPincode:'110001',items:[{productSlug:'qa',qty:2}],totalAmount:200,paymentMethod:'COD'}
+const cart={customerName:user.name,customerEmail:user.email,customerPhone:user.phone,shippingAddress:'QA Street',shippingArea:'Delhi',shippingState:'Delhi',shippingPincode:'110001',items:[{productSlug:'qa',qty:2}],totalAmount:2177,paymentMethod:'COD'}
 const wallet=async()=> (await api('wallet')).wallet.balance
 assert.equal(await wallet(),0)
+await assert.rejects(api('orders',{...cart,processingFee:0,totalAmount:2000}))
 const first=(await api('orders',cart)).order
-assert.equal(first.payableAmount,200)
+assert.equal(first.processingFee,177)
+assert.equal(first.payableAmount,2177)
 assert.equal(await wallet(),0)
 await query("UPDATE orders SET status='Delivered' WHERE orderId=?",[first.orderId])
 assert.equal(await wallet(),10)
 assert.equal(await wallet(),10)
 const second=(await api('orders',{...cart,useWallet:true})).order
-assert.equal(second.walletUsed,10);assert.equal(second.payableAmount,190)
+assert.equal(second.walletUsed,10);assert.equal(second.payableAmount,2167)
 assert.equal(await wallet(),0)
 assert.equal((await api('orders/my-orders')).orders.length,2)
 process.env.ADMIN_OTP_AUTH_ENABLED='false'
@@ -89,7 +83,7 @@ const customers=(await api('auth/users')).users
 assert.equal(customers.filter(c=>c.email===user.email).length,1)
 const customer=customers.find(c=>c.email===user.email)
 assert.equal(customer.orderCount,2)
-assert.equal(customer.totalSpent,200)
+assert.equal(customer.totalSpent,2177)
 const orders=(await api('orders')).orders.filter(o=>o.customerEmail===user.email)
 assert.deepEqual(orders.map(o=>o.orderId).sort(),[first.orderId,second.orderId].sort())
 const save=state=>api('admin/state',{state},'PUT')
