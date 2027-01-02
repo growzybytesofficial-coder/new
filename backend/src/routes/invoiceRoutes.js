@@ -1,6 +1,12 @@
+import { invoiceFromOrder, invoiceSummary } from '../../../shared/orderInvoice.mjs';
+import { storeGstRate } from '../../../shared/invoiceTax.mjs';
+import Order from '../models/Order.js';
+import asyncHandler from '../utils/asyncHandler.js';
+import { query } from '../config/db.js';
+import { randomUUID } from 'node:crypto';
 import express from 'express';
 import Invoice from '../models/Invoice.js';
-import { protect } from '../middleware/authMiddleware.js';
+import { protect, customerOnly } from '../middleware/authMiddleware.js';
 import { requireAdminPermission } from '../middleware/adminMiddleware.js';
 
 const router = express.Router();
@@ -27,6 +33,60 @@ const validateInvoice = (invoice, index = null) => {
   if (!validStatus(invoice.status)) return `${prefix}status must be draft or saved`;
   return null;
 };
+
+async function reserveNumbers(id, date) {
+    const key = id ? 'order:' + id : 'manual:' + randomUUID();
+    const day = new Date(date.getTime() + 330 * 60000).toISOString().slice(0, 10);
+    const lookup = () => query('SELECT serial, YEAR(orderDate) AS yr, MONTH(orderDate) AS mon FROM order_pdf_numbers WHERE sourceId = ?', [key]);
+    let [[row]] = await lookup();
+    if (!row) {
+      await query('INSERT INTO order_pdf_numbers (sourceId, orderDate) VALUES (?, ?) ON DUPLICATE KEY UPDATE sourceId = sourceId', [key, day]);
+      [[row]] = await lookup();
+    }
+    const fy = row.yr - (row.mon < 4 ? 1 : 0);
+    const serial = String(row.serial);
+    return {
+      invoiceNumber: 'ITS-' + serial.padStart(2, '0') + '-' + String(fy).slice(-2) + '-' + String(fy + 1).slice(-2),
+      orderId: 'ITS-ORD-' + row.yr + '-' + serial.padStart(4, '0'),
+    };
+}
+
+router.post('/order/:id', protect, customerOnly, asyncHandler(async (req, res) => {
+  const order = await Order.findById(req.params.id);
+  const email = String(req.user.email || '').trim().toLowerCase();
+  if (!email || !order || email !== String(order.customerEmail).trim().toLowerCase()) {
+    return res.status(404).json({ message: 'Order not found' });
+  }
+  const numbers = await reserveNumbers(order._id, new Date(order.createdAt));
+  const [[row]] = await query('SELECT state FROM admin_state WHERE id = 1');
+  const state = typeof row?.state === 'string' ? JSON.parse(row.state) : row?.state;
+  const settings = state?.storeSettings || {};
+  const rate = storeGstRate(settings.gstRate);
+  const saved = await Invoice.findById(numbers.invoiceNumber);
+  const invoiceData = saved?.status === 'saved' && saved.sourceOrderId === order._id &&
+    saved.invoiceNumber === numbers.invoiceNumber
+    ? {
+        ...saved,
+        billingCompany: saved.billingCompany || order.billingAddress?.company || order.companyName,
+        shippingCompany: saved.shippingCompany || order.companyName,
+      } : invoiceFromOrder(order, numbers, settings, rate);
+  res.set('Cache-Control', 'private, no-store');
+  return res.json({ invoiceData, ...invoiceSummary(invoiceData, rate) });
+}));
+
+router.post('/numbers', ...viewInvoices, async (req, res) => {
+  try {
+    const id = req.body?.sourceOrderId;
+    if (id != null && (typeof id !== 'string' || !id.trim() || id.length > 128)) {
+      return res.status(400).json({ message: 'Invalid order ID' });
+    }
+    const date = new Date(req.body?.createdAt || Date.now());
+    if (!Number.isFinite(date.getTime())) return res.status(400).json({ message: 'Invalid date' });
+    return res.json(await reserveNumbers(id, date));
+  } catch {
+    return res.status(500).json({ message: 'Could not assign PDF numbers' });
+  }
+});
 
 router.get('/', ...viewInvoices, async (req, res) => {
   try {

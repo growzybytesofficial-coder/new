@@ -1,3 +1,4 @@
+import { createDatabaseMonitor } from './databaseMonitor.js';
 import fs from 'fs';
 import path from 'path';
 import mysql from 'mysql2/promise';
@@ -252,7 +253,14 @@ export const getPool = () => {
   return pool;
 };
 
-export const query = (sql, parameters = []) => getPool().execute(sql, parameters);
+export const query = async (sql, parameters = []) => {
+  try {
+    return await getPool().execute(sql, parameters);
+  } catch (error) {
+    database.report(error);
+    throw error;
+  }
+};
 
 export const closeDB = async () => {
   if (!pool) return;
@@ -522,6 +530,11 @@ const initializeSchema = async () => {
       state JSON NOT NULL,
       updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+    `CREATE TABLE IF NOT EXISTS order_pdf_numbers (
+      serial INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+      sourceId VARCHAR(160) NOT NULL UNIQUE,
+      orderDate DATE NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
     `CREATE TABLE IF NOT EXISTS saved_invoices (
       id VARCHAR(64) PRIMARY KEY,
       invoiceNumber VARCHAR(128) NOT NULL UNIQUE,
@@ -558,6 +571,7 @@ const initializeSchema = async () => {
 
   // Keep upgrades additive so existing customer, order, and catalog data is preserved.
   await ensureColumns('orders', {
+    companyName: 'VARCHAR(255) NULL',
     billingAddress: 'TEXT NULL',
     processingFee: 'DECIMAL(12, 2) NOT NULL DEFAULT 0',
     gstRate: 'DECIMAL(5, 2) NULL',
@@ -574,6 +588,7 @@ const initializeSchema = async () => {
     shipmozoCourier: 'VARCHAR(128) NULL',
     shipmozoStatus: 'VARCHAR(128) NULL',
     shipmozoPackage: 'JSON NULL',
+    shipmozoEvent: 'JSON NULL',
     whatsappOptIn: 'BOOLEAN NOT NULL DEFAULT FALSE',
     whatsappLastMessageId: 'VARCHAR(128) NULL',
     whatsappLastSentAt: 'DATETIME NULL',
@@ -634,6 +649,7 @@ const initializeSchema = async () => {
     status: "VARCHAR(16) NOT NULL DEFAULT 'saved'",
   });
   await ensureColumns('customer_otp_activity', {
+    failureReason: 'VARCHAR(255) NULL',
     expiresAtMs: 'BIGINT NULL',
     verifiedMs: 'BIGINT NULL',
     providerMessageId: 'VARCHAR(255) NULL',
@@ -646,6 +662,7 @@ const initializeSchema = async () => {
     lastResentAtMs: 'BIGINT NULL',
   });
   await ensureColumns('products', {
+    savedPromoBadge: 'VARCHAR(100) NULL',
     name: "VARCHAR(255) NOT NULL DEFAULT ''",
     sku: "VARCHAR(191) NOT NULL DEFAULT ''",
     category: "VARCHAR(255) NOT NULL DEFAULT ''",
@@ -860,7 +877,9 @@ const connectDB = async () => {
     password: DB_PASSWORD,
     database: DB_NAME,
     waitForConnections: true,
-    connectionLimit: 10,
+    connectionLimit: 4,
+    enableKeepAlive: true,
+    keepAliveInitialDelay: 10000,
     queueLimit: 0,
     charset: 'utf8mb4',
     decimalNumbers: true,
@@ -887,5 +906,12 @@ const connectDB = async () => {
     throw error;
   }
 };
+
+// Only initialize the schema when there is no initialized pool. A dropped
+// connection in a running pool needs a probe, never a replay of the write.
+export const database = createDatabaseMonitor(async () => {
+  if (pool) await pool.query('SELECT 1');
+  else await connectDB();
+});
 
 export default connectDB;

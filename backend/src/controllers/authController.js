@@ -55,7 +55,7 @@ export const registerUser = asyncHandler(async (req, res) => {
 
   const payload = { name, email, phone, companyName, panNumber, gstin, dateOfBirth, referralCode, address, city, state, area, pincode, role, startingStatus };
   const challenge = await beginOtpChallenge({ phone, email, purpose: 'register', payload });
-  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: `Enter the OTP sent via WhatsApp.` });
+  res.status(200).json({ success: true, otpRequired: true, ...challenge, message: `Enter the OTP sent via ${challenge.channel}.` });
 });
 
 function matchesContact(user, method, contact) {
@@ -104,7 +104,7 @@ export const adminLoginUser = asyncHandler(async (req, res) => {
   if (!user || !(await user.matchPassword(password))) {
     return res.status(401).json({ success: false, message: 'Invalid administrative credentials.' });
   }
-  if (!['admin', 'manager', 'staff'].includes(String(user.role || '').toLowerCase())) {
+  if (!['admin', 'manager', 'sub-admin', 'staff'].includes(String(user.role || '').toLowerCase())) {
     return res.status(403).json({ success: false, message: 'This account does not have admin panel access.' });
   }
   if (user.isBlocked || user.status !== 'Active') {
@@ -139,7 +139,7 @@ export const verifyAdminLoginOtp = asyncHandler(async (req, res) => {
   const user = await AdminUser.findById(challenge.payload.userId);
   let phoneMatchesChallenge = false;
   try { phoneMatchesChallenge = normalizeOtpPhone(user?.phone) === challenge.mobile; } catch { /* Missing/invalid staff phone */ }
-  if (!user || !['admin', 'manager', 'staff'].includes(String(user.role || '').toLowerCase()) || user.isBlocked || user.status !== 'Active' || !phoneMatchesChallenge) {
+  if (!user || !['admin', 'manager', 'sub-admin', 'staff'].includes(String(user.role || '').toLowerCase()) || user.isBlocked || user.status !== 'Active' || !phoneMatchesChallenge) {
     return res.status(403).json({ success: false, message: 'This staff account is no longer active.' });
   }
   sendAdminTokenResponse(user, 200, res);
@@ -216,7 +216,7 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
 
   if (user.isBlocked || (isAdminToken && (
     user.status !== 'Active' ||
-    !['admin', 'manager', 'staff'].includes(String(user.role || '').toLowerCase())
+    !['admin', 'manager', 'sub-admin', 'staff'].includes(String(user.role || '').toLowerCase())
   ))) {
     res.status(403);
     throw new Error('Account is inactive and cannot refresh session');

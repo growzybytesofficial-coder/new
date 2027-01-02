@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, CheckCircle2, KeyRound, Mail, MessageCircle, Smartphone, Link2 } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, KeyRound, Mail, MessageCircle, Link2 } from 'lucide-react'
 import { apiFetch } from '../utils/api.js'
 import { AUTH_STATE_EVENT_NAME } from '../data/liveProducts.js'
 
 const options = [
   { id: 'whatsapp', label: 'WhatsApp OTP', icon: MessageCircle, mobile: true },
-  { id: 'sms', label: 'SMS OTP', icon: Smartphone, mobile: true },
   { id: 'email', label: 'Email OTP', icon: Mail },
   { id: 'link', label: 'Email reset link', icon: Link2 },
 ]
@@ -154,7 +153,7 @@ function RecoveryForm({ id, linkGrant }) {
             {accountEmail ? 'If both details match, enter the mobile code and the separate email code within 10 minutes.' :
               method.mobile ? 'If this number is shared, select Edit number and add your registered email. Codes expire in 10 minutes.' :
               stage === 'sent' ? 'If this email matches an account, look for a reset link in your inbox or spam folder. It expires in 15 minutes.' :
-              'If your details match an account, check ' + (method.mobile ? (method.id === 'sms' ? 'SMS' : 'WhatsApp') : 'your email') + ' for a six-digit code. It expires in 10 minutes.'}
+              'If your details match an account, check ' + (method.mobile ? 'WhatsApp' : 'your email') + ' for a six-digit code. It expires in 10 minutes.'}
           </p>
           {stage === 'otp' && <form className="space-y-4" onSubmit={verify}>
             {accountEmail && <p className="text-sm font-bold">{method.label}</p>}

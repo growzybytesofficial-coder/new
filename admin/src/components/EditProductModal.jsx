@@ -1,3 +1,5 @@
+import { promotionFor } from '../../../shared/productAvailability.mjs';
+import { hasOutOfStockBadge } from '../../../shared/cartStock.mjs';
 import { applyPricePercentage } from '../../../shared/price.mjs';
 import React, { useState, useEffect } from 'react';
 import {
@@ -43,7 +45,7 @@ export default function EditProductModal({
     boxSize: 1,
     preOrderStatus: false,
     preOrderDays: 0,
-    badge: 'In Stock',
+    badge: '',
     short: '',
     description: '',
     specs: '',
@@ -88,7 +90,7 @@ export default function EditProductModal({
         boxSize: product.boxSize ?? 1,
         preOrderStatus: product.preOrderStatus === true || [1, '1', 'true', 'yes', 'Yes'].includes(product.preOrderStatus),
         preOrderDays: product.preOrderDays ?? 0,
-        badge: product.badge || 'In Stock',
+        badge: promotionFor(product),
         short: product.short || '',
         description: product.description || '',
         specs: Array.isArray(product.specs)
@@ -202,7 +204,8 @@ export default function EditProductModal({
       boxSize: Math.max(1, Number(formData.boxSize) || 1),
       preOrderStatus: Boolean(formData.preOrderStatus),
       preOrderDays: Math.max(0, parseInt(formData.preOrderDays, 10) || 0),
-      badge: formData.badge,
+      badge: hasOutOfStockBadge(product) ? 'Out of Stock' : formData.badge || 'In Stock',
+      savedPromoBadge: hasOutOfStockBadge(product) ? formData.badge || null : null,
       short: formData.short.trim(),
       description: formData.description.trim() || formData.short.trim(),
       specs: updatedSpecs,
@@ -434,14 +437,13 @@ export default function EditProductModal({
                   onChange={(e) => setFormData({ ...formData, badge: e.target.value })}
                   className="w-full rounded-xl border border-slate-200 p-2.5 font-bold text-xs bg-white focus:border-red-600 focus:ring-1 focus:ring-red-600 outline-none text-slate-900"
                 >
-                  <option value="In Stock">In Stock</option>
+                  <option value="">No badge</option>
                   <option value="Best Seller">Best Seller</option>
                   <option value="Popular">Popular</option>
                   <option value="New">New Arrival</option>
                   <option value="Sale">Special Sale</option>
                   <option value="Hot Deal">Hot Deal</option>
                   <option value="Limited Stock">Limited Stock</option>
-                  <option value="Out of Stock">Out of Stock</option>
                 </select>
               </div>
 

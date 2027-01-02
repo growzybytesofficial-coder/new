@@ -1,3 +1,5 @@
+import NewYear from './NewYear.jsx'
+import DeliveryLane from './DeliveryLane.jsx'
 import { useStoreContact } from '../context/StoreContentContext.jsx'
 import { useState, useEffect, useLayoutEffect } from 'react'
 import { Outlet, useLocation, useNavigationType } from 'react-router-dom'
@@ -52,13 +54,19 @@ export default function Layout() {
     }
   }, [contact.settings.metaTitle, contact.settings.metaDescription])
 
+  const newYear = <NewYear snowfallEnabled={contact.settings.snowfallEnabled === true} />
+
   if (contact.settings.maintenanceMode) {
     return (
+      <>
+      {newYear}
       <main className="mx-auto mt-24 max-w-lg p-6 text-center">
+        <DeliveryLane />
         <h1 className="text-2xl font-bold">{contact.settings.storeName || 'IT Saathi'}</h1>
         <p className="my-4">The store is temporarily closed for maintenance.</p>
         <a className="text-blue-700 underline" href={contact.tel}>{contact.phone}</a>
       </main>
+      </>
     )
   }
 
@@ -79,7 +87,8 @@ export default function Layout() {
       </div>
 
       <Navbar />
-      {pathname === '/' && <SiteBannerCarousel />}
+      {newYear}
+      {pathname === '/' ? <SiteBannerCarousel /> : <DeliveryLane />}
 
       <main className="relative">
         <div className="mx-auto min-h-[70vh]">

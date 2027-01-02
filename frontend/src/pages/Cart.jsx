@@ -1,3 +1,4 @@
+import OrderPdfButton from '../components/OrderPdfButton.jsx'
 import DeliveryLocation from '../components/DeliveryLocation'
 import { changePin, lookupPin } from '../../../shared/pincode.mjs'
 import { billingText, readBilling } from '../../../shared/billing.mjs'
@@ -47,16 +48,16 @@ import BillButton from '../components/BillButton'
 const dispatchInput = 'mt-1.5 block w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-sm font-normal text-slate-900 outline-none focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100'
 const validPhone = value => /^[0-9]{10,15}$/.test(value.replace(/[^0-9]/g, ''))
 
-const loadRazorpayCheckout = () => new Promise((resolve, reject) => {
-  if (window.Razorpay) {
+const loadCashfreeCheckout = () => new Promise((resolve, reject) => {
+  if (window.Cashfree) {
     resolve()
     return
   }
   const script = document.createElement('script')
-  script.src = 'https://checkout.razorpay.com/v1/checkout.js'
+  script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js'
   script.async = true
   script.onload = () => resolve()
-  script.onerror = () => reject(new Error('Razorpay checkout could not be loaded.'))
+  script.onerror = () => reject(new Error('Cashfree checkout could not be loaded.'))
   document.body.appendChild(script)
 })
 
@@ -70,7 +71,7 @@ export default function Cart() {
   // Form states
   const codEnabled = content?.settings?.codEnabled !== false
   const [selectedMethod, setPaymentMethod] = useState('COD')
-  const paymentMethod = !codEnabled && selectedMethod === 'COD' ? 'UPI' : selectedMethod
+
   const [gstNumber, setGstNumber] = useState('')
   const [companyName, setCompanyName] = useState('')
   const [includeGstInvoice, setIncludeGstInvoice] = useState(false)
@@ -80,7 +81,7 @@ export default function Cart() {
   const [isLoadingWallet, setIsLoadingWallet] = useState(false)
   const [walletError, setWalletError] = useState('')
   const [useWallet, setUseWallet] = useState(false)
-  const [razorpayEnabled, setRazorpayEnabled] = useState(false)
+  const [cashfreeEnabled, setCashfreeEnabled] = useState(false)
   const [token, setToken] = useState(() => localStorage.getItem('user_token'))
 
   useEffect(() => {
@@ -236,6 +237,8 @@ export default function Cart() {
   const includedTaxes = orderTaxRows(billItems, gstRate, shippingState, content?.settings)
   const grandTotal = cartItems.length ? orderTotalWithFee(discountedSubtotal) : 0
   const walletAppliedPreview = useWallet ? Math.min(walletBalance, grandTotal) : 0
+  const paymentMethod = useWallet && walletAppliedPreview === grandTotal ? 'Wallet'
+    : !codEnabled && selectedMethod === 'COD' ? 'Cashfree' : selectedMethod
   const payablePreview = Math.max(0, grandTotal - walletAppliedPreview)
 
   useEffect(() => {
@@ -243,11 +246,11 @@ export default function Cart() {
     apiFetch('/api/payments/config')
       .then(async (response) => {
         const payload = await response.json()
-        if (active) setRazorpayEnabled(Boolean(response.ok && payload.success && payload.enabled))
+        if (active) setCashfreeEnabled(Boolean(response.ok && payload.success && payload.enabled))
       })
       .catch((error) => {
         console.error('Unable to load payment options:', error)
-        if (active) setRazorpayEnabled(false)
+        if (active) setCashfreeEnabled(false)
       })
     return () => {
       active = false
@@ -382,9 +385,9 @@ export default function Cart() {
         totalAmount: grandTotal
       }
 
-      if (paymentMethod === 'Razorpay') {
+      if (paymentMethod === 'Cashfree') {
         if (useWallet) {
-          setErrorMsg('Turn off wallet redemption to use Razorpay. Wallet payments remain available with COD and UPI.')
+          setErrorMsg('Turn off wallet redemption to use Cashfree. Wallet payments remain available with COD.')
           return
         }
 
@@ -399,105 +402,36 @@ export default function Cart() {
         const checkoutData = await checkoutResponse.json()
         if (!checkoutResponse.ok || !checkoutData.success || !checkoutData.payment) {
           if (checkoutResponse.status === 409) refreshStock()
-          setErrorMsg(checkoutData.message || 'Razorpay checkout could not be started.')
+          setErrorMsg(checkoutData.message || 'Cashfree checkout could not be started.')
           return
         }
 
-        await loadRazorpayCheckout()
-        await new Promise((resolve) => {
-          let settled = false
-          const settle = () => {
-            if (settled) return
-            settled = true
-            resolve()
-          }
-          const reportFailure = async (failure) => {
-            const paymentFailure = failure?.error || failure
-            try {
-              await apiFetch('/api/payments/failure', {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  Authorization: `Bearer ${token}`,
-                },
-                body: JSON.stringify({
-                  transactionId: checkoutData.payment.transactionId,
-                  payment: {
-                    id: paymentFailure?.metadata?.payment_id || null,
-                    error_code: paymentFailure?.code || null,
-                    error_description: paymentFailure?.description || null,
-                    error_reason: paymentFailure?.reason || null,
-                  },
-                }),
-              })
-            } catch (error) {
-              console.error('Unable to record payment failure:', error)
-            }
-            setErrorMsg(paymentFailure?.description || 'Payment was not completed. You can try again.')
-            settle()
-          }
-
-          const checkout = new window.Razorpay({
-            key: checkoutData.payment.keyId,
-            amount: checkoutData.payment.amount,
-            currency: checkoutData.payment.currency,
-            name: 'IT SAATHI',
-            description: 'Order payment',
-            order_id: checkoutData.payment.orderId,
-            prefill: {
-              name: checkoutData.payment.name,
-              email: checkoutData.payment.email,
-              contact: checkoutData.payment.phone,
-            },
-            handler: async (paymentResponse) => {
-              try {
-                const verifyResponse = await apiFetch('/api/payments/verify', {
-                  method: 'POST',
-                  headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${token}`,
-                  },
-                  body: JSON.stringify(paymentResponse),
-                })
-                const verification = await verifyResponse.json()
-                if (!verifyResponse.ok || !verification.success || !verification.order) {
-                  setErrorMsg(verification.message || 'Payment status is being verified. Please check your orders before trying again.')
-                  return
-                }
+        await loadCashfreeCheckout()
+        const { paymentSessionId, mode, orderId } = checkoutData.payment
+        const gateway = window.Cashfree({ mode })
+        const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }
+        try {
+          const result = await gateway.checkout({ paymentSessionId, redirectTarget: '_modal' })
+          for (const delay of [0, 1200, 2500]) {
+            if (delay) await new Promise(resolve => setTimeout(resolve, delay))
+            const response = await apiFetch('/api/payments/verify', {
+              method: 'POST', headers, body: JSON.stringify({ orderId })
+            })
+            if (response.ok) {
+              const verification = await response.json()
+              if (verification.success && verification.order) {
                 setPlacedOrder(verification.order)
                 removePurchased(cartItems)
-                try {
-                  confetti({ particleCount: 80, spread: 90, origin: { y: 0.6 } })
-                } catch {}
-              } catch (error) {
-                console.error('Razorpay verification request failed:', error)
-                setErrorMsg('Payment was submitted but could not yet be verified. Do not retry; please check your orders shortly.')
-              } finally {
-                settle()
+                try { confetti({ particleCount: 80, spread: 90, origin: { y: 0.6 } }) } catch {}
+                return
               }
-            },
-            modal: {
-              ondismiss: async () => {
-                try {
-                  await apiFetch('/api/payments/cancel', {
-                    method: 'POST',
-                    headers: {
-                      'Content-Type': 'application/json',
-                      Authorization: `Bearer ${token}`,
-                    },
-                    body: JSON.stringify({ transactionId: checkoutData.payment.transactionId }),
-                  })
-                } catch (error) {
-                  console.error('Unable to record checkout dismissal:', error)
-                }
-                setErrorMsg('Payment window closed. No order has been placed.')
-                settle()
-              },
-            },
-          })
-          checkout.on('payment.failed', reportFailure)
-          checkout.open()
-        })
+            }
+            if (response.status !== 409 || result?.error) break
+          }
+          setErrorMsg('Payment not confirmed. If debited, check My Orders before paying again.')
+        } catch {
+          setErrorMsg('Unable to confirm payment. Check My Orders before paying again.')
+        }
         return
       }
 
@@ -561,8 +495,8 @@ export default function Cart() {
                 {placedOrder.gstRate != null && placedOrder.items?.every(item => item.gstAmount != null) && (
                   <p className="mt-2 text-sm font-semibold">GST ({storeGstRate(placedOrder.gstRate)}%) ₹{billLines(placedOrder).reduce((sum, item) => sum + Number(item.gstAmount), 0).toFixed(2)}</p>
                 )}
-                {placedOrder.processingFee > 0 && <p className="text-sm">Processing fee: ₹{placedOrder.processingFee}</p>}
-                <BillButton order={placedOrder} settings={content?.settings} />
+                {placedOrder.processingFee > 0 && <p className="text-sm">Plateform Fess: ₹{placedOrder.processingFee}</p>}
+                <OrderPdfButton order={placedOrder} />
               </div>
               <div className="text-right">
                 {walletUsed > 0 && (
@@ -625,11 +559,9 @@ export default function Cart() {
                       ? 'Paid with Wallet'
                       : placedOrder.paymentMethod === 'COD'
                         ? 'Cash on Delivery (COD)'
-                        : placedOrder.paymentMethod === 'Razorpay'
-                          ? 'Razorpay'
-                          : 'UPI Scan & Pay'}
+                        : placedOrder.paymentMethod}
                   </p>
-                  {placedOrder.paymentMethod === 'Razorpay' && (
+                  {placedOrder.paymentMethod === 'Cashfree' && (
                     <p className="mt-1 text-xs font-semibold text-emerald-700">
                       Payment status: {placedOrder.paymentStatus || 'Authorized'}
                     </p>
@@ -644,24 +576,7 @@ export default function Cart() {
                       Wallet applied: ₹{walletUsed.toLocaleString('en-IN')} · Amount due: ₹{payableAmount.toLocaleString('en-IN')}
                     </p>
                   )}
-                  {placedOrder.paymentMethod === 'UPI' && (
-                    <div className="mt-3">
-                      <img
-                        src="/upi-payment-qr.jpeg"
-                        alt="IT SAATHI UPI payment QR code"
-                        className="w-full max-w-48 rounded-2xl border border-slate-200"
-                      />
-                      <p className="mt-2 text-xs text-slate-500">
-                        Scan this QR code and pay ₹{payableAmount.toLocaleString('en-IN')} after wallet redemption.
-                      </p>
-                      <div className="mt-3 space-y-1 text-xs text-slate-600">
-                        <p><span className="font-semibold text-slate-800">Account number:</span> 6153943928</p>
-                        <p><span className="font-semibold text-slate-800">Account name:</span> IT SAATHI GLOBAL IMPORTS (OPC) PVT. LTD.</p>
-                        <p><span className="font-semibold text-slate-800">Branch IFSC:</span> KKBK0005006</p>
-                        <p><span className="font-semibold text-slate-800">UPI ID:</span> itsaathi.ltd@kotak</p>
-                      </div>
-                    </div>
-                  )}
+
                   <p className="text-slate-500 mt-2">Our customer support executive will call you to confirm final dispatch.</p>
                 </div>
               </div>
@@ -929,7 +844,7 @@ export default function Cart() {
                   <span>Delivery / Dispatch</span>
                   <span className="font-bold text-emerald-600">FREE</span>
                 </div>
-                <div className="flex justify-between font-semibold text-slate-800"><span>Processing fee</span><span>₹{PROCESSING_FEE}</span></div>
+                <div className="flex justify-between font-semibold text-slate-800"><span>Plateform Fess</span><span>₹{PROCESSING_FEE}</span></div>
                 {includedTaxes.map(row => (
                   <div key={row.label} className="flex justify-between text-slate-500">
                     <span>{row.label} included</span>
@@ -983,7 +898,11 @@ export default function Cart() {
                             <input
                               type="checkbox"
                               checked={useWallet}
-                              onChange={(event) => setUseWallet(event.target.checked)}
+                              disabled={!codEnabled && walletBalance < grandTotal}
+                              onChange={(event) => {
+                                setUseWallet(event.target.checked)
+                                if (event.target.checked && codEnabled) setPaymentMethod('COD')
+                              }}
                               className="mt-0.5 h-4 w-4 accent-emerald-600"
                             />
                             <span>
@@ -1208,7 +1127,7 @@ export default function Cart() {
                 {/* Payment Method Selector */}
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Payment Method</label>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     {codEnabled && <button
                       type="button"
                       onClick={() => setPaymentMethod('COD')}
@@ -1225,76 +1144,42 @@ export default function Cart() {
                       {paymentMethod === 'COD' && <Check size={14} className="text-red-600" />}
                     </button>}
 
-                    {/* UPI option */}
+
                     <button
                       type="button"
-                      onClick={() => setPaymentMethod('UPI')}
+                      disabled={!cashfreeEnabled}
+                      onClick={() => { setUseWallet(false); setPaymentMethod('Cashfree') }}
                       className={`flex items-center justify-between rounded-xl border p-3 font-semibold transition ${
-                        paymentMethod === 'UPI' 
-                          ? 'border-red-600 bg-red-50/50 text-red-700' 
-                          : 'border-slate-200 hover:bg-slate-50 text-slate-600'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 text-xs">
-                        <CreditCard size={16} />
-                        <span>UPI Pay</span>
-                      </div>
-                      {paymentMethod === 'UPI' && <Check size={14} className="text-red-600" />}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!razorpayEnabled || useWallet}
-                      onClick={() => setPaymentMethod('Razorpay')}
-                      className={`flex items-center justify-between rounded-xl border p-3 font-semibold transition ${
-                        paymentMethod === 'Razorpay'
+                        paymentMethod === 'Cashfree'
                           ? 'border-red-600 bg-red-50/50 text-red-700'
                           : 'border-slate-200 text-slate-600 hover:bg-slate-50'
                       } disabled:cursor-not-allowed disabled:opacity-50`}
                     >
                       <div className="flex items-center gap-2 text-xs">
                         <CreditCard size={16} />
-                        <span>Razorpay</span>
+                        <span>Cashfree - UPI / Cards</span>
                       </div>
-                      {paymentMethod === 'Razorpay' && <Check size={14} className="text-red-600" />}
+                      {paymentMethod === 'Cashfree' && <Check size={14} className="text-red-600" />}
                     </button>
                   </div>
                   <p className="text-[11px] text-slate-400 mt-1.5 leading-tight">
                     {paymentMethod === 'COD'
                       ? 'Pay with cash upon physical delivery of IT equipment.' 
-                      : paymentMethod === 'Razorpay'
-                        ? 'Secure online payment with UPI, cards, and netbanking.'
-                        : 'Scan this QR code with any UPI app to make your payment.'}
+                      : paymentMethod === 'Wallet' ? 'Paid using wallet balance.' : 'Pay securely with UPI, cards or netbanking via Cashfree.'}
                   </p>
-                  {!razorpayEnabled && (
-                    <p className="mt-1 text-[10px] text-slate-400">Razorpay online payments are currently unavailable.</p>
+                  {!cashfreeEnabled && (
+                    <p className="mt-1 text-[10px] text-slate-400">Cashfree online payments are currently unavailable.</p>
                   )}
                   {useWallet && (
-                    <p className="mt-1 text-[10px] text-amber-700">Turn off wallet redemption to enable Razorpay.</p>
+                    <p className="mt-1 text-[10px] text-amber-700">Selecting Cashfree clears wallet redemption.</p>
                   )}
-                  {paymentMethod === 'UPI' && (
-                    <div className="mt-3 rounded-2xl border border-slate-200 bg-slate-50 p-3">
-                      <p className="mb-3 text-center text-xs font-bold text-slate-700">
-                        Pay ₹{payablePreview.toLocaleString('en-IN')} after wallet balance is applied.
-                      </p>
-                      <img
-                        src="/upi-payment-qr.jpeg"
-                        alt="IT SAATHI UPI payment QR code"
-                        className="mx-auto w-full max-w-56 rounded-xl border border-slate-200 bg-white"
-                      />
-                      <div className="mt-3 space-y-1 text-xs text-slate-600">
-                        <p><span className="font-semibold text-slate-800">Account number:</span> 6153943928</p>
-                        <p><span className="font-semibold text-slate-800">Account name:</span> IT SAATHI GLOBAL IMPORTS (OPC) PVT. LTD.</p>
-                        <p><span className="font-semibold text-slate-800">Branch IFSC:</span> KKBK0005006</p>
-                        <p><span className="font-semibold text-slate-800">UPI ID:</span> itsaathi.ltd@kotak</p>
-                      </div>
-                    </div>
-                  )}
+
                 </div>
 
                 <OrderNotice subtotal={subtotal} />
                 <button
                   type="submit"
-                  disabled={isSubmitting || savingAddress || loadingProfile || !token || !canCheckout || isLoadingWallet}
+                  disabled={(paymentMethod === 'Cashfree' && (!cashfreeEnabled || useWallet)) || isSubmitting || savingAddress || loadingProfile || !token || !canCheckout || isLoadingWallet}
                   className="w-full rounded-full bg-red-600 hover:bg-red-700 py-3.5 text-xs sm:text-sm font-black text-white transition focus:ring-4 focus:ring-red-100 disabled:opacity-50 mt-2 shadow-lg shadow-red-600/20 inline-flex items-center justify-center gap-2"
                 >
                   {isSubmitting ? (

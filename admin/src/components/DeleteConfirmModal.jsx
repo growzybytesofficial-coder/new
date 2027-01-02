@@ -6,7 +6,7 @@ export default function DeleteConfirmModal({
   onClose,
   onConfirm,
   title = 'Delete Item',
-  message = 'Are you sure you want to delete this item? This action cannot be undone.',
+  message = 'Confirm you want to delete this item. This action cannot be undone.',
   itemName = '',
   itemDetail = ''
 }) {

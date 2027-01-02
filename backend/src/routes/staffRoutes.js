@@ -6,7 +6,7 @@ import { normalizeOtpPhone } from '../services/msg91OtpService.js';
 import { ADMIN_PERMISSION_IDS, normalizeAdminPermissions } from '../utils/adminPermissions.js';
 
 const router = express.Router();
-const staffRoles = new Set(['staff', 'manager', 'admin']);
+const staffRoles = new Set(['staff', 'manager', 'sub-admin', 'admin']);
 const toStaffDto = (user) => ({
   id: user._id || user.id,
   name: user.name,

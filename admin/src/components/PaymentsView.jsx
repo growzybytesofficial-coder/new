@@ -76,12 +76,12 @@ export default function PaymentsView({ showToast, canManageGateway = false }) {
       });
       const payload = await response.json();
       if (!response.ok || !payload.success) {
-        throw new Error(payload.message || 'Razorpay settings could not be updated.');
+        throw new Error(payload.message || 'Cashfree settings could not be updated.');
       }
       setSettings(payload.settings);
-      showToast?.(payload.settings.enabled ? 'Razorpay payments enabled.' : 'Razorpay payments disabled.', 'success');
+      showToast?.(payload.settings.enabled ? 'Cashfree payments enabled.' : 'Cashfree payments disabled.', 'success');
     } catch (updateError) {
-      setError(updateError.message || 'Razorpay settings could not be updated.');
+      setError(updateError.message || 'Cashfree settings could not be updated.');
     } finally {
       setIsUpdating(false);
     }
@@ -92,7 +92,7 @@ export default function PaymentsView({ showToast, canManageGateway = false }) {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-[10px] font-black uppercase tracking-[0.2em] text-red-600">Payments</p>
-          <h1 className="mt-1 text-2xl font-black text-slate-900">Razorpay activity</h1>
+          <h1 className="mt-1 text-2xl font-black text-slate-900">Payment activity</h1>
           <p className="mt-1 text-sm text-slate-500">Gateway status, payment verification and recent provider events.</p>
         </div>
         <button
@@ -149,7 +149,7 @@ export default function PaymentsView({ showToast, canManageGateway = false }) {
                 Keys stay on the server. Use environment secrets to update credentials; changes take effect after restart.
               </p>
               <p className="mt-2 text-[11px] text-slate-500">
-                Public key: {settings?.keyId || 'Not configured'} · Webhook secret: {settings?.webhookConfigured ? 'Configured' : 'Not configured'}
+                Webhook endpoint /api/payments/webhook
               </p>
             </div>
           </div>
@@ -167,7 +167,7 @@ export default function PaymentsView({ showToast, canManageGateway = false }) {
         </div>
         {!settings?.configured && (
           <p className="mt-4 rounded-xl bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-800">
-            Configure RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, and RAZORPAY_WEBHOOK_SECRET in the backend environment. Never add secret keys to the storefront or admin panel.
+            Configure CASHFREE_APP_ID, CASHFREE_SECRET_KEY and CASHFREE_MODE in the backend environment. Never add secret keys to the storefront or admin panel.
           </p>
         )}
       </div>
@@ -176,7 +176,7 @@ export default function PaymentsView({ showToast, canManageGateway = false }) {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div>
             <h2 className="text-sm font-black text-slate-900">Payment attempts</h2>
-            <p className="mt-1 text-xs text-slate-500">Status is updated by verified checkout responses and signed Razorpay webhooks.</p>
+            <p className="mt-1 text-xs text-slate-500">Status is updated by verified checkout responses and signed Cashfree webhooks.</p>
           </div>
           <select
             value={statusFilter}
@@ -209,7 +209,7 @@ export default function PaymentsView({ showToast, canManageGateway = false }) {
                   <td className="px-5 py-3">
                     <p className="font-bold text-slate-900">{payment.customerName}</p>
                     <p className="mt-0.5 text-[10px] text-slate-500">{payment.customerEmail}</p>
-                    <p className="mt-1 font-mono text-[10px] text-slate-500">{payment.orderId || payment.razorpayOrderId}</p>
+                    <p className="mt-1 font-mono text-[10px] text-slate-500">{payment.provider} - {payment.orderId || payment.razorpayOrderId}</p>
                   </td>
                   <td className="px-5 py-3 font-black">{formatAmount(payment.amount, payment.currency)}</td>
                   <td className="px-5 py-3"><span className={`rounded-full px-2.5 py-1 text-[10px] font-black uppercase ${statusClass(payment.status)}`}>{payment.status}</span></td>

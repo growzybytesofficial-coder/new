@@ -6,7 +6,7 @@ import bcrypt from 'bcryptjs';
 import { query, getPool } from '../config/db.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { recoveryPhone, findAccount } from '../services/customerLookup.js';
-import { sendSmsOtp } from '../services/msg91OtpService.js';
+import { sendSmsOtp, smsOtpEnabled } from '../services/msg91OtpService.js';
 import { whatsappEnabled, sendWhatsAppOtp } from '../services/whatsappOtp.js';
 import { sendEmail } from '../services/emailService.js';
 
@@ -99,7 +99,7 @@ router.post('/forgot-password', limit, ready,
     if ((method === 'whatsapp' && (!whatsappEnabled() ||
         ((!env.WHATSAPP_OTP_PROVIDER || env.WHATSAPP_OTP_PROVIDER === 'aisensy') &&
           !(env.AISENSY_API_KEY?.trim() && env.AISENSY_OTP_CAMPAIGN?.trim())))) ||
-        (method === 'sms' && !(env.MSG91_AUTH_KEY && env.MSG91_OTP_TEMPLATE_ID)) ||
+        (method === 'sms' && !(smsOtpEnabled() && env.MSG91_AUTH_KEY && env.MSG91_OTP_TEMPLATE_ID)) ||
         ((!mobile || accountEmail) && !(env.EMAIL_ENABLED === 'true' && env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASS)) ||
         (method === 'link' && !/^https?:\/\//.test(env.CLIENT_URL || ''))) {
       return res.status(503).json({ message: 'This delivery method is unavailable. Please choose another.' });

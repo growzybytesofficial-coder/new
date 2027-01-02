@@ -1,3 +1,5 @@
+import BulkOffer from '../components/BulkOffer'
+import { isProductOutOfStock } from '../../../shared/cartStock.mjs';
 import ProductPhoto from '../../../shared/ProductPhoto.jsx'
 import ProductRating from '../components/ProductRating'
 import { formatPriceAmount } from '../../../shared/price.mjs';
@@ -21,7 +23,7 @@ export default function ProductCard({ product, onQuickView }) {
   const { productImages } = useProductImages()
 
   const isWished = isInWishlist(product.slug)
-  const isOutOfStock = Number(product.stock) <= 0
+  const isOutOfStock = isProductOutOfStock(product)
 
   const discountPercent =
     product.oldPrice && product.oldPrice > product.price
@@ -155,6 +157,7 @@ export default function ProductCard({ product, onQuickView }) {
               <span className="hidden sm:inline text-[10px] font-mono text-slate-400">{product.sku}</span>
             </div>
 
+            <BulkOffer product={product} />
             <div className="product-actions flex items-center gap-2">
               <Link
                 to={`/product/${product.slug}`}

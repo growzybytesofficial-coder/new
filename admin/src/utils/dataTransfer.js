@@ -594,7 +594,7 @@ export const orderExportColumns = [
   { key: 'shippingAddress', label: 'Delivery Address' },
   { key: 'shippingPincode', label: 'Delivery Pincode' },
   { key: 'paymentMethod', label: 'Payment Mode' },
-  { key: 'processingFee', label: 'Processing Fee (INR)' },
+  { key: 'processingFee', label: 'Plateform Fess (INR)' },
   { key: 'totalAmount', label: 'Grand Total (INR)' },
   { key: 'status', label: 'Order Status' },
   { key: 'trackingNumber', label: 'Courier Tracking No' },

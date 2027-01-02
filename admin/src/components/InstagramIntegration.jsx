@@ -9,7 +9,7 @@ const normalizeInstagramUrl = (value) => {
   if (!['instagram.com', 'www.instagram.com'].includes(url.hostname.toLowerCase())) {
     throw new Error('Enter a valid Instagram profile or post URL.')
   }
-  return `https://www.instagram.com${url.pathname.replace(/\/+$/, '')}${url.search}`
+  return `https://www.instagram.com${url.pathname.replace(/\/+$/, '')}`
 }
 
 export default function InstagramIntegration({ storeSettings = {}, setStoreSettings, showToast }) {
@@ -29,31 +29,26 @@ export default function InstagramIntegration({ storeSettings = {}, setStoreSetti
       if (normalizedProfile && /\/(p|reel|tv)\//i.test(new URL(normalizedProfile).pathname)) {
         throw new Error('Use your Instagram profile URL in the profile field.')
       }
-      setStoreSettings((current) => ({
+      const posts = [...new Set(postUrls.map(normalizeInstagramUrl))]
+      if (newPostUrl.trim()) {
+        const post = normalizeInstagramUrl(newPostUrl)
+        if (!/^\/(p|reel|tv)\/[\w-]+$/i.test(new URL(post).pathname)) {
+          throw new Error('Enter a public Instagram post or Reel URL.')
+        }
+        if (!posts.includes(post)) posts.unshift(post)
+      }
+      setStoreSettings(current => ({
         ...current,
         instagramProfileUrl: normalizedProfile,
-        instagramPostUrls: postUrls,
+        instagramPostUrls: posts,
       }))
+      setPostUrls(posts)
+      setNewPostUrl('')
       setProfileUrl(normalizedProfile)
       setError('')
-      showToast('Instagram settings saved and connected to the storefront.')
+      showToast('Saving Instagram settings…')
     } catch (saveError) {
       setError(saveError.message || 'Check the Instagram URLs and try again.')
-    }
-  }
-
-  const addPost = () => {
-    try {
-      const url = normalizeInstagramUrl(newPostUrl)
-      if (!url || !/\/(p|reel|tv)\//i.test(new URL(url).pathname)) {
-        throw new Error('Enter a public Instagram post or Reel URL.')
-      }
-      if (postUrls.includes(url)) throw new Error('That post is already in the storefront feed.')
-      setPostUrls((current) => [...current, url])
-      setNewPostUrl('')
-      setError('')
-    } catch (addError) {
-      setError(addError.message || 'Enter a valid Instagram post URL.')
     }
   }
 
@@ -87,11 +82,11 @@ export default function InstagramIntegration({ storeSettings = {}, setStoreSetti
         </div>
 
         <div className="border-t border-slate-100 pt-4">
-          <h4 className="text-xs font-black text-slate-800">Website Instagram feed</h4>
-          <p className="mt-1 text-[11px] text-slate-500">Add public post or Reel links. The selected posts will appear in the storefront footer. New posts are added here manually.</p>
+          <h4 className="text-xs font-black text-slate-800">Website Instagram feed ({postUrls.length} posts)</h4>
+          <p className="mt-1 text-[11px] text-slate-500">Add public post or Reel links. The selected posts will appear in the storefront footer. The first six links are shown, newest first.</p>
           <div className="mt-3 flex flex-col gap-2 sm:flex-row">
             <input value={newPostUrl} onChange={(event) => setNewPostUrl(event.target.value)} placeholder="https://www.instagram.com/p/.../" className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2.5 text-xs" />
-            <button type="button" onClick={addPost} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"><Plus size={14} /> Add post</button>
+            <button type="button" disabled={!newPostUrl.trim()} onClick={saveSettings} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"><Plus size={14} /> Add &amp; save post</button>
           </div>
           {postUrls.length > 0 && <ul className="mt-3 divide-y divide-slate-100 rounded-lg border border-slate-100">
             {postUrls.map((url) => <li key={url} className="flex items-center gap-3 px-3 py-2">

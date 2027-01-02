@@ -1,3 +1,4 @@
+import { isProductOutOfStock } from '../../../shared/cartStock.mjs';
 import express from 'express';
 import { randomBytes } from 'crypto';
 import { query } from '../config/db.js';
@@ -42,7 +43,7 @@ router.post('/', async (req, res) => {
     const isActive = ![false, 0, '0', 'false'].includes(
       typeof product.isActive === 'string' ? product.isActive.toLowerCase() : product.isActive
     );
-    if (isActive && Number(product.stock) > 0) {
+    if (isActive && Number(product.stock) > 0 && !isProductOutOfStock(product)) {
       return res.status(409).json({
         success: false,
         message: 'This product is currently available. Refresh the page to check stock.',

@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@source "../../shared/OrderInvoice.jsx";
+@source "../../admin/src/components/Logo.jsx";
 
 :root {
   --brand-red: #c8102e;
@@ -412,3 +414,14 @@ html:has(.photo-viewer[open]) { overflow: hidden; }
 .photo-viewer button:disabled { opacity: .45; }
 .photo-viewer header { padding-bottom: 6px; }
 html:has(.comparison[open]) { overflow: hidden; }
+#order-pdf-host { position: fixed; left: -10000px; top: 0; width: 850px; pointer-events: none; }
+#order-pdf-host #tax-invoice-printable { padding: 24px; box-shadow: none; border: none; overflow-wrap: anywhere; }
+#order-pdf-host .grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+#order-pdf-host .flex-col.sm\:flex-row { flex-direction: row; }
+#order-pdf-host .sm\:text-right { text-align: right; }
+#order-pdf-host .sm\:self-auto { align-self: auto; }
+@media print {
+  body:has(#order-pdf-host) > :not(#order-pdf-host) { display:none !important; }
+  #order-pdf-host { position:static; width:100%; print-color-adjust:exact; }
+  #order-pdf-host tr, #order-pdf-host .grid { break-inside:avoid; }
+}

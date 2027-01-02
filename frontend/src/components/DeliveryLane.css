@@ -1,0 +1,87 @@
+.delivery-lane {
+  position: relative;
+  height: 3rem;
+  overflow: hidden;
+  pointer-events: none;
+  --trip: 12s;
+}
+
+.delivery-lane-home {
+  position: absolute;
+  top: 100%;
+  inset-inline: 0;
+}
+
+.delivery-lane::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 6% 0;
+  border-bottom: 2px dashed #cbd5e1;
+}
+
+.delivery-lane > * {
+  position: absolute;
+  bottom: 0;
+  height: 94%;
+  width: auto;
+  animation: delivery-trip var(--trip) linear infinite;
+  animation-delay: calc(var(--trip) * -.125);
+}
+
+.delivery-lane > :nth-child(2) { animation-delay: calc(var(--trip) * -.375); }
+.delivery-lane > :nth-child(3) { animation-delay: calc(var(--trip) * -.625); }
+.delivery-lane > :nth-child(4) { animation-delay: calc(var(--trip) * -.875); }
+.delivery-lane:not(.delivery-lane-home) > * {
+  width: min(19vw, 10rem);
+  animation-delay: calc(var(--trip) * -.1);
+}
+.delivery-lane:not(.delivery-lane-home) > :nth-child(2) { animation-delay: calc(var(--trip) * -.3); }
+.delivery-lane:not(.delivery-lane-home) > :nth-child(3) { animation-delay: calc(var(--trip) * -.5); }
+.delivery-lane:not(.delivery-lane-home) > :nth-child(4) { animation-delay: calc(var(--trip) * -.7); }
+.delivery-lane:not(.delivery-lane-home) > :nth-child(5) { animation-delay: calc(var(--trip) * -.9); }
+.delivery-shopper { display: grid; place-items: end center; }
+.delivery-shopper .deal-buddy { margin: 0; width: auto; height: 80%; }
+.parcel-flight { animation: parcel-hover 1.2s ease-in-out infinite alternate; }
+.parcel-rotor {
+  transform-origin: center;
+  transform-box: fill-box;
+  animation: parcel-spin .14s linear infinite alternate;
+}
+.deal-buddy {
+  display: inline-block;
+  vertical-align: middle;
+  width: 3rem;
+  margin-left: .4rem;
+  transform-origin: bottom center;
+  animation: deal-hop 3s ease-in-out infinite;
+}
+.deal-spark { animation: deal-glint 1.5s ease-in-out infinite; }
+@keyframes parcel-hover { from { transform: translateY(-4px); } to { transform: translateY(3px); } }
+@keyframes parcel-spin { to { transform: scaleX(.25); } }
+@keyframes deal-glint { 50% { opacity: .15; } }
+@keyframes deal-hop {
+  10% { transform: scale(1.07,.9); }
+  20% { transform: translateY(-7px) rotate(9deg); }
+  30% { transform: scale(1.05,.95); }
+  40%, 100% { transform: none; }
+}
+.delivery-load { animation: delivery-bob .55s ease-in-out infinite alternate; }
+.delivery-wheel {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: delivery-roll .6s linear infinite;
+}
+
+@keyframes delivery-trip {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100vw); }
+}
+@keyframes delivery-bob { to { transform: translateY(-1.5px); } }
+@keyframes delivery-roll { to { transform: rotate(360deg); } }
+
+@media (min-width: 640px) {
+  .delivery-lane { height: 4rem; --trip: 16s; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .delivery-lane { display: none; }
+}

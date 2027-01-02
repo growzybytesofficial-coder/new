@@ -107,6 +107,7 @@ export default function OtherModulesView({
 }) {
   
   // Local Form state managers
+  const [shipmozoConnected, setShipmozoConnected] = useState(null);
   const [newStaffName, setNewStaffName] = useState('');
   const [newStaffEmail, setNewStaffEmail] = useState('');
   const [newStaffPhone, setNewStaffPhone] = useState('');
@@ -219,6 +220,7 @@ export default function OtherModulesView({
       setNewStaffEmail('');
       setNewStaffPhone('');
       setNewStaffPassword('');
+      setNewStaffRole('staff');
       setNewStaffPermissions(createEmptyAdminPermissions());
     } catch (error) {
       showToast(error.message || 'Staff login could not be created.', 'error');
@@ -536,7 +538,7 @@ export default function OtherModulesView({
   };
 
   const deleteBanner = (id, title) => {
-    if (!window.confirm(`Delete banner "${title}"?`)) return;
+    if (!window.confirm(`Delete banner "${title}".`)) return;
     setBannersList((previous) => previous.filter((item) => item.id !== id));
     if (editingBannerId === id) {
       setEditingBannerId(null);
@@ -662,7 +664,7 @@ export default function OtherModulesView({
   };
 
   const deleteBlog = (id, title) => {
-    if (!window.confirm(`Delete blog post "${title}"?`)) return;
+    if (!window.confirm(`Delete blog post "${title}".`)) return;
     setBlogsList(prev => prev.filter(b => b.id !== id));
     if (editingBlogId === id) {
       setEditingBlogId(null);
@@ -719,7 +721,7 @@ export default function OtherModulesView({
   };
 
   const deleteEnquiryObj = async (id) => {
-    if (!confirm('Are you sure you want to delete this enquiry record?')) return;
+    if (!confirm('Confirm you want to delete this enquiry record.')) return;
     try {
       const response = await apiFetch(`/api/enquiries/${id}`, {
         method: 'DELETE',
@@ -947,6 +949,7 @@ export default function OtherModulesView({
                   onChange={(e) => setNewStaffRole(e.target.value)}
                 >
                   <option value="staff">Standard Operator (Staff)</option>
+                  <option value="sub-admin">Sub Admin (select module access below)</option>
                   <option value="manager">Manager (module access is selected below)</option>
                 </select>
               </div>
@@ -1598,7 +1601,7 @@ export default function OtherModulesView({
                     <input
                       type="text"
                       required
-                      placeholder="e.g. Do adaptors carry warranty?"
+                      placeholder="e.g. Adaptor warranty coverage"
                       className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-white focus:outline-none"
                       value={newFaqQuestion}
                       onChange={(e) => setNewFaqQuestion(e.target.value)}
@@ -1952,7 +1955,7 @@ export default function OtherModulesView({
                     <th className="p-3">Submitter Details</th>
                     <th className="p-3">Requirement / Inquiry Type</th>
                     <th className="p-3">Public Message Text</th>
-                    <th className="p-3">Callback?</th>
+                    <th className="p-3">Callback</th>
                     <th className="p-3">Tracking State</th>
                     <th className="p-3 text-right">Actions</th>
                   </tr>
@@ -2160,6 +2163,7 @@ export default function OtherModulesView({
                 </div>
                 {[
                   ['codEnabled', 'Cash on Delivery', 'Allow COD at checkout'],
+                  ['snowfallEnabled', 'New Year Snowfall', 'Show snowfall every 26 seconds on all customer website and app pages during the New Year theme.'],
                   ['showOutOfStock', 'Show Out-of-Stock Products', 'Keep sold-out items visible in the storefront'],
                   ['maintenanceMode', 'Maintenance Mode', 'Mark the storefront as temporarily unavailable'],
                 ].map(([key, title, description]) => (
@@ -2259,7 +2263,7 @@ export default function OtherModulesView({
             <p className="text-xs text-slate-400 mt-1">Connect logistics and business services used by IT SAATHI.</p>
           </div>
 
-          <ShipmozoIntegration showToast={showToast} />
+          <div id="shipmozo-settings"><ShipmozoIntegration showToast={showToast} onConnectionChange={setShipmozoConnected} /></div>
           <AiSensyIntegration showToast={showToast} />
           <InstagramIntegration storeSettings={storeSettings} setStoreSettings={setStoreSettings} showToast={showToast} />
 
@@ -2271,18 +2275,23 @@ export default function OtherModulesView({
                 </div>
                 <div className="space-y-1 flex-1">
                   <div className="flex justify-between items-start gap-2">
-                    <h4 className="font-bold text-slate-900 text-xs leading-none">{app.name}</h4>
-                    <button
+                    <h4 className="font-bold text-slate-900 text-xs leading-none">{app.id === 'APP03' ? 'Shipmozo Delivery' : app.name}</h4>
+                    {app.id === 'APP03' ? (
+                      <button type="button" title="Open Shipmozo settings" onClick={() => document.getElementById('shipmozo-settings')?.scrollIntoView({ behavior: 'smooth' })}
+                        className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${shipmozoConnected ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+                        {shipmozoConnected === null ? 'Check connection' : shipmozoConnected ? 'Connected' : 'Not connected'}
+                      </button>
+                    ) : <button
                       onClick={() => toggleAppIntegration(app.id)}
                       className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${
                         app.status === 'Active' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
                       }`}
                     >
                       {app.status === 'Active' ? 'Active' : 'Disabled'}
-                    </button>
+                    </button>}
                   </div>
                   <span className="text-[9px] uppercase font-bold text-slate-400 tracking-wider inline-block">{app.category}</span>
-                  <p className="text-slate-500 text-[11px] leading-relaxed">{app.desc}</p>
+                  <p className="text-slate-500 text-[11px] leading-relaxed">{app.id === 'APP03' ? 'Book shipments, print labels and sync courier tracking with Shipmozo.' : app.desc}</p>
                 </div>
               </div>
             ))}

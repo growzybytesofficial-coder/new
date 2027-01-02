@@ -42,7 +42,7 @@ export default function OtpActivity({ getHeaders, canManage }) {
   }, []);
 
   async function resend(item) {
-    if (!window.confirm('Send a new code to the customer ending in ' + item.lastFour + '? The previous code will stop working.')) return;
+    if (!window.confirm('Send a new code to the customer ending in ' + item.lastFour + '. The previous code will stop working.')) return;
     setBusy(item.id);
     setNotice('');
     try {
@@ -71,7 +71,7 @@ export default function OtpActivity({ getHeaders, canManage }) {
       {error && <p role="alert" className="text-red-700">Unable to refresh. Displayed activity may be outdated.</p>}
       {notice && <p role="status" className="rounded-lg bg-slate-100 p-3 text-sm">{notice}</p>}
       {data && <>
-        <p className="text-sm text-slate-600">{data.whatsapp ? 'WhatsApp' : 'SMS + email'} &middot; Latest 100 requests in 30 days &middot; Updates every 15 seconds</p>
+        <p className="text-sm text-slate-600">{data.sms ? 'SMS (MSG91)' : data.whatsapp ? 'WhatsApp' : 'Email'} &middot; Latest 100 requests in 30 days &middot; Updates every 15 seconds</p>
         <p className="text-xs text-slate-500">Accepted means queued. {data.receiptsEnabled ? 'Delivery updates appear when receipts arrive.' : 'Delivery receipts are not connected.'} Verified means the customer entered the correct code.</p>
         {!data.items.length && <p>No customer OTP requests yet.</p>}
         <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
@@ -90,6 +90,7 @@ export default function OtpActivity({ getHeaders, canManage }) {
                 <div className="min-w-24">
                   <p className="text-xs text-slate-500">Delivery</p>
                   <p className={item.status === 'Failed' ? 'text-red-700' : item.status === 'Delivered' ? 'text-green-700' : 'text-amber-700'}>{item.status}</p>
+                  {item.failureReason && <p className="text-xs text-red-700 break-words">{item.failureReason}</p>}
                 </div>
                 <div className="min-w-36">
                   <p className="text-xs text-slate-500">Verification</p>

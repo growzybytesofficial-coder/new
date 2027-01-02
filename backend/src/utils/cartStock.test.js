@@ -17,3 +17,9 @@ test('cart distinguishes missing, hidden and out-of-stock products', () => {
   assert.equal(stockIssue({ stock: 20, isActive: false }, 1), 'No longer available');
   assert.equal(stockIssue({ stock: 0 }, 1), 'Out of stock');
 });
+test('out of stock badges override positive inventory until removed', () => {
+  for (const badge of ['Out of Stock', ' OUT OF STOCK ', 'SoldOut']) {
+    assert.equal(stockIssue({ stock: 20, badge }, 1), 'Out of stock');
+  }
+  assert.equal(stockIssue({ stock: 20, badge: 'In Stock' }, 1), '');
+});

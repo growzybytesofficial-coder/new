@@ -13,7 +13,7 @@ export const adminOnly = asyncHandler(async (req, res, next) => {
 });
 
 export const adminOrManager = asyncHandler(async (req, res, next) => {
-  if (req.authType === 'admin' && req.user && ['admin', 'manager', 'staff'].includes(String(req.user.role || '').toLowerCase())) {
+  if (req.authType === 'admin' && req.user && ['admin', 'manager', 'sub-admin', 'staff'].includes(String(req.user.role || '').toLowerCase())) {
     next();
   } else {
     return res.status(403).json({

@@ -43,3 +43,15 @@ test('permission payloads reject unknown modules and malformed access levels', (
   assert.equal(normalizeAdminPermissions({ root: { manage: true } }), null);
   assert.equal(normalizeAdminPermissions({ products: { view: 'yes' } }), null);
 });
+
+test('sub-admin needs assigned access and cannot administer staff', () => {
+  const user = { role: 'sub-admin', permissions: null };
+  assert.equal(hasAdminPermission(user, 'orders'), false);
+  user.permissions = { orders: { view: true }, products: { manage: true } };
+  assert.equal(hasAdminPermission(user, 'orders'), true);
+  assert.equal(hasAdminPermission(user, 'orders', 'manage'), false);
+  assert.equal(hasAdminPermission(user, 'products', 'manage'), true);
+  assert.equal(hasAdminPermission(user, 'settings'), false);
+  user.permissions = { data_management: { manage: true }, staff: { manage: true } };
+  assert.equal(hasAdminPermission(user, 'staff'), false);
+});

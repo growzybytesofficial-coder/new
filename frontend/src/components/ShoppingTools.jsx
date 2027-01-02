@@ -1,3 +1,4 @@
+import { isProductOutOfStock } from '../../../shared/cartStock.mjs';
 ﻿import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeftRight, History, X } from 'lucide-react'
@@ -91,7 +92,7 @@ export function CompareProducts({ product, products }) {
           </div>
           {[
             ['Price', price],
-            ['Availability', p => Number(p.stock) > 0 ? 'In stock' : 'Out of stock'],
+            ['Availability', p => Number(p.stock) > 0 && !isProductOutOfStock(p) ? 'In stock' : 'Out of stock'],
             ['SKU', p => p.sku || '—'],
             ['Specifications', p => p.specs?.join('\n') || p.short || '—']
           ].map(([label, value]) => <div key={label} className="border-t border-slate-200 pt-2">

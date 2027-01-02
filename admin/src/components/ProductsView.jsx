@@ -1,6 +1,10 @@
+import ProductQuickEdit from './ProductQuickEdit.jsx';
+import { inventoryStatus, setAvailability } from '../../../shared/productAvailability.mjs';
+import { isProductOutOfStock } from '../../../shared/cartStock.mjs';
+import BulkEditor from './BulkEditor.jsx';
 import ProductPhoto, { photoSources } from '../../../shared/ProductPhoto.jsx'
 import './ProductsView.css';
-import { formatPriceAmount } from '../../../shared/price.mjs';
+import { formatPriceAmount, getWholesalePrice } from '../../../shared/price.mjs';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Search,
@@ -39,6 +43,7 @@ export default function ProductsView({
   setProducts, // Optional prop to allow adding products dynamically
   persistProducts,
   persistProductUpdate,
+  saveBulkProducts,
   imageMap = {},
   isFetchingImages = false,
   fetchProductImages,
@@ -65,6 +70,12 @@ export default function ProductsView({
   const [showExportModal, setShowExportModal] = useState(false);
 
   // Edit / Delete Modal states
+  const [quickId, setQuickId] = useState(null);
+  const counts = useMemo(() => products.reduce((result, product) => {
+    result[inventoryStatus(product)]++;
+    result.units += Number(product.stock) || 0;
+    return result;
+  }, { SoldOut: 0, LowStock: 0, Healthy: 0, units: 0 }), [products]);
   const [editingProduct, setEditingProduct] = useState(null);
   const [deletingProduct, setDeletingProduct] = useState(null);
   const [selectedProductIds, setSelectedProductIds] = useState([]);
@@ -112,6 +123,20 @@ export default function ProductsView({
     showToast(`Stock levels updated for product: ${nextStock} units`);
   };
 
+  const changeAvailability = (product, available) => {
+    let quantity = product.stock;
+    if (available && !(Number(quantity) > 0)) {
+      quantity = window.prompt(`Enter available units for ${product.name}`);
+      if (quantity === null) return;
+    }
+    try {
+      const updated = setAvailability(product, available, quantity);
+      setProducts?.(items => items.map(item => item.id === product.id ? updated : item));
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
+  };
+
   const toggleStatus = (productId) => {
     const current = products.find((product) => product.id === productId)?.isActive !== false;
     const isActive = !current;
@@ -141,14 +166,16 @@ export default function ProductsView({
       selectedStatus === 'All' ||
       (selectedStatus === 'Active' && product.isActive !== false) ||
       (selectedStatus === 'Inactive' && product.isActive === false) ||
-      (selectedStatus === 'SoldOut' && Number(product.stock) <= 0) ||
+      (selectedStatus === 'InStock' && !isProductOutOfStock(product)) ||
+      (selectedStatus === 'LowStock' && inventoryStatus(product) === 'LowStock') ||
+      (selectedStatus === 'SoldOut' && isProductOutOfStock(product)) ||
       (selectedStatus === 'With' && hasImage) ||
       (selectedStatus === 'Without' && !hasImage);
 
     // Sidebar filter mode checks
     if (productFilterMode === 'out_of_stock') {
       const stock = localStock[product.id] ?? Number(product.stock || 0);
-      if (stock > Number(product.stockAlertQty ?? 5)) return false;
+      if (!isProductOutOfStock(product) && stock > Number(product.stockAlertQty ?? 5)) return false;
     }
 
     return matchesSearch && matchesCategory && matchesStatus;
@@ -167,7 +194,10 @@ export default function ProductsView({
   // Pagination
   const totalItems = filteredProducts.length;
   const totalPages = Math.ceil(totalItems / itemsPerPage) || 1;
-  const indexOfLastItem = currentPage * itemsPerPage;
+  useEffect(() => {
+    if (currentPage > totalPages) setCurrentPage(totalPages);
+  }, [totalPages, currentPage]);
+  const indexOfLastItem = Math.min(currentPage, totalPages) * itemsPerPage;
   const indexOfFirstItem = indexOfLastItem - itemsPerPage;
   const currentProducts = filteredProducts.slice(indexOfFirstItem, indexOfLastItem);
 
@@ -309,7 +339,7 @@ export default function ProductsView({
   };
 
   const handleBulkDeleteProducts = () => {
-    if (!selectedProductIds.length || !window.confirm(`Delete ${selectedProductIds.length} selected product(s)? This cannot be undone.`)) return;
+    if (!selectedProductIds.length || !window.confirm(`Delete ${selectedProductIds.length} selected product(s). This cannot be undone.`)) return;
     const ids = new Set(selectedProductIds);
     setProducts?.(prev => {
       const next = prev.filter(product => !ids.has(product.id));
@@ -321,41 +351,15 @@ export default function ProductsView({
     showToast(`${ids.size} product(s) deleted from catalog.`, 'info');
   };
 
-  const handleBulkUpdateProducts = () => {
-    if (!selectedProductIds.length) return;
-    const field = window.prompt('Bulk update field: status, category, or stock');
-    if (!field) return;
-    const normalizedField = field.trim().toLowerCase();
-    if (normalizedField === 'status') {
-      const value = window.prompt('Set status: active or inactive');
-      if (!value || !['active', 'inactive'].includes(value.trim().toLowerCase())) return;
-      const active = value.trim().toLowerCase() === 'active';
-      const ids = new Set(selectedProductIds);
-      setLocalStatus(prev => Object.fromEntries(Object.entries(prev).map(([id, current]) => [id, ids.has(id) ? active : current])));
-      setProducts?.(prev => prev.map(product => ids.has(product.id) ? { ...product, isActive: active } : product));
-      showToast(`${ids.size} product(s) listing status updated.`);
-    } else if (normalizedField === 'category') {
-      const value = window.prompt('Enter the new category');
-      if (!value?.trim()) return;
-      const category = availableCategoryRecords.find((item) => item.name.trim().toLowerCase() === value.trim().toLowerCase());
-      if (!category) {
-        showToast('Category not found. Add it in Catalog Categories first.', 'error');
-        return;
-      }
-      const ids = new Set(selectedProductIds);
-      setProducts?.(prev => {
-        const next = prev.map(product => ids.has(product.id) ? { ...product, category: category.name, categories: [category.name], categoryIds: [category.id] } : product);
-        return next;
-      });
-      showToast(`${ids.size} product(s) category updated.`);
-    } else if (normalizedField === 'stock') {
-      const value = Number(window.prompt('Enter the new stock quantity'));
-      if (!Number.isInteger(value) || value < 0) return;
-      const ids = new Set(selectedProductIds);
-      setLocalStock(prev => Object.fromEntries(Object.entries(prev).map(([id, current]) => [id, ids.has(id) ? value : current])));
-      setProducts?.(prev => prev.map(product => ids.has(product.id) ? { ...product, stock: value } : product));
-      showToast(`${ids.size} product(s) stock updated to ${value}.`);
-    }
+  const [bulkField, setBulkField] = useState(null);
+  const [bulkRows, setBulkRows] = useState(null);
+  const handleBulkUpdateProducts = (field = null) => {
+    setBulkField(field);
+    const ids = new Set(selectedProductIds);
+    setBulkRows(products.filter(row => ids.has(row.id)));
+  };
+  const saveBulk = async (items, change, onProgress) => {
+    await saveBulkProducts(items, change);
     setSelectedProductIds([]);
   };
 
@@ -461,12 +465,12 @@ export default function ProductsView({
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Out of Stock Alert count</span>
+          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Inventory summary</span>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-black text-amber-600">
-              {products.filter(p => (localStock[p.id] ?? 10) <= Number(p.stockAlertQty ?? 5)).length}
+              {counts.units.toLocaleString('en-IN')}
             </span>
-            <span className="text-xs text-slate-400 font-bold">devices below critical limit</span>
+            <span className="text-xs text-slate-400 font-bold">units on hand</span>
           </div>
         </div>
 
@@ -490,6 +494,22 @@ export default function ProductsView({
         </div>
       </div>
 
+      <div className="grid grid-cols-3 gap-2" aria-label="Stock filters">
+        {[
+          ['InStock', 'In Stock', counts.Healthy + counts.LowStock, 'bg-emerald-50 text-emerald-800 border-emerald-200'],
+          ['LowStock', 'Low Stock', counts.LowStock, 'bg-amber-50 text-amber-900 border-amber-200'],
+          ['SoldOut', 'Out of Stock', counts.SoldOut, 'bg-red-50 text-red-800 border-red-200'],
+        ].map(([id,label,count,color]) => (
+          <button key={id} type="button" aria-pressed={selectedStatus === id}
+            onClick={() => {
+              setSelectedStatus(selectedStatus === id ? 'All' : id);
+              if (productFilterMode === 'out_of_stock') setProductFilterMode('all');
+            }}
+            className={`flex flex-wrap items-center justify-between gap-1 rounded-xl border p-3 text-xs font-bold ${color} ${selectedStatus === id ? 'ring-2 ring-current' : ''}`}>
+            {label}<strong className="text-lg">{count}</strong>
+          </button>
+        ))}
+      </div>
       {/* Filters panels */}
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
         <div className="catalog-filters grid min-w-0 gap-3">
@@ -530,6 +550,8 @@ export default function ProductsView({
               <option value="All">All Products</option>
               <option value="Active">Active</option>
               <option value="Inactive">Inactive</option>
+              <option value="InStock">In Stock</option>
+              <option value="LowStock">Low Stock</option>
               <option value="SoldOut">Out of Stock</option>
               <option value="With">Has Image Only</option>
               <option value="Without">No Image Only</option>
@@ -557,6 +579,8 @@ export default function ProductsView({
 
       {/* Main Table view conditional display */}
       <div className="catalog-results overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+        {bulkRows && <BulkEditor type="products" initialField={bulkField} rows={bulkRows} categories={availableCategoryRecords}
+          showToast={showToast} onSave={saveBulk} onClose={() => setBulkRows(null)} />}
         <BulkActionBar
           selectedCount={selectedProductIds.length}
           totalCount={currentProducts.length}
@@ -564,9 +588,11 @@ export default function ProductsView({
           onToggleAll={toggleAllProducts}
           onClear={() => setSelectedProductIds([])}
           onDelete={handleBulkDeleteProducts}
-          onUpdate={handleBulkUpdateProducts}
+          onUpdate={() => handleBulkUpdateProducts()}
           updateLabel="Bulk Update"
         />
+        {selectedProductIds.length > 0 && <button type="button" className="mx-4 my-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800"
+          onClick={() => handleBulkUpdateProducts('availability')}>Change stock status ({selectedProductIds.length})</button>}
         {isFetchingImages && !products.length ? (
           <div className="flex flex-col items-center justify-center py-20">
             <div className="animate-spin h-8 w-8 rounded-full border-4 border-slate-200 border-t-red-600 mb-3" />
@@ -711,6 +737,11 @@ export default function ProductsView({
                 {currentProducts.map((product) => {
                   const hasImage = hasPhoto(product);
                   const stock = localStock[product.id] ?? Number(product.stock || 0);
+                  if (quickId === product.id) return (
+                    <ProductQuickEdit key={product.id} product={product} products={products} categories={availableCategoryRecords}
+                      onSave={handleSaveProduct} onClose={() => setQuickId(null)} />
+                  );
+                  const soldOut = isProductOutOfStock(product);
                   const stockAlertQty = Number(product.stockAlertQty ?? 5);
                   const active = localStatus[product.id] ?? product.isActive !== false;
 
@@ -753,11 +784,13 @@ export default function ProductsView({
                           <Tag size={10} className="text-red-500" />
                           <span>{(product.categories || [product.category]).filter(Boolean).join(', ')}</span>
                         </div>
+                        <button type="button" className="mt-1 py-1 text-[11px] font-bold text-blue-700 hover:underline"
+                          aria-label={`Quick edit ${product.name}`} onClick={() => setQuickId(product.id)}>Quick edit</button>
                       </td>
 
                       {/* Price tag */}
                       <td className="px-5 py-3">
-                        <div className="font-black text-slate-900 text-xs">₹{formatPriceAmount(product.price)}</div>
+                        <div className="font-black text-slate-900 text-xs">₹{formatPriceAmount(getWholesalePrice(product))}</div>
                         {product.oldPrice && (
                           <div className="text-[10px] text-slate-400 line-through font-bold mt-0.5">₹{product.oldPrice.toLocaleString('en-IN')}</div>
                         )}
@@ -798,8 +831,19 @@ export default function ProductsView({
                             +
                           </button>
                         </div>
-                        {stock <= stockAlertQty && (
-                          <div className="text-[9px] text-amber-600 font-bold tracking-wide mt-1">⚠️ Low Safety Stock</div>
+                        <select
+                          aria-label={`Stock status for ${product.name}`}
+                          value={soldOut ? 'out' : 'in'}
+                          onChange={event => changeAvailability(product, event.target.value === 'in')}
+                          className={`mt-1.5 rounded-lg border px-2 py-1 text-[11px] font-bold cursor-pointer ${soldOut
+                            ? 'border-red-200 bg-red-50 text-red-700'
+                            : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}
+                        >
+                          <option value="in">In Stock</option>
+                          <option value="out">Out of Stock</option>
+                        </select>
+                        {!soldOut && stock <= stockAlertQty && (
+                          <div className="text-[9px] text-amber-600 font-bold tracking-wide mt-1">⚠️ Low stock (limit {stockAlertQty})</div>
                         )}
                       </td>
 
@@ -1072,7 +1116,7 @@ export default function ProductsView({
           onClose={() => setDeletingProduct(null)}
           onConfirm={handleDeleteProduct}
           title="Delete Hardware Device"
-          message="Are you sure you want to permanently remove this device specification from the wholesale catalog? It will no longer be visible in the catalog, cart, or inventory tables."
+          message="Confirm you want to permanently remove this device specification from the wholesale catalog. It will no longer be visible in the catalog, cart, or inventory tables."
           itemName={deletingProduct.name}
           itemDetail={`SKU: ${deletingProduct.sku} • Category: ${(deletingProduct.categories || [deletingProduct.category]).filter(Boolean).join(', ')} • Price: ₹${deletingProduct.price}`}
         />

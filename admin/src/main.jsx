@@ -59,7 +59,7 @@ const DatabaseStatusBadge = ({ status }) => {
     ? 'Checking database'
     : isConnected
       ? 'Database connected'
-      : 'Database unavailable';
+      : status === 'limited' ? 'Database limit reached' : 'Database unavailable';
   const styles = isConnected
     ? 'border-emerald-100 bg-emerald-50 text-emerald-700'
     : status === 'checking'
@@ -241,9 +241,9 @@ function AdminApp() {
 
   const checkDatabaseConnection = useCallback(async () => {
     try {
-      const response = await apiFetch('/api/health');
+      const response = await apiFetch('/api/health', { cache: 'no-store' });
       const payload = await response.json();
-      setDatabaseConnection(response.ok && payload.database === 'connected' ? 'connected' : 'unavailable');
+      setDatabaseConnection(response.ok && payload.database === 'connected' ? 'connected' : payload.databaseState === 'limited' ? 'limited' : 'unavailable');
     } catch {
       setDatabaseConnection('unavailable');
     }
@@ -474,8 +474,13 @@ function AdminApp() {
   useEffect(() => {
     if (!isAuthenticated || databaseConnection !== 'connected' || hasHydratedAdminState) return undefined;
     const controller = new AbortController();
-    hydrateAdminState(controller.signal);
-    return () => controller.abort();
+    let retry;
+    hydrateAdminState(controller.signal).then(loaded => {
+      if (!loaded && !controller.signal.aborted) {
+        retry = setTimeout(() => setLoadAttempt(value => value + 1), 15000);
+      }
+    });
+    return () => { controller.abort(); clearTimeout(retry); };
   }, [isAuthenticated, databaseConnection, hasHydratedAdminState, loadAttempt]);
 
   useEffect(() => {
@@ -530,6 +535,26 @@ function AdminApp() {
       setIsFetchingImages(false);
     }
   }, [showToast]);
+
+  const saveBulkProducts = async (items, change) => {
+    await productSyncQueue.current;
+    const edits = items.map(({ id, before, patch }) => ({ id: String(id), before, after: patch }));
+    const response = await apiFetch('/api/products/bulk', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ edits, change }),
+    });
+    const result = await response.json();
+    if (!response.ok || !result.success || result.updates?.length !== edits.length) {
+      throw new Error(result.message || 'Could not confirm all changes.');
+    }
+    const patches = new Map(result.updates.map(p => [p.id, p]));
+    const merge = rows => rows.map(row => patches.has(String(row.id))
+      ? { ...row, ...patches.get(String(row.id)) } : row);
+    // Acknowledged changes must not trigger a second full catalog sync.
+    lastSavedProductSnapshot.current = JSON.stringify(merge(JSON.parse(lastSavedProductSnapshot.current)));
+    setProductsList(merge);
+  };
 
   const currentProducts = useRef(productsList);
   currentProducts.current = productsList;
@@ -617,7 +642,7 @@ function AdminApp() {
   };
 
   const deleteOrder = async (orderId, shouldConfirm = true) => {
-    if (shouldConfirm && !confirm('Are you sure you want to cancel and delete this order record?')) return;
+    if (shouldConfirm && !confirm('Confirm you want to cancel and delete this order record.')) return;
     try {
       const response = await apiFetch(`/api/orders/${orderId}`, {
         method: 'DELETE',
@@ -697,7 +722,7 @@ function AdminApp() {
 
   const handleImageDelete = async () => {
     if (!activeProduct) return;
-    if (!confirm(`Are you sure you want to remove the image for ${activeProduct.name}?`)) return;
+    if (!confirm(`Confirm you want to remove the image for ${activeProduct.name}.`)) return;
 
     setIsSubmitting(true);
     setModalError('');
@@ -827,7 +852,7 @@ function AdminApp() {
         if (!token) throw new Error('Login response did not include an access token.');
 
         const role = data.user?.role || '';
-        if (!['admin', 'manager', 'staff'].includes(role.toLowerCase())) {
+        if (!['admin', 'manager', 'sub-admin', 'staff'].includes(role.toLowerCase())) {
           throw new Error('Access denied. Administrator privileges required.');
         }
 
@@ -1353,6 +1378,7 @@ function AdminApp() {
               { id: 'blog', label: 'Blogs CMS Editor', icon: FileText },
               { id: 'staff', label: 'Staff Logins', icon: Users },
               { id: 'suppliers', label: 'Suppliers directory', icon: Users },
+              { id: 'app_store', label: 'Integration Apps', icon: Globe },
               { id: 'settings', label: 'Storefront config', icon: Settings },
               { id: 'logs', label: 'Action Logs', icon: Activity }
             ].filter((item) => hasAdminPermission(adminUser, item.id, 'view')).map(item => {
@@ -1427,7 +1453,16 @@ function AdminApp() {
               )}
             </div>
           </div>
-          {!hasHydratedAdminState && (
+          {['limited', 'unavailable'].includes(databaseConnection) && (
+            <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-950">
+              <p className="font-bold">{databaseConnection === 'limited'
+                ? 'The hosting account has reached its hourly database connection limit.'
+                : 'The database is temporarily unavailable.'}</p>
+              <p className="mt-2">Reconnecting automatically. Your admin modules will load when the database is available.</p>
+              <button type="button" onClick={checkDatabaseConnection} className="mt-3 rounded-lg border border-amber-400 bg-white px-3 py-2 font-semibold">Check status</button>
+            </div>
+          )}
+          {!hasHydratedAdminState && !contentError && ['checking', 'connected'].includes(databaseConnection) && (
             <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm font-semibold text-slate-500">
               Loading your authorized admin modules…
             </div>
@@ -1446,7 +1481,7 @@ function AdminApp() {
               <button type="button" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 disabled:opacity-60"
                 disabled={isFetchingCustomers || isFetchingOrders}
                 onClick={refreshAll}>
-                {isFetchingCustomers || isFetchingOrders ? 'Refreshing?' : 'Refresh data'}
+                {isFetchingCustomers || isFetchingOrders ? 'Refreshing...' : 'Refresh data'}
               </button>
             </div>
           )}
@@ -1538,6 +1573,7 @@ function AdminApp() {
               setProducts={setProductsList}
               persistProducts={persistProductCatalog}
               persistProductUpdate={persistProductUpdate}
+              saveBulkProducts={saveBulkProducts}
               imageMap={imageMap}
               isFetchingImages={isFetchingImages}
               fetchProductImages={refreshAll}
@@ -1780,7 +1816,7 @@ function AdminApp() {
                   <input
                     type="url"
                     className="w-full text-xs font-semibold rounded-lg border px-3 py-2 bg-white focus:outline-none focus:border-red-500"
-                    placeholder="https://images.unsplash.com/photo-1557597774-9d273605dfa9?w=500"
+                    placeholder="https://images.unsplash.com/photo-1557597774-9d273605dfa9"
                     value={externalUrl}
                     onChange={(e) => setExternalUrl(e.target.value)}
                   />

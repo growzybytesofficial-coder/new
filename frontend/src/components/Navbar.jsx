@@ -1,3 +1,4 @@
+import { matchesProduct, normalizeProductSearch } from '../../../shared/productSearch.mjs';
 import ProductPhoto from '../../../shared/ProductPhoto.jsx'
 import OrderNotice from '../components/OrderNotice'
 import { useStoreContact } from '../context/StoreContentContext.jsx'
@@ -206,16 +207,8 @@ export default function Navbar() {
       setSearchResults([])
       return
     }
-    const q = searchQuery.toLowerCase().trim()
-    const filtered = products
-      .filter(
-        (p) =>
-          String(p.name || '').toLowerCase().includes(q) ||
-          String(p.category || '').toLowerCase().includes(q) ||
-          String(p.sku || '').toLowerCase().includes(q) ||
-          String(p.short || '').toLowerCase().includes(q)
-      )
-      .slice(0, 6)
+    const q = normalizeProductSearch(searchQuery)
+    const filtered = products.filter(p => matchesProduct(p, q)).slice(0, 6)
     setSearchResults(filtered)
   }, [searchQuery, products])
 

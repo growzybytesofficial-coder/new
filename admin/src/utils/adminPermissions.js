@@ -85,6 +85,7 @@ export const resolveAdminPermissions = (user) => {
     return Object.fromEntries(ADMIN_PERMISSION_IDS.map((id) => [id, { view: true, manage: true }]));
   }
   if (user?.permissions == null) {
+    if (String(user?.role || '').toLowerCase() === 'sub-admin') return createEmptyAdminPermissions();
     const legacy = createEmptyAdminPermissions();
     for (const id of ADMIN_PERMISSION_IDS) {
       if (id !== 'staff') legacy[id] = { view: true, manage: true };

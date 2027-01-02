@@ -130,6 +130,7 @@ export const readCatalogProducts = async ({ requireLive = false } = {}) => {
     const fetchPage = async (page) => {
       const token = localStorage.getItem('user_token')
       const response = await apiFetch(`/api/products?limit=200&page=${page}`, {
+        cache: 'no-store',
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       })
       if ((response.status === 401 || response.status === 403) && token) {

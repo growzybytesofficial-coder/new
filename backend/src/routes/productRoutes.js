@@ -1,3 +1,6 @@
+import { hasOutOfStockBadge } from '../../../shared/cartStock.mjs';
+import { matchesProduct, normalizeProductSearch } from '../../../shared/productSearch.mjs';
+import { productPatch, productValue } from '../../../shared/bulkProduct.mjs';
 import express from 'express';
 import multer from 'multer';
 import path from 'path';
@@ -76,7 +79,7 @@ const readStorefrontCatalog = async () => {
   const state = typeof rows[0]?.state === 'string' ? JSON.parse(rows[0].state) : rows[0]?.state;
   const showOutOfStock = state?.storeSettings?.showOutOfStock !== false;
   return (await readSharedCatalog()).filter(product =>
-    isProductActive(product) && (showOutOfStock || Number(product.stock) > 0)
+    isProductActive(product) && (showOutOfStock || hasOutOfStockBadge(product) || Number(product.stock) > 0)
   );
 };
 
@@ -191,9 +194,9 @@ const syncDatabaseCatalog = async (products) => {
           (id, name, sku, category, price, old_price, purchaseRate,
            supplierMargin, retailPercentage, salePrice, retailPrice, minSaleQty,
            stockAlertQty, cashbackPercentage, boxSize, preOrderStatus, preOrderDays,
-           badge, section, short_description, description, specs, image, stock, isActive,
+           badge, savedPromoBadge, section, short_description, description, specs, image, stock, isActive,
            seoTitle, seoDescription, seoKeywords, bulkPricing)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
            name = VALUES(name),
            sku = VALUES(sku),
@@ -212,6 +215,7 @@ const syncDatabaseCatalog = async (products) => {
            preOrderStatus = VALUES(preOrderStatus),
            preOrderDays = VALUES(preOrderDays),
            badge = VALUES(badge),
+           savedPromoBadge = VALUES(savedPromoBadge),
            section = VALUES(section),
            short_description = VALUES(short_description),
            description = VALUES(description),
@@ -242,6 +246,7 @@ const syncDatabaseCatalog = async (products) => {
           product.preOrderStatus ? 1 : 0,
           Math.max(0, Number(product.preOrderDays) || 0),
           product.badge || null,
+          product.savedPromoBadge || null,
           product.section || null,
           product.short ?? product.short_description ?? '',
           product.description || '',
@@ -453,7 +458,64 @@ router.post('/image', protect, requireAdminPermission('products', 'manage'), upl
   }
 });
 
-// GET /api/products - Get all products with filtering, search, and pagination
+// Bulk edits lock the selected rows and verify the preview before committing.
+router.post('/bulk', protect, requireAdminPermission('products', 'manage'), async (req, res) => {
+  const { edits, change } = req.body || {};
+  if (!change || !Array.isArray(edits) || !edits.length || edits.some(e => !e || typeof e.id !== 'string' || !e.id)
+    || new Set(edits.map(e => e.id)).size !== edits.length) {
+    return res.status(400).json({ success: false, message: 'Select distinct products.' });
+  }
+  try {
+    const updates = await withCatalogWriteLock(async () => {
+      const db = await getPool().getConnection();
+      try {
+        await db.beginTransaction();
+        const patches = [];
+        for (const edit of edits) {
+          const [[raw]] = await db.execute('SELECT * FROM products WHERE id = ? FOR UPDATE', [edit.id]);
+          const conflict = () => Object.assign(new Error('Catalog changed. Refresh products and review again.'), { statusCode: 409 });
+          if (!raw || raw.id !== edit.id) throw conflict();
+          const row = normalizeDatabaseProduct(raw);
+          if (change.key === 'category') {
+            const [links] = await db.execute('SELECT categoryId FROM product_categories WHERE productId = ?', [edit.id]);
+            row.categoryIds = links.map(link => link.categoryId).sort();
+          }
+          let patch;
+          try { patch = productPatch(row, change); }
+          catch (error) { throw Object.assign(error, { statusCode: 400 }); }
+          if (JSON.stringify(productValue(row, change.key)) !== JSON.stringify(edit.before)
+            || JSON.stringify(patch) !== JSON.stringify(edit.after)) throw conflict();
+
+          if (change.key === 'category') {
+            const [[category]] = await db.execute('SELECT id, name FROM categories WHERE id = ?', [change.value]);
+            if (!category) throw conflict();
+            await db.execute('DELETE FROM product_categories WHERE productId = ?', [edit.id]);
+            await db.execute('INSERT INTO product_categories (productId, categoryId) VALUES (?, ?)', [edit.id, category.id]);
+            await db.execute('UPDATE products SET category = ? WHERE id = ?', [category.name, edit.id]);
+            patch = { category: category.name, categories: [category.name], categoryIds: [category.id] };
+          } else {
+            // Only server-generated field names can enter this statement.
+            const keys = Object.keys(patch).filter(key => key !== 'mrp');
+            const columns = keys.map(key => (key === 'oldPrice' ? 'old_price' : key) + ' = ?');
+            await db.execute('UPDATE products SET ' + columns.join(', ') + ' WHERE id = ?', [...keys.map(key => key === 'bulkPricing' ? JSON.stringify(patch[key]) : patch[key]), edit.id]);
+          }
+          patches.push({ id: edit.id, ...patch });
+        }
+        await db.commit();
+        return patches;
+      } catch (error) {
+        await db.rollback();
+        throw error;
+      } finally {
+        db.release();
+      }
+    });
+    return res.json({ success: true, updates });
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Unable to save product changes.' });
+  }
+});
+
 router.post('/sync', protect, requireAdminPermission('products', 'manage'), async (req, res) => {
   try {
     const { products: incomingProducts } = req.body || {};
@@ -557,6 +619,7 @@ router.get('/', optionalProtect, async (req, res) => {
     const { search, category, section, badge, limit = 50, page = 1 } = req.query;
     const imageMap = await getImageMap();
     const liveProducts = await readStorefrontCatalog();
+    res.set('Cache-Control', 'private, no-store');
 
     let filtered = liveProducts;
 
@@ -574,14 +637,8 @@ router.get('/', optionalProtect, async (req, res) => {
     }
 
     if (search) {
-      const q = search.toLowerCase().trim();
-      filtered = filtered.filter(
-        (p) =>
-          (p.name && p.name.toLowerCase().includes(q)) ||
-          (p.sku && p.sku.toLowerCase().includes(q)) ||
-          ((p.categories || [p.category]).some((name) => String(name).toLowerCase().includes(q))) ||
-          (p.description && p.description.toLowerCase().includes(q))
-      );
+      const q = normalizeProductSearch(search);
+      filtered = filtered.filter(p => matchesProduct(p, q) || normalizeProductSearch(p.description).includes(q));
     }
 
     const total = filtered.length;

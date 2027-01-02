@@ -19,25 +19,34 @@ export const normalizeOtpPhone = (value) => {
   return digits;
 };
 
+export const smsOtpEnabled = () => process.env.MSG91_OTP_ENABLED === 'true';
 const getConfig = () => {
-  const authKey = process.env.MSG91_AUTH_KEY;
-  const templateId = process.env.MSG91_OTP_TEMPLATE_ID;
-  if (!authKey || !templateId) throw new Error('MSG91 OTP is not configured. Set MSG91_AUTH_KEY and MSG91_OTP_TEMPLATE_ID.');
+  const authKey = process.env.MSG91_AUTH_KEY?.trim();
+  const templateId = process.env.MSG91_OTP_TEMPLATE_ID?.trim();
+  if (!authKey || !templateId) throw Object.assign(new Error('SMS OTP is not configured on the server.'), { statusCode: 503 });
   return { authKey, templateId };
 };
 
 export const sendSmsOtp = async (mobile, otp, { authKey, templateId } = getConfig()) => {
+  if (!smsOtpEnabled()) throw Object.assign(new Error('SMS OTP is disabled.'), { statusCode: 503 });
   const url = new URL('https://control.msg91.com/api/v5/otp');
   url.searchParams.set('template_id', templateId);
   url.searchParams.set('mobile', mobile);
   url.searchParams.set('otp_expiry', '10');
   url.searchParams.set('otp_length', '6');
   url.searchParams.set('otp', otp);
-  const response = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(10000), headers: { authkey: authKey, 'content-type': 'application/json' } });
+  const response = await fetch(url, {
+    method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.timeout(10000),
+    headers: { authkey: authKey, 'content-type': 'application/json' },
+    body: JSON.stringify({ OTP: String(otp) }),
+  });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok || result.type === 'error') {
-    throw new Error(result.message || 'Could not send OTP. Please try again.');
+  if (!response.ok || result?.type !== 'success') {
+    throw Object.assign(new Error('SMS OTP could not be sent. Please try again.'), { statusCode: 503 });
   }
+  return result.request_id || null;
 };
 
 const sendOtpToBothChannels = async ({ authKey, templateId, mobile, email, otp, purpose }) => {
@@ -63,25 +72,21 @@ const sendEmailCode = async (email, otp) => {
 
 const dispatchOtp = async ({ mobile, email, otp, purpose, method }, resent = false) => {
   if (!isOtpEnabledForPurpose(purpose)) throw new Error('OTP verification is currently disabled.');
-  const legacy = () => sendOtpToBothChannels({ ...getConfig(), mobile, email, otp, purpose });
+  const useSms = smsOtpEnabled();
+  if (!useSms && method !== 'email' && !whatsappEnabled()) {
+    throw Object.assign(new Error('Mobile OTP is unavailable.'), { statusCode: 503 });
+  }
   if (purpose === 'admin-login') {
-    await legacy();
+    if (useSms) await sendOtpToBothChannels({ ...getConfig(), mobile, email, otp, purpose });
+    else {
+      await sendWhatsAppOtp(mobile, otp);
+      await sendEmailCode(email, otp);
+    }
     return { activityId: null };
   }
-  const signup = purpose === 'register';
-  if (signup) {
-    const missing = [];
-    if (!whatsappEnabled()) missing.push('WHATSAPP_OTP_ENABLED=true');
-    if (whatsappProvider() !== 'aisensy') missing.push('WHATSAPP_OTP_PROVIDER=aisensy');
-    if (!process.env.AISENSY_API_KEY?.trim()) missing.push('AISENSY_API_KEY');
-    if (!process.env.AISENSY_OTP_CAMPAIGN?.trim()) missing.push('AISENSY_OTP_CAMPAIGN');
-    if (missing.length) {
-      throw Object.assign(new Error(`Signup verification is unavailable. Missing server configuration: ${missing.join(', ')}.`), { statusCode: 503 });
-    }
-  }
-  const channel = signup ? 'WhatsApp' : method === 'email' ? 'Email'
-    : whatsappEnabled() ? 'WhatsApp' : method === 'mobile' ? 'SMS' : 'SMS + email';
-  const auditChannel = channel === 'WhatsApp' && whatsappProvider() === 'aisensy' ? 'WhatsApp (AiSensy)' : channel;
+  const channel = purpose === 'login' && method === 'email' ? 'Email' : useSms ? 'SMS' : 'WhatsApp';
+  const smsConfig = channel === 'SMS' ? getConfig() : null;
+  const auditChannel = smsConfig ? 'SMS (MSG91)' : channel === 'WhatsApp' && whatsappProvider() === 'aisensy' ? 'WhatsApp (AiSensy)' : channel;
   const now = Date.now();
   await query('DELETE FROM customer_otp_activity WHERE createdMs < ?', [now - 30 * 86400000]);
   const [entry] = await query(
@@ -91,10 +96,9 @@ const dispatchOtp = async ({ mobile, email, otp, purpose, method }, resent = fal
   let status = 'Failed';
   let messageId;
   try {
-    if (channel === 'WhatsApp') messageId = await sendWhatsAppOtp(mobile, otp);
-    else if (channel === 'Email') await sendEmailCode(email, otp);
-    else if (channel === 'SMS') await sendSmsOtp(mobile, otp);
-    else await legacy();
+    if (smsConfig) messageId = await sendSmsOtp(mobile, otp, smsConfig);
+    else if (channel === 'WhatsApp') messageId = await sendWhatsAppOtp(mobile, otp);
+    else await sendEmailCode(email, otp);
     status = 'Accepted';
     return { channel, activityId: entry.insertId };
   } finally {

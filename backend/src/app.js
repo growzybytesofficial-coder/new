@@ -36,12 +36,11 @@ import paymentRoutes from './routes/paymentRoutes.js';
 import staffRoutes from './routes/staffRoutes.js';
 import walletRoutes from './routes/walletRoutes.js';
 import stockRequirementRoutes from './routes/stockRequirementRoutes.js';
-import { query } from './config/db.js';
+import { database } from './config/db.js';
 import { notFound, errorHandler } from './middleware/errorMiddleware.js';
 import { apiReadLimiter, apiWriteLimiter } from './middleware/rateLimitMiddleware.js';
 
 const app = express();
-app.locals.databaseReady = false;
 
 // Enable trust proxy for express-rate-limit when running behind proxies
 app.set('trust proxy', 1);
@@ -99,27 +98,24 @@ app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
 
 // Request logging (Morgan)
 if (process.env.NODE_ENV !== 'production') {
-  app.use(morgan('dev'));
+  app.use(morgan('dev', { skip: req => req.path.startsWith('/api/shipmozo/webhook/') }));
 } else {
-  app.use(morgan('combined'));
+  app.use(morgan('combined', { skip: req => req.path.startsWith('/api/shipmozo/webhook/') }));
 }
 
 // Backend API Health-check (supports Cloud Run, App Engine, and standard probes)
 // Must be registered BEFORE rate limiters to guarantee 100% reliable health responses
 app.get(['/health', '/api/health', '/_ah/health', '/_ah/start'], async (req, res) => {
-  let databaseReady = false;
-  try {
-    await query('SELECT 1');
-    databaseReady = true;
-  } catch {
-    databaseReady = false;
-  }
-  app.locals.databaseReady = databaseReady;
+  if (database.ready || database.state === 'starting') await database.refresh();
+  const databaseReady = database.ready;
+  res.set('Cache-Control', 'no-store');
 
   res.status(200).json({
     status: databaseReady ? 'ok' : 'degraded',
     success: true,
-    message: 'IT SAATHI Backend API is running smoothly',
+    message: databaseReady ? 'IT SAATHI Backend API is running smoothly' : 'Database temporarily unavailable',
+    databaseState: database.state,
+    retryAfter: databaseReady ? 0 : database.retryAfter,
     database: databaseReady ? 'connected' : 'unavailable',
     verification: {
       whatsapp: process.env.WHATSAPP_OTP_ENABLED === 'true' &&
@@ -137,7 +133,8 @@ app.get(['/health', '/api/health', '/_ah/health', '/_ah/start'], async (req, res
 
 app.use('/api', (req, res, next) => {
   res.set('Cache-Control', 'private, no-store');
-  if (!app.locals.databaseReady) {
+  if (!database.ready) {
+    res.set('Retry-After', String(database.retryAfter));
     return res.status(503).json({
       success: false,
       message: 'Database unavailable; API temporarily unavailable',

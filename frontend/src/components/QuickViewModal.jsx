@@ -1,3 +1,5 @@
+import BulkOffer from '../components/BulkOffer'
+import { isProductOutOfStock } from '../../../shared/cartStock.mjs';
 import ProductPhoto from '../../../shared/ProductPhoto.jsx'
 import OrderNotice from '../components/OrderNotice'
 import ProductRating from '../components/ProductRating'
@@ -21,7 +23,7 @@ export default function QuickViewModal({ product, isOpen, onClose }) {
   const { productImages } = useProductImages()
 
   const isWished = product ? isInWishlist(product.slug) : false
-  const isOutOfStock = product ? Number(product.stock) <= 0 : false
+  const isOutOfStock = isProductOutOfStock(product)
 
   useEffect(() => {
     setQty(1)
@@ -160,6 +162,7 @@ export default function QuickViewModal({ product, isOpen, onClose }) {
                   )}
                 </div>
 
+                <BulkOffer product={product} />
                 <p className="mt-3 text-xs leading-relaxed text-slate-600 line-clamp-3">
                   {product.short || product.desc || 'Premium grade professional hardware with factory certified tolerance and heavy duty copper alloy contacts.'}
                 </p>

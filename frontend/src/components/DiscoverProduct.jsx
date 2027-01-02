@@ -1,3 +1,4 @@
+import { isProductOutOfStock } from '../../../shared/cartStock.mjs';
 ﻿import { useEffect, useMemo, useState } from 'react'
 import { Shuffle, Sparkles } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -10,7 +11,7 @@ function pick(items, previous) {
 }
 
 export default function DiscoverProduct({ products }) {
-  const available = useMemo(() => products.filter(p => p.slug && p.name && Number(p.stock) > 0 && Number(p.price) > 0), [products])
+  const available = useMemo(() => products.filter(p => p.slug && p.name && Number(p.stock) > 0 && !isProductOutOfStock(p) && Number(p.price) > 0), [products])
   const [slug, setSlug] = useState('')
   const item = available.find(p => p.slug === slug)
 

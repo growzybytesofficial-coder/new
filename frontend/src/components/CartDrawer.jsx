@@ -205,7 +205,7 @@ export default function CartDrawer() {
                     {amountNeeded === 0 ? 'FREE' : 'Calculated at checkout'}
                   </span>
                 </div>
-                <div className="flex justify-between font-medium"><span>Processing fee</span><span>₹{PROCESSING_FEE}</span></div>
+                <div className="flex justify-between font-medium"><span>Plateform Fess</span><span>₹{PROCESSING_FEE}</span></div>
                 <div className="border-t border-slate-200 pt-2 flex justify-between text-base font-black text-slate-900">
                   <span>Estimated Total</span>
                   <span className="text-red-700">₹{orderTotalWithFee(subtotal).toLocaleString('en-IN')}</span>

@@ -154,6 +154,7 @@ router.get('/content', async (req, res) => {
           currencySymbol: String(storeSettings.currencySymbol || '₹'),
           freeShippingMinimum: Number(storeSettings.freeShippingMinimum ?? 0),
           codEnabled: storeSettings.codEnabled !== false,
+          snowfallEnabled: storeSettings.snowfallEnabled !== false,
           showOutOfStock: storeSettings.showOutOfStock !== false,
           maintenanceMode: Boolean(storeSettings.maintenanceMode),
           announcementText: String(storeSettings.announcementText || ''),

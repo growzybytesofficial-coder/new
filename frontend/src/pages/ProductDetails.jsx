@@ -1,3 +1,5 @@
+import BulkOffer from '../components/BulkOffer'
+import { isProductOutOfStock } from '../../../shared/cartStock.mjs';
 import { CompareProducts, useProductHistory } from '../components/ShoppingTools'
 import ProductZoom from '../components/ProductZoom'
 import OrderNotice from '../components/OrderNotice'
@@ -84,7 +86,7 @@ export default function ProductDetails() {
 
   const product = products.find((item) => item.slug === slug)
   useProductHistory(product?.slug)
-  const isOutOfStock = product ? Number(product.stock) <= 0 : false
+  const isOutOfStock = isProductOutOfStock(product)
   const isWished = product ? isInWishlist(product.slug) : false
 
   useEffect(() => {
@@ -308,6 +310,7 @@ export default function ProductDetails() {
             </div>
             <p className="-mt-3 text-xs font-medium text-slate-500">GST included</p>
 
+            <BulkOffer product={product} />
             {/* Wholesale Tier Pills */}
             {bulkPricingTiers.length > 0 && (
               <div className="flex flex-wrap gap-1.5 text-center text-xs">

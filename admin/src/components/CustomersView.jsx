@@ -1,3 +1,5 @@
+import BulkEditor from './BulkEditor.jsx';
+import { saveRecords } from '../utils/saveRecords.js';
 import React, { useState, useEffect } from 'react';
 import {
   Users,
@@ -196,7 +198,7 @@ export default function CustomersView({
   };
 
   const handleBulkDeleteCustomers = async () => {
-    if (!selectedCustomerIds.length || !window.confirm(`Delete ${selectedCustomerIds.length} selected customer(s)? This cannot be undone.`)) return;
+    if (!selectedCustomerIds.length || !window.confirm(`Delete ${selectedCustomerIds.length} selected customer(s). This cannot be undone.`)) return;
     try {
       const response = await apiFetch('/api/auth/users', {
         method: 'DELETE',
@@ -216,46 +218,17 @@ export default function CustomersView({
     }
   };
 
-  const handleBulkUpdateCustomers = async () => {
-    if (!selectedCustomerIds.length) return;
-    const field = window.prompt('Bulk update field: status or role');
-    if (!field) return;
-    const normalizedField = field.trim().toLowerCase();
-    if (!['status', 'role'].includes(normalizedField)) return;
-    const value = window.prompt(normalizedField === 'role' ? 'Set role: customer, retailer, or wholesaler' : 'Set status: Active or Suspended');
-    if (!value) return;
-    const normalizedValue = value.trim();
-    if (normalizedField === 'status' && !['active', 'suspended'].includes(normalizedValue.toLowerCase())) return;
-    if (normalizedField === 'role' && !['customer', 'retailer', 'wholesaler'].includes(normalizedValue.toLowerCase())) return;
-    const updatedValue = normalizedField === 'status' ? normalizedValue[0].toUpperCase() + normalizedValue.slice(1).toLowerCase() : normalizedValue.toLowerCase();
+  const [bulkRows, setBulkRows] = useState(null);
+  const handleBulkUpdateCustomers = () => {
     const ids = new Set(selectedCustomerIds);
-    const updates = localCustomers
-      .filter(customer => ids.has(customer._id))
-      .map(customer => ({
-        ...customer,
-        [normalizedField]: updatedValue,
-        ...(normalizedField === 'status' ? { isBlocked: updatedValue === 'Suspended' } : {}),
-      }));
-    try {
-      const response = await apiFetch('/api/auth/users/import', {
-        method: 'POST',
-        headers: getCustomerApiHeaders(),
-        body: JSON.stringify({ users: updates }),
-      });
-      const payload = await response.json();
-      if (!response.ok || !payload.success || !Array.isArray(payload.users)) {
-        throw new Error(payload.message || `Bulk customer update failed (${response.status})`);
-      }
-      const next = localCustomers.map(customer => {
-        const updated = payload.users.find(user => user._id === customer._id);
-        return updated || customer;
-      });
-      persistCustomers(next);
-      setSelectedCustomerIds([]);
-      showToast(`${ids.size} customer account(s) updated successfully.`);
-    } catch (error) {
-      showToast(error.message || 'Bulk customer update failed.', 'error');
-    }
+    setBulkRows(localCustomers.filter(row => ids.has(row._id)));
+  };
+  const saveBulk = async (items, change, onProgress) => {
+    await saveRecords(items, updateCustomerRecord, (saved, failed) => {
+      persistCustomers(localCustomers.map(row => saved.get(row._id) || row));
+      setSelectedCustomerIds(failed);
+      if (failed.length) setBulkRows(prev => prev.filter(row => failed.includes(row._id)));
+    }, onProgress);
   };
 
   // Filter Logic based on subTab
@@ -413,6 +386,8 @@ export default function CustomersView({
 
       {/* Customers Table */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+        {bulkRows && <BulkEditor type="customers" rows={bulkRows}
+          showToast={showToast} onSave={saveBulk} onClose={() => setBulkRows(null)} />}
         <BulkActionBar
           selectedCount={selectedCustomerIds.length}
           totalCount={currentItems.length}
@@ -721,7 +696,7 @@ export default function CustomersView({
           onClose={() => setDeletingCustomer(null)}
           onConfirm={handleDeleteCustomer}
           title="Delete Customer Account"
-          message="Are you sure you want to permanently delete this customer account? All association history, billing records, and cashback wallet balances will be removed."
+          message="Confirm you want to permanently delete this customer account. All association history, billing records, and cashback wallet balances will be removed."
           itemName={deletingCustomer.name}
           itemDetail={`${deletingCustomer.email} • Role: ${deletingCustomer.role} • Status: ${deletingCustomer.status}`}
         />

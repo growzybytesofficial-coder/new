@@ -1,4 +1,5 @@
-import { listActivity, resendActivity, recordReceipt } from '../services/otpActivity.js';
+import { lookupBusiness } from '../services/businessLookup.js';
+import { listActivity, resendActivity, recordReceipt, msg91Webhook } from '../services/otpActivity.js';
 import express from 'express';
 import {
   registerUser,
@@ -26,11 +27,23 @@ import {
   loginValidator,
   updateProfileValidator,
 } from '../validators/authValidator.js';
-import { adminAuthLimiter, authLimiter, loginOtpLimiter, verifyOtpLimiter, otpResendLimiter } from '../middleware/rateLimitMiddleware.js';
+import { adminAuthLimiter, gstLookupLimiter, authLimiter, loginOtpLimiter, verifyOtpLimiter, otpResendLimiter } from '../middleware/rateLimitMiddleware.js';
 
 const router = express.Router();
 
 // Public routes with rate limiting
+router.post('/gst-details', gstLookupLimiter, async (req, res) => {
+  const gstin = String(req.body?.gstin || '').trim().toUpperCase();
+  if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/.test(gstin)) {
+    return res.status(400).json({ message: 'Enter a valid GSTIN.' });
+  }
+  try {
+    const business = await lookupBusiness(gstin);
+    return res.json({ business });
+  } catch {
+    return res.status(503).json({ message: 'GST lookup unavailable.' });
+  }
+});
 router.post('/register', authLimiter, registerValidator, registerUser);
 router.post('/request-login-otp', loginOtpLimiter, requestLoginOtp);
 router.post('/login', loginOtpLimiter, (req, res, next) => {
@@ -51,6 +64,7 @@ router.post('/logout', logoutUser);
 router.get('/otp-activity', protect, requireAdminPermission('customers', 'view'), listActivity);
 router.post('/otp-activity/:id/resend', protect, requireAdminPermission('customers', 'manage'), authLimiter, resendActivity);
 router.post('/otp-receipts', recordReceipt);
+router.post('/msg91-webhook', msg91Webhook());
 router.get('/me', protect, customerOnly, getMe);
 router.put('/profile', protect, customerOnly, updateProfileValidator, updateProfile);
 router.get('/users', protect, requireAnyAdminPermission(['customers', 'cashbacks'], 'view'), getUsers);

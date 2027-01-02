@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { CheckCircle2, CircleAlert, LoaderCircle, Plug, ShieldCheck, Truck, Unplug } from 'lucide-react'
 import { apiFetch } from '../utils/api.js'
 
-export default function ShipmozoIntegration({ showToast }) {
+export default function ShipmozoIntegration({ showToast, onConnectionChange }) {
   const [status, setStatus] = useState({ connected: false, defaultWarehouseId: '' })
   const [warehouses, setWarehouses] = useState([])
   const [publicKey, setPublicKey] = useState('')
@@ -10,6 +10,9 @@ export default function ShipmozoIntegration({ showToast }) {
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState('')
+  useEffect(() => {
+    onConnectionChange?.(isLoading || error ? null : status.connected)
+  }, [isLoading, error, status.connected, onConnectionChange])
 
   const loadStatus = async () => {
     setIsLoading(true)
@@ -77,7 +80,7 @@ export default function ShipmozoIntegration({ showToast }) {
   }
 
   const disconnect = async () => {
-    if (!window.confirm('Disconnect Shipmozo? Existing shipment tracking numbers will remain on orders.')) return
+    if (!window.confirm('Disconnect Shipmozo. Existing shipment tracking numbers will remain on orders.')) return
     setIsSaving(true)
     try {
       const response = await apiFetch('/api/shipmozo/connection', { method: 'DELETE' })
@@ -119,6 +122,22 @@ export default function ShipmozoIntegration({ showToast }) {
             <div className="flex items-start gap-2 rounded-xl border border-emerald-100 bg-emerald-50/60 p-3 text-xs text-emerald-800">
               <ShieldCheck size={15} className="mt-0.5 shrink-0" />
               <p>API keys are encrypted on the server. Shipment bookings are started manually from each order.</p>
+            </div>
+            <div className="space-y-2 rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs text-blue-950">
+              <strong>Automatic shipment updates</strong>
+              <p>Paste this private URL into Shipmozo Shipping Notifications under Webhook. Enable shipment events and use the store order ID in Shipmozo. Copy again after changing API keys.</p>
+              <button type="button" className="rounded-lg bg-blue-900 px-3 py-2 font-bold text-white"
+                onClick={async () => {
+                  try {
+                    const response = await apiFetch('/api/shipmozo/webhook-url')
+                    const result = await response.json()
+                    if (!response.ok || !result.path) throw new Error(result.message || 'Cannot load webhook URL')
+                    const url = new URL(result.path, import.meta.env.VITE_API_URL || window.location.origin)
+                    if (url.protocol !== 'https:' || /^(localhost|127[.]0[.]0[.]1)$/.test(url.hostname)) throw new Error('Open the deployed admin with a public HTTPS API to copy the webhook URL.')
+                    await navigator.clipboard.writeText(url.href)
+                    showToast('Private webhook URL copied')
+                  } catch (err) { showToast(err.message, 'error') }
+                }}>Copy private webhook URL</button>
             </div>
             {!isLoading && !warehouses.length && <p role="status" className="text-xs text-amber-700">Add a pickup warehouse in Shipmozo and refresh this page before booking.</p>}
             <label className="block space-y-1.5">

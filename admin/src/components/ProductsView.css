@@ -106,3 +106,10 @@
   .catalog-list td:last-child button { min-height: 42px; min-width: 42px; justify-content: center; font-size: 12px; }
   .catalog-list td:last-child button:not(:last-child) { flex: 1; }
 }
+.catalog-list tbody tr.quick-product { display: table-row; }
+.catalog-list tbody tr.quick-product > td { text-align: left; padding: 10px; }
+.catalog-list tr.quick-product td:first-child input:not([type=checkbox]) { width: 100%; height: auto; }
+@container catalog (width < 920px) {
+  .catalog-list tbody tr.quick-product { display: block; grid-column: 1 / -1; padding: 0; }
+  .catalog-list tbody tr.quick-product > td { display: block; padding: 0; }
+}

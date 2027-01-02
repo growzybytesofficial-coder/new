@@ -1,4 +1,5 @@
-import { PROCESSING_FEE, orderTotalWithFee } from '../../../shared/orderPolicy.mjs'
+import { DEFAULT_ADMIN_INVOICE, invoiceFromOrder, invoiceSummary, withStateCode } from '../../../shared/orderInvoice.mjs'
+import OrderInvoice from '../../../shared/OrderInvoice.jsx'
 import { lookupPin } from '../../../shared/pincode.mjs'
 import useLiveRecords from '../hooks/useLiveRecords.js';
 import React, { useState, useRef, useEffect } from 'react';
@@ -23,102 +24,10 @@ import {
   Layers,
   Copy
 } from 'lucide-react';
-import { numberToWordsINR } from '../utils/numberToWords.js';
 import { apiFetch } from '../utils/api.js';
-import { storeGstRate, calculateInvoiceTax, getIndianStateName, resolveIndianStateCode } from '../utils/invoiceTax.js';
-import Logo from './Logo.jsx';
+import { storeGstRate, resolveIndianStateCode } from '../utils/invoiceTax.js';
 
-const withStateCode = (state, code) => {
-  const stateName = String(state || '').replace(/\s*\(\s*\d{2}\s*\)\s*$/, '').trim();
-  return code ? `${stateName} (${code})` : stateName;
-};
-
-export const DEFAULT_ADMIN_INVOICE = {
-  companyName: 'IT SAATHI',
-  companyTagline: 'COMPLETE IT ACCESSORIES PARTNER',
-  companyAddress: 'Plot No. 14A, Green Palace, Nagla Rambal, Near Uma Mangalam Garden, 80 Feet Road, Kalindi Vihar, Agra - 282006, Uttar Pradesh',
-  companyGstin: '09AAFFJ1234F1Z5',
-  companyPan: 'AAFFJ1234F',
-  companyPhone: '+91 80060 33345',
-  companyEmail: 'Support@itsaathi.com',
-  bankName: 'Kotak Mahindra Bank',
-  bankAccountName: 'IT SAATHI GLOBAL IMPORTS (OPC) PVT. LTD.',
-  bankAccountNo: '6153943928',
-  bankIfsc: 'KKBK0005006',
-  bankBranch: '',
-  upiId: 'itsaathi.ltd@kotak',
-
-  // Invoice Meta
-  invoiceNumber: 'INV-2026-00109',
-  orderId: 'ORD-84920',
-  invoiceDate: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' }),
-  customerId: 'CUST-1029',
-  paymentMethod: 'Direct bank transfer / NEFT',
-  orderStatus: 'DELIVERED',
-  placeOfSupply: 'Delhi (07)',
-  reverseCharge: 'No',
-
-  // Billing Address
-  billingName: 'Shivam Gupta',
-  billingCompany: 'Delhi Electronics & CCTV Solutions',
-  billingGstin: '07AAAAA1111A1Z1',
-  billingStreet: 'Plot 42, Main Electronic Market, Sadar',
-  billingCityPin: 'New Delhi - 110006',
-  billingState: 'Delhi',
-  billingEmail: 'shivam.delhi@gmail.com',
-  billingPhone: '+91 80060 33345',
-
-  // Shipping Address
-  shippingName: 'Shivam Gupta',
-  shippingCompany: 'Delhi Electronics & CCTV Solutions',
-  shippingStreet: 'Plot 42, Main Electronic Market, Sadar',
-  shippingCityPin: 'New Delhi - 110006',
-  shippingState: 'Delhi',
-  stateCode: '07',
-
-  // Line items
-  items: [
-    {
-      id: '1',
-      description: 'CP Plus 2MP Full HD IR Dome CCTV Camera (CP-VAC-D24L2-V3)',
-      hsn: '85258900',
-      qty: 4,
-      unitPrice: 1350,
-      taxRate: 18,
-    },
-    {
-      id: '2',
-      description: 'Hikvision 4-Channel 1080P Turbo HD DVR with Audio (DS-7204HGHI-K1)',
-      hsn: '85219090',
-      qty: 1,
-      unitPrice: 2850,
-      taxRate: 18,
-    },
-    {
-      id: '3',
-      description: 'Consistent 8-Port 10/100 Mbps Desktop Fast PoE Switch',
-      hsn: '85176290',
-      qty: 1,
-      unitPrice: 1650,
-      taxRate: 18,
-    }
-  ],
-
-  processingFee: PROCESSING_FEE,
-  shippingCharge: 0,
-  extraDiscount: 0,
-  walletApplied: 0,
-  sourceOrderTotal: null,
-
-  terms: [
-    'Goods once sold will not be taken back or exchanged unless approved by authorized IT Saathi warranty center.',
-    'All disputes are subject to Mathura jurisdiction only.',
-    'Manufacturer warranty valid with this original tax invoice.',
-    'This is a computer-generated tax invoice issued by authorized IT SAATHI billing desk.'
-  ],
-
-  authorisedSignatoryFor: 'IT SAATHI'
-};
+export { DEFAULT_ADMIN_INVOICE }
 
 export default function TaxInvoiceView({
   orders = [],
@@ -146,6 +55,9 @@ export default function TaxInvoiceView({
       return {
         ...DEFAULT_ADMIN_INVOICE,
         ...parsed,
+        terms: parsed._id ? parsed.terms : DEFAULT_ADMIN_INVOICE.terms,
+        ...(parsed.invoiceNumber === 'INV-2026-00109' && parsed.orderId === 'ORD-84920'
+          ? { invoiceNumber: DEFAULT_ADMIN_INVOICE.invoiceNumber, orderId: DEFAULT_ADMIN_INVOICE.orderId } : {}),
         processingFee: parsed.processingFee ?? 0,
         placeOfSupply: withStateCode(placeOfSupply, stateCode),
         stateCode: stateCode || '',
@@ -174,6 +86,8 @@ export default function TaxInvoiceView({
   const [selectedOrderId, setSelectedOrderId] = useState('');
   const invoiceData = {
     ...draft,
+    companyGstin: !draft.companyGstin || draft.companyGstin === '09AAFFJ1234F1Z5'
+      ? DEFAULT_ADMIN_INVOICE.companyGstin : draft.companyGstin,
     items: (draft.items || []).map(item => Number(item.taxRate) > 0 ? item : { ...item, taxRate: activeGstRate }),
   };
 
@@ -206,144 +120,37 @@ export default function TaxInvoiceView({
   }, [draft]);
 
   // Load an order into the invoice generator
-  const loadOrderIntoInvoice = (order) => {
+  const [numberStatus, setNumberStatus] = useState('');
+  const requestId = useRef(0);
+  const reserveNumbers = async (order) => {
+    const token = ++requestId.current;
+    setNumberStatus('Loading PDF numbers...');
+    try {
+      const response = await apiFetch('/api/invoices/numbers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sourceOrderId: order?._id || order?.orderId, createdAt: order?.createdAt }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.invoiceNumber || !data.orderId) throw new Error();
+      if (token !== requestId.current) return;
+      setNumberStatus('');
+      return data;
+    } catch {
+      if (token === requestId.current) setNumberStatus('Could not load PDF numbers. Please reload and try again.');
+    }
+  };
+
+  const loadOrderIntoInvoice = async (order) => {
     if (!order) return;
-    const sourceOrderTotal = Number(order.totalAmount) || 0;
-    const storedOrderGstRate = order.gstRate == null ? Number.NaN : Number(order.gstRate);
-    const orderGstRate = Number.isFinite(storedOrderGstRate) && storedOrderGstRate > 0 && storedOrderGstRate <= 100
-      ? storedOrderGstRate
-      : activeGstRate;
-    const buyerGstin = order.gstin || order.user?.gstin || '';
-    const buyerState = order.shippingState || order.shippingAddress?.state ||
-      order.billingAddress?.state || order.billingState || '';
-    const buyerStateCode = resolveIndianStateCode(buyerState, buyerGstin) ||
-      resolveIndianStateCode('', buyerGstin);
-    const placeOfSupply = getIndianStateName(buyerStateCode) || buyerState;
-
-    const formattedItems = (order.items && order.items.length > 0)
-      ? order.items.map((it, idx) => ({
-          id: String(idx + 1),
-          description: it.name || it.description || 'Hardware Item',
-          hsn: it.hsn || '—',
-          sku: it.sku,
-          originalPrice: it.originalPrice,
-          instantCashback: it.instantCashback,
-          couponDiscount: it.couponDiscount,
-          qty: Number(it.quantity || it.qty || 1),
-          unitPrice: Number(it.price || it.unitPrice || 0),
-          taxRate: Number.isFinite(Number(it.taxRate ?? it.gstRate)) &&
-            Number(it.taxRate ?? it.gstRate) > 0 && Number(it.taxRate ?? it.gstRate) <= 100
-            ? Number(it.taxRate ?? it.gstRate)
-            : orderGstRate
-        }))
-      : [
-          {
-            id: '1',
-            description: 'EIRA Hardware / Surveillance Equipment',
-            hsn: '85258900',
-            qty: 1,
-            unitPrice: Math.max(0, sourceOrderTotal - Number(order.processingFee || 0)),
-            taxRate: orderGstRate
-          }
-        ];
-
-    const newInvoice = {
-      ...DEFAULT_ADMIN_INVOICE,
-      companyGstin: storeSettings.storeGstin || '',
-      companyAddress: storeSettings.storeAddress || DEFAULT_ADMIN_INVOICE.companyAddress,
-      invoiceNumber: `ITS-INV-${(order._id || order.orderId || Date.now()).toString().slice(-6).toUpperCase()}`,
-      orderId: order._id || order.orderId || `ORD-${Date.now().toString().slice(-5)}`,
-      invoiceDate: order.createdAt
-        ? new Date(order.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' })
-        : new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' }),
-      customerId: order.user?._id || order.userId || 'CUST-RETAIL',
-      paymentMethod: order.paymentMethod || 'Online Payment',
-      orderStatus: order.status || 'PROCESSING',
-      placeOfSupply: withStateCode(placeOfSupply, buyerStateCode),
-      
-      billingName: order.billingAddress?.name || order.shippingAddress?.fullName || order.customerName || order.user?.name || 'Customer Name',
-      billingCompany: order.billingAddress?.company || order.companyName || order.user?.companyName || '',
-      billingGstin: order.gstin || order.user?.gstin || '',
-      billingStreet: order.billingAddress?.street || order.shippingAddress?.address || order.shippingAddress || 'Customer Address',
-      billingCityPin: order.billingAddress?.pin ? [order.billingAddress.city, order.billingAddress.pin].join(", ") : `${order.shippingAddress?.city || order.shippingArea || ''}, ${order.shippingAddress?.postalCode || order.shippingPincode || ''}`,
-      billingState: order.billingAddress?.state || order.billingState || buyerState,
-      billingEmail: order.customerEmail || order.user?.email || 'customer@itsaathi.in',
-      billingPhone: order.customerPhone || order.user?.phone || '+91 80060 33345',
-
-      shippingName: order.shippingAddress?.fullName || order.customerName || order.user?.name || 'Customer Name',
-      shippingCompany: order.companyName || order.user?.companyName || '',
-      shippingStreet: order.shippingAddress?.address || order.shippingAddress || 'Delivery Address',
-      shippingCityPin: `${order.shippingAddress?.city || order.shippingArea || ''}, ${order.shippingAddress?.postalCode || order.shippingPincode || ''}`,
-      shippingState: buyerState,
-      stateCode: buyerStateCode,
-
-      items: formattedItems,
-      processingFee: Number(order.processingFee) || 0,
-      shippingCharge: Number(order.shippingPrice || 0),
-      extraDiscount: 0,
-      walletApplied: Number(order.walletUsed) || 0,
-      sourceOrderTotal,
-    };
-
+    const numbers = await reserveNumbers(order);
+    if (!numbers) return;
+    const newInvoice = invoiceFromOrder(order, numbers, storeSettings, activeGstRate);
     setInvoiceData(newInvoice);
     showToast(`Loaded Order #${order._id || order.orderId} into Tax Invoice Generator!`, 'success');
   };
 
-  // Calculations
-  const calculateTotals = () => {
-    const sellerStateCode = resolveIndianStateCode('', invoiceData.companyGstin) || resolveIndianStateCode(invoiceData.companyAddress);
-    const placeOfSupplyStateCode = resolveIndianStateCode(
-      invoiceData.placeOfSupply,
-      invoiceData.billingGstin,
-      invoiceData.stateCode
-    ) || resolveIndianStateCode(invoiceData.shippingState, invoiceData.billingGstin) ||
-      resolveIndianStateCode(invoiceData.billingState, invoiceData.billingGstin);
-    const shipping = Number(invoiceData.shippingCharge) || 0;
-    const discount = Number(invoiceData.extraDiscount) || 0;
-    const taxItems = [
-      ...invoiceData.items,
-      ...(shipping > 0 ? [{ qty: 1, unitPrice: shipping, taxRate: activeGstRate }] : []),
-    ];
-    const tax = calculateInvoiceTax(
-      taxItems,
-      sellerStateCode,
-      placeOfSupplyStateCode,
-      invoiceData.sourceOrderTotal != null ? invoiceData.items[0]?.taxRate ?? activeGstRate : activeGstRate,
-      discount
-    );
-    const itemsSubtotal = invoiceData.items.reduce((sum, item) => (
-      sum + Math.max(0,
-        (Number(item.qty) || 0) * (Number(item.unitPrice) || 0) -
-        (Number(item.couponDiscount) || 0)
-      )
-    ), 0);
-    const processingFee = Number(invoiceData.processingFee) || 0;
-    const invoiceTotal = orderTotalWithFee(tax.grossSubtotal, processingFee);
-    const walletApplied = Math.min(Math.max(0, Number(invoiceData.walletApplied) || 0), invoiceTotal);
-    const finalAmount = Math.max(0, invoiceTotal - walletApplied);
-
-    return {
-      ...tax,
-      processingFee,
-      invoiceTotal,
-      itemsSubtotal,
-      walletApplied,
-      shipping,
-      discount: tax.appliedExtraDiscount,
-      finalAmount
-    };
-  };
-
-  const totals = calculateTotals();
-  const invoiceStateCode = resolveIndianStateCode(
-    invoiceData.placeOfSupply,
-    invoiceData.billingGstin,
-    invoiceData.stateCode
-  ) || resolveIndianStateCode(invoiceData.shippingState, invoiceData.billingGstin);
-  const placeOfSupplyLabel = withStateCode(
-    invoiceData.placeOfSupply || invoiceData.shippingState || invoiceData.billingState,
-    invoiceStateCode
-  );
+  const { totals, invoiceStateCode, placeOfSupplyLabel } = invoiceSummary(invoiceData, activeGstRate);
 
   // Print Invoice
   const handlePrint = () => {
@@ -352,6 +159,9 @@ export default function TaxInvoiceView({
 
   // Save Invoice to Registry
   const handleSaveInvoice = async () => {
+    if (draft.invoiceNumber === DEFAULT_ADMIN_INVOICE.invoiceNumber && !draft.sourceOrderId && !draft._id && !draft.manualPdf) {
+      return showToast('Use Create Blank Invoice or select an order before saving the sample.', 'error');
+    }
     const newEntry = {
       ...invoiceData,
       status: 'saved',
@@ -477,6 +287,8 @@ export default function TaxInvoiceView({
     }
   };
 
+  if (numberStatus) return <div role="status" className="p-6">{numberStatus}</div>;
+
   return (
     <div className="space-y-6">
       
@@ -596,10 +408,13 @@ export default function TaxInvoiceView({
           </button>
           
           <button
-            onClick={() => {
+            onClick={async () => {
+              const numbers = await reserveNumbers();
+              if (!numbers) return;
               setInvoiceData({
                 ...DEFAULT_ADMIN_INVOICE,
-                invoiceNumber: `ITS-INV-${Date.now().toString().slice(-5)}`,
+                ...numbers,
+                manualPdf: true,
                 items: [
                   {
                     id: String(Date.now()),
@@ -695,7 +510,14 @@ export default function TaxInvoiceView({
                           <div className="flex items-center justify-end gap-1.5">
                             <button
                               onClick={() => {
-                                setInvoiceData(inv);
+                                const source = inv.sourceOrderId && orders.find(order =>
+                                  (order._id || order.orderId) === inv.sourceOrderId
+                                );
+                                setInvoiceData(source ? {
+                                  ...inv,
+                                  billingCompany: inv.billingCompany || source.billingAddress?.company || source.companyName,
+                                  shippingCompany: inv.shippingCompany || source.companyName,
+                                } : inv);
                                 setActiveTab('preview');
                                 showToast(`Loaded Invoice #${inv.invoiceNumber}`, 'success');
                               }}
@@ -1017,255 +839,7 @@ export default function TaxInvoiceView({
       {/* TAB 3: THE PRINTABLE TAX INVOICE CANVAS */}
       {(activeTab === 'preview' || activeTab === 'editor') && (
         <div className="flex justify-center">
-          <div
-            id="tax-invoice-printable"
-            ref={invoicePrintRef}
-            className="w-full max-w-[850px] bg-white p-8 sm:p-12 shadow-2xl border border-slate-200 text-slate-900 font-sans text-[12px] leading-tight print:m-0 print:w-full print:max-w-none print:p-6 print:shadow-none print:border-none print:text-black"
-          >
-            {/* INVOICE HEADER */}
-            <div className="border-b-2 border-slate-900 pb-5">
-              <div className="flex flex-col sm:flex-row justify-between items-start gap-4">
-                {/* Company Logo & details */}
-                <div className="space-y-2">
-                  <div className="flex items-center gap-3">
-                    <Logo variant="horizontal" size="sm" showTagline={false} />
-                  </div>
-                  <div>
-                    <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 uppercase">
-                      {invoiceData.companyName}
-                    </h1>
-                    <p className="text-[10px] font-bold tracking-wider text-slate-500 uppercase">
-                      {invoiceData.companyTagline}
-                    </p>
-                  </div>
-                  <p className="text-xs text-slate-600 max-w-sm pt-0.5">
-                    {invoiceData.companyAddress}
-                  </p>
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-bold text-slate-700 pt-0.5">
-                    <span>GSTIN: <span className="font-mono">{invoiceData.companyGstin}</span></span>
-                    <span>PAN: <span className="font-mono">{invoiceData.companyPan}</span></span>
-                  </div>
-                  <div className="text-[11px] text-slate-600 font-semibold">
-                    Phone: {invoiceData.companyPhone} &nbsp;|&nbsp; Email: {invoiceData.companyEmail}
-                  </div>
-                </div>
-
-                {/* Big Tax Invoice Badge & Meta */}
-                <div className="text-left sm:text-right space-y-1 self-stretch sm:self-auto">
-                  <div className="inline-block bg-slate-900 text-white px-4 py-1.5 rounded-lg text-sm font-black tracking-wider uppercase">
-                    TAX INVOICE
-                  </div>
-                  <div className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">
-                    Original for Recipient
-                  </div>
-                  <div className="pt-2 text-xs space-y-1">
-                    <div><span className="text-slate-500 font-semibold">Invoice No:</span> <span className="font-mono font-black text-slate-900">{invoiceData.invoiceNumber}</span></div>
-                    <div><span className="text-slate-500 font-semibold">Invoice Date:</span> <span className="font-bold">{invoiceData.invoiceDate}</span></div>
-                    <div><span className="text-slate-500 font-semibold">Order ID:</span> <span className="font-mono font-bold">{invoiceData.orderId}</span></div>
-                    <div><span className="text-slate-500 font-semibold">Place of Supply:</span> <span className="font-bold">{placeOfSupplyLabel || 'State not specified'}</span></div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* BUYER / SHIPPER SECTION */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 py-4 border-b border-slate-200 text-xs">
-              {/* Billed to */}
-              <div className="space-y-1 bg-slate-50/60 p-3.5 rounded-xl border border-slate-100">
-                <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-                  Details of Receiver (Billed To)
-                </div>
-                <div className="font-black text-slate-900 text-sm">{invoiceData.billingName}</div>
-                {invoiceData.billingCompany && (
-                  <div className="font-bold text-slate-700">{invoiceData.billingCompany}</div>
-                )}
-                {invoiceData.billingGstin && (
-                  <div className="font-bold text-red-700 font-mono text-[11px]">
-                    GSTIN: {invoiceData.billingGstin}
-                  </div>
-                )}
-                <div className="text-slate-600">{invoiceData.billingStreet}</div>
-                <div className="text-slate-600">{invoiceData.billingCityPin}</div>
-                <div className="text-slate-600">State: {invoiceData.billingState}</div>
-                <div className="text-slate-600 font-medium">Contact: {invoiceData.billingPhone} | {invoiceData.billingEmail}</div>
-              </div>
-
-              {/* Shipped to */}
-              <div className="space-y-1 bg-slate-50/60 p-3.5 rounded-xl border border-slate-100">
-                <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-                  Details of Consignee (Shipped To)
-                </div>
-                <div className="font-black text-slate-900 text-sm">{invoiceData.shippingName || invoiceData.billingName}</div>
-                {invoiceData.shippingCompany && (
-                  <div className="font-bold text-slate-700">{invoiceData.shippingCompany}</div>
-                )}
-                <div className="text-slate-600">{invoiceData.shippingStreet || invoiceData.billingStreet}</div>
-                <div className="text-slate-600">{invoiceData.shippingCityPin || invoiceData.billingCityPin}</div>
-                <div className="text-slate-600">State: {invoiceData.shippingState || invoiceData.billingState} (Code: {invoiceStateCode || '—'})</div>
-                <div className="text-slate-600 font-medium">Payment Terms: <span className="font-bold text-slate-900">{invoiceData.paymentMethod}</span></div>
-                <div className="text-slate-600 font-medium">Reverse Charge: <span className="font-bold">{invoiceData.reverseCharge || 'No'}</span></div>
-              </div>
-            </div>
-
-            {/* LINE ITEMS TABLE */}
-            <div className="py-4">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="border-y-2 border-slate-900 bg-slate-100 font-black text-[10px] uppercase tracking-wider text-slate-700">
-                    <th className="p-2.5 text-center w-10">#</th>
-                    <th className="p-2.5">Item Description & Spec</th>
-                    <th className="p-2.5 text-center">HSN</th>
-                    <th className="p-2.5 text-center">Qty</th>
-                    <th className="p-2.5 text-right">Unit Rate</th>
-                    <th className="p-2.5 text-right">Taxable Amt</th>
-                    <th className="p-2.5 text-center">GST %</th>
-                    <th className="p-2.5 text-right">GST Amt</th>
-                    <th className="p-2.5 text-right">Total (₹)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {invoiceData.items.map((item, idx) => {
-                    const rate = Number(item.taxRate) || 0;
-                    const lineBase = totals.itemTaxableAmounts[idx] || 0;
-                    const lineTax = totals.itemTaxAmounts[idx] || 0;
-                    const lineTotal = totals.itemGrossAmounts[idx] || 0;
-
-                    return (
-                      <tr key={idx} className="align-top">
-                        <td className="p-2.5 text-center font-bold text-slate-500">{idx + 1}</td>
-                        <td className="p-2.5">
-                          <div className="font-bold text-slate-900">{item.description}</div>
-                          {item.sku}
-                          {item.instantCashback > 0 && <div>₹{item.originalPrice} each · Cashback −₹{item.instantCashback}</div>}
-                          {item.couponDiscount > 0 && <div>Coupon −₹{item.couponDiscount}</div>}
-                        </td>
-                        <td className="p-2.5 text-center font-mono font-medium text-slate-600">{item.hsn || '85258900'}</td>
-                        <td className="p-2.5 text-center font-bold text-slate-900">{item.qty} PCS</td>
-                        <td className="p-2.5 text-right font-medium">₹{Number(item.unitPrice).toFixed(2)}</td>
-                        <td className="p-2.5 text-right font-medium">₹{lineBase.toFixed(2)}</td>
-                        <td className="p-2.5 text-center font-bold text-slate-700">{rate}%</td>
-                        <td className="p-2.5 text-right font-medium">₹{lineTax.toFixed(2)}</td>
-                        <td className="p-2.5 text-right font-black text-slate-900">₹{lineTotal.toFixed(2)}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* TOTALS & TAX BREAKDOWN */}
-            <div className="border-t-2 border-slate-900 pt-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 items-start">
-                
-                {/* Left: Amount in Words & Bank Details */}
-                <div className="space-y-4">
-                  <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
-                    <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">Total Invoice Amount in Words:</div>
-                    <div className="font-black text-xs text-slate-900 mt-1 italic">
-                      {numberToWordsINR(totals.finalAmount)}
-                    </div>
-                  </div>
-
-                  {/* Bank info */}
-                  <div className="border border-slate-200 p-3 rounded-xl space-y-1 text-[11px]">
-                    <div className="font-black text-slate-800 uppercase text-[10px] tracking-wider">Bank &amp; UPI Payment Details:</div>
-                    <div><span className="text-slate-500">Bank Name:</span> <span className="font-bold text-slate-900">{invoiceData.bankName}</span></div>
-                    <div><span className="text-slate-500">Account Name:</span> <span className="font-bold text-slate-900">{invoiceData.bankAccountName}</span></div>
-                    <div><span className="text-slate-500">Account No:</span> <span className="font-mono font-bold text-slate-900">{invoiceData.bankAccountNo}</span></div>
-                    <div><span className="text-slate-500">IFSC Code:</span> <span className="font-mono font-bold text-slate-900">{invoiceData.bankIfsc}</span></div>
-                    <div><span className="text-slate-500">UPI VPA:</span> <span className="font-mono font-bold text-slate-900">{invoiceData.upiId}</span></div>
-                  </div>
-                </div>
-
-                {/* Right: Calculations breakdown */}
-                <div className="space-y-1.5 text-xs bg-slate-50 p-4 rounded-xl border border-slate-200">
-                  <div className="flex justify-between text-slate-600">
-                    <span>Items subtotal (GST inclusive):</span>
-                    <span className="font-bold text-slate-900">₹{totals.itemsSubtotal.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>Taxable value (excluding GST):</span>
-                    <span className="font-bold text-slate-900">₹{totals.taxableSubtotal.toFixed(2)}</span>
-                  </div>
-
-
-                  {totals.taxRows.map((row) => (
-                    <div key={row.label} className="flex justify-between text-slate-600">
-                      <span>+ {row.label}:</span>
-                      <span className="font-bold text-slate-900">₹{row.amount.toFixed(2)}</span>
-                    </div>
-                  ))}
-                  {totals.isInterState === null && (
-                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-[10px] font-semibold text-amber-800" role="alert">
-                      GST state code could not be determined. Verify the seller GSTIN and place of supply before issuing this invoice.
-                    </div>
-                  )}
-
-                  {totals.processingFee > 0 && <div className="flex justify-between text-slate-600"><span>Processing fee:</span><strong>₹{totals.processingFee.toFixed(2)}</strong></div>}
-                  {totals.shipping > 0 && (
-                    <div className="flex justify-between text-slate-600">
-                      <span>Shipping / fixed charges (GST inclusive):</span>
-                      <span className="font-bold text-slate-900">₹{totals.shipping.toFixed(2)}</span>
-                    </div>
-                  )}
-
-                  {totals.discount > 0 && (
-                    <div className="flex justify-between text-emerald-700">
-                      <span>Additional discount:</span>
-                      <span className="font-bold">-₹{totals.discount.toFixed(2)}</span>
-                    </div>
-                  )}
-
-
-                  {totals.walletApplied > 0 && (
-                    <>
-                      <div className="flex justify-between">
-                        <span>Order total before wallet:</span>
-                        <span className="font-bold text-slate-900">₹{totals.invoiceTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                      </div>
-                      <div className="flex justify-between text-emerald-700">
-                        <span>Wallet applied:</span>
-                        <span className="font-bold">-₹{totals.walletApplied.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                      </div>
-                    </>
-                  )}
-
-                  <div className="border-t-2 border-slate-900 pt-2 mt-2 flex justify-between items-center text-sm font-black text-slate-900">
-                    <span>Grand Total / Final Amount Due (INR):</span>
-                    <span className="text-base sm:text-lg text-red-700">₹{totals.finalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* TERMS & SIGNATURE */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-6 mt-6 border-t border-slate-200 text-[11px] items-end">
-              <div className="space-y-1 text-slate-500 leading-normal">
-                <div className="font-black uppercase text-[10px] text-slate-700">Terms & Conditions:</div>
-                <ol className="list-decimal pl-4 space-y-0.5 text-[10px]">
-                  {invoiceData.terms.map((t, idx) => (
-                    <li key={idx}>{t}</li>
-                  ))}
-                </ol>
-              </div>
-
-              <div className="text-center sm:text-right space-y-8">
-                <div className="font-black text-slate-900 text-xs uppercase">
-                  {invoiceData.authorisedSignatoryFor}
-                </div>
-                <div className="pt-8">
-                  <div className="inline-block border-t border-slate-400 px-8 pt-1 text-[10px] font-bold text-slate-500 uppercase">
-                    Authorised Signatory
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* FOOTER BAR */}
-            <div className="mt-8 pt-3 border-t border-slate-200 text-center text-[10px] text-slate-400 font-medium">
-              This is a computer-generated tax invoice issued by IT SAATHI (Jain IT Solutions) • Agra, Uttar Pradesh
-            </div>
-          </div>
+          <OrderInvoice {...{ invoiceData, totals, invoiceStateCode, placeOfSupplyLabel, invoicePrintRef }} />
         </div>
       )}
 

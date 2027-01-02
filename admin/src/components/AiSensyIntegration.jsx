@@ -51,7 +51,7 @@ export default function AiSensyIntegration({ showToast }) {
   }
 
   const disconnect = async () => {
-    if (!window.confirm('Remove the saved AiSensy API key?')) return
+    if (!window.confirm('Remove the saved AiSensy API key.')) return
     setIsSaving(true)
     try {
       const response = await apiFetch('/api/aisensy/config', { method: 'DELETE' })

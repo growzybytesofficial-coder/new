@@ -1,3 +1,4 @@
+import { isProductOutOfStock } from '../../../shared/cartStock.mjs';
 import { RecentlyViewed } from '../components/ShoppingTools'
 import { useStoreContact } from '../context/StoreContentContext.jsx'
 import { catalogHighlights } from '../utils/catalogHighlights.js'
@@ -35,6 +36,7 @@ import { readCatalogProductsSync, subscribeToCatalogChanges } from '../data/live
 import ProductCard from '../components/ProductCard'
 import { formatPriceAmount } from '../../../shared/price.mjs'
 import NetworkGraphic from '../components/NetworkGraphic'
+import DeliveryLane, { DealBuddy } from '../components/DeliveryLane'
 import { useCart } from '../context/CartContext'
 import { useToast } from '../context/ToastContext'
 
@@ -212,8 +214,7 @@ export default function Home() {
 
   const stats = [
     { value: '1050+', label: 'Catalog Products', suffix: 'Available to browse' },
-    { value: products.filter(p => Number(p.stock) > 0).length, label: 'In Stock', suffix: 'Products' },
-    { value: visibleBrands.length, label: 'Brands', suffix: 'Active partners' },
+    { value: products.filter(p => Number(p.stock) > 0 && !isProductOutOfStock(p)).length, label: 'In Stock', suffix: 'Products' },
     { value: visibleCategoryCards.length, label: 'Categories', suffix: 'Shop by department' },
   ]
 
@@ -319,11 +320,11 @@ export default function Home() {
             </div>
 
             {/* Live Stats Counters */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4 gap-3 pt-4">
+            <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-4">
               {stats.map((item) => (
                 <div
                   key={item.label}
-                  className="rounded-2xl border border-slate-200/90 bg-white/90 p-4 shadow-sm backdrop-blur-sm transition hover:-translate-y-1 hover:shadow-md hover:border-red-200"
+                  className="rounded-2xl border border-slate-200/90 bg-white/90 p-2 sm:p-4 shadow-sm backdrop-blur-sm transition hover:-translate-y-1 hover:shadow-md hover:border-red-200"
                 >
                   <div className="text-xl sm:text-2xl font-black text-red-700 tracking-tight">{item.value}</div>
                   <div className="text-xs font-bold text-slate-800 mt-0.5">{item.label}</div>
@@ -335,6 +336,7 @@ export default function Home() {
 
           <NetworkGraphic />
         </div>
+        <DeliveryLane home />
       </section>
 
       {/* 2. INFINITE BRAND MARQUEE TICKER */}
@@ -372,6 +374,7 @@ export default function Home() {
               <div className="inline-flex items-center gap-2 rounded-full bg-red-100 border border-red-200 px-3.5 py-1 text-xs font-black uppercase tracking-wider text-red-700 mb-2">
                 <Flame size={14} className="text-red-600 animate-pulse" /> Limited Time Flash Sale
               </div>
+              <DealBuddy />
               <h2 className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight">
                 Wholesale Hot Deals of the Day
               </h2>

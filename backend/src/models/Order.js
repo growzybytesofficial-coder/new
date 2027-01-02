@@ -27,6 +27,7 @@ const mapOrder = (row, includePrivateNote = true) => {
   const order = {
     ...row,
     billingAddress: parseJson(row.billingAddress),
+    companyName: row.companyName ?? row.profileCompany ?? '',
     _id: row.id,
     items: parseItems(row.items),
     totalAmount: Number(row.totalAmount),
@@ -35,17 +36,19 @@ const mapOrder = (row, includePrivateNote = true) => {
     payableAmount: row.payableAmount == null ? Number(row.totalAmount) : Number(row.payableAmount),
     walletUsed: Number(row.walletUsed) || 0,
     cashbackReward: Number(row.cashbackReward) || 0,
+    shipmozoEvent: parseJson(row.shipmozoEvent),
     shipmozoPackage: parseJson(row.shipmozoPackage),
     whatsappOptIn: row.whatsappOptIn === true || row.whatsappOptIn === 1 || row.whatsappOptIn === '1',
   };
-  if (!includePrivateNote) delete order.privateNote;
+  delete order.profileCompany;
+  if (!includePrivateNote) { delete order.privateNote; delete order.shipmozoEvent; }
   return order;
 };
 
 export const find = async ({ customerEmail } = {}) => {
   const [rows] = await query(
-    `SELECT o.*, b.billName, b.mediaType AS billType, b.updatedAt AS billUpdatedAt
-     FROM orders o LEFT JOIN order_bills b ON b.orderKey = o.id AND b.ownerEmail = LOWER(TRIM(o.customerEmail))
+    `SELECT o.*, u.companyName AS profileCompany, b.billName, b.mediaType AS billType, b.updatedAt AS billUpdatedAt
+     FROM orders o LEFT JOIN users u ON u.email = o.customerEmail LEFT JOIN order_bills b ON b.orderKey = o.id AND b.ownerEmail = LOWER(TRIM(o.customerEmail))
      ${customerEmail ? 'WHERE LOWER(TRIM(o.customerEmail)) = ?' : ''}
      ORDER BY o.createdAt DESC`,
     customerEmail ? [String(customerEmail).trim().toLowerCase()] : []
@@ -55,7 +58,7 @@ export const find = async ({ customerEmail } = {}) => {
 
 export const findById = async (id) => {
   const [rows] = await query(
-    'SELECT * FROM orders WHERE id = ? OR orderId = ? LIMIT 1',
+    `SELECT o.*, u.companyName AS profileCompany FROM orders o LEFT JOIN users u ON u.email = o.customerEmail WHERE o.id = ? OR o.orderId = ? LIMIT 1`,
     [String(id), String(id)]
   );
   return rows[0] ? mapOrder(rows[0]) : null;
@@ -94,7 +97,7 @@ export const create = async (data) => {
       const raw = rows[0]?.state;
       const state = typeof raw === 'string' ? JSON.parse(raw) : raw;
       const coupon = state?.coupons?.find(c => String(c.code).trim().toUpperCase() === data.couponApplied);
-      // Already paid Razorpay orders must retain their originally verified discount.
+      // Already paid gateway orders must retain their originally verified discount.
       if (!data.paymentAttemptId) {
         const subtotal = data.items.reduce((sum, item) => sum + Math.round(item.lineTotal * 100), 0) / 100;
         const result = checkCoupon(coupon, subtotal);
@@ -121,18 +124,21 @@ export const create = async (data) => {
       }
 
       const availableBalance = Math.max(0, Number(users[0].cashbackBalance) || 0);
+      if (paymentMethod === 'Wallet' && availableBalance < payableAmount) {
+        throw Object.assign(new Error('Wallet balance changed. Choose another payment method.'), { statusCode: 409 });
+      }
       walletUsed = Math.min(availableBalance, payableAmount);
       payableAmount = Math.max(0, payableAmount - walletUsed);
     }
 
     await connection.execute(
       `INSERT INTO orders
-        (id, orderId, customerName, customerEmail, customerPhone, alternatePhone, shippingAddress, billingAddress,
+        (id, orderId, customerName, customerEmail, customerPhone, alternatePhone, shippingAddress, billingAddress, companyName,
          nearestLandmark, shippingArea, shippingState, shippingPincode,
          items, totalAmount, processingFee, gstRate, payableAmount, walletUsed, cashbackReward, status, paymentMethod,
          couponApplied, trackingNumber, privateNote, whatsappOptIn, paymentStatus,
          razorpayOrderId, razorpayPaymentId, paymentAttemptId)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         data.orderId,
@@ -142,6 +148,7 @@ export const create = async (data) => {
         data.alternatePhone || null,
         data.shippingAddress,
         data.billingAddress ? JSON.stringify(data.billingAddress) : null,
+        data.companyName ?? null,
         data.nearestLandmark || null,
         data.shippingArea || null,
         data.shippingState || null,
@@ -204,6 +211,56 @@ export const updateDetails = async (id, details) => {
     [details.trackingNumber ?? null, details.privateNote ?? null, String(id), String(id)]
   );
   return findById(id);
+};
+
+export async function receiveShipment(event, stage, { linkId = null, trackingId = null } = {}) {
+  const [rows] = await query(
+    `SELECT * FROM orders WHERE orderId = ? OR shipmozoOrderId = ? OR orderId = ?
+      OR shipmozoReferenceId = ? OR trackingNumber = ? OR id = ? LIMIT 2`,
+    [event.order, event.order, event.reference, event.reference, event.awb, linkId]);
+  if (rows.length !== 1) return null;
+  const order = mapOrder(rows[0]);
+  if (linkId && (order._id !== linkId || order.trackingNumber || order.shipmozoReferenceId || order.shipmozoOrderId)) return null;
+  if (trackingId && (order._id !== trackingId || event.awb !== order.trackingNumber)) return null;
+  if (['Cancelled', 'Returned', 'Delivered'].includes(order.status) ||
+      (!linkId && order.shipmozoStatus === 'Rebooking draft') ||
+      (order.trackingNumber && event.awb && order.trackingNumber !== event.awb) ||
+      (order.shipmozoReferenceId && event.reference && order.shipmozoReferenceId !== event.reference) ||
+      (order.shipmozoOrderId && order.shipmozoOrderId !== order.orderId &&
+       event.order !== order.shipmozoOrderId && event.reference !== order.shipmozoReferenceId &&
+       (!event.awb || event.awb !== order.trackingNumber))) return null;
+  const previous = order.shipmozoEvent || {};
+  if (Date.parse(event.updated) < Date.parse(previous.updated)) return null;
+  const details = { ...previous, ...Object.fromEntries(Object.entries(event).filter(([,v]) => v)),
+    [linkId || trackingId ? 'syncedAt' : 'receivedAt']: new Date().toISOString() };
+  if (linkId) details.previousDraft = order.shipmozoPackage;
+  const [result] = await query(
+    `UPDATE orders SET shipmozoEvent = ?, shipmozoStatus = COALESCE(?, shipmozoStatus),
+      shipmozoCourier = COALESCE(?, shipmozoCourier), trackingNumber = COALESCE(?, trackingNumber),
+      shipmozoReferenceId = COALESCE(shipmozoReferenceId, ?), shipmozoOrderId = COALESCE(shipmozoOrderId, ?),
+      shipmozoPackage = IF(?, NULL, shipmozoPackage), status = COALESCE(?, status)
+      WHERE id = ? AND status = ? AND trackingNumber <=> ? AND shipmozoReferenceId <=> ?
+      AND shipmozoStatus <=> ?`,
+    [JSON.stringify(details), event.status, event.courier, event.awb, event.reference,
+      event.order, Boolean(linkId), stage, order._id, order.status, order.trackingNumber, order.shipmozoReferenceId, order.shipmozoStatus]);
+  if (!result.affectedRows) throw new Error('Concurrent shipment update');
+  return findById(order._id);
+}
+
+export const resetShipmozo = async (order) => {
+  const parcel = { ...order.shipmozoPackage };
+  delete parcel.selectedRate;
+  parcel.retryId = order.orderId + '-R' + randomBytes(5).toString('hex');
+  const [result] = await query(
+    `UPDATE orders SET shipmozoReferenceId = NULL, shipmozoOrderId = NULL,
+      shipmozoEvent = NULL, shipmozoCourier = NULL, trackingNumber = NULL, shipmozoStatus = 'Rebooking draft',
+      shipmozoPackage = ?
+     WHERE id = ? AND shipmozoReferenceId = ? AND status = ?
+       AND trackingNumber <=> ? AND shipmozoStatus <=> ?`,
+    [JSON.stringify(parcel), order._id, order.shipmozoReferenceId, order.status,
+      order.trackingNumber ?? null, order.shipmozoStatus ?? null]
+  );
+  return result.affectedRows ? findById(order._id) : null;
 };
 
 export const updateShipmozo = async (id, details) => {
@@ -345,6 +402,7 @@ export default {
   updatePaymentStatus,
   updateDetails,
   updateShipmozo,
+  resetShipmozo,
   markWhatsappSent,
   upsertMany,
   deleteById,

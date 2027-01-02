@@ -1,3 +1,7 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { syncNotification } from '../services/shipmentSync.js';
+import { receiveShipment } from '../models/Order.js';
+import { shipmentEvent, shipmentStage } from '../services/shipmentEvent.js';
 import express from 'express';
 import { lookupPin } from '../../../shared/pincode.mjs';
 import Order from '../models/Order.js';
@@ -55,7 +59,34 @@ router.get('/delivery-pins', protect, async (req, res) => {
     return res.status(503).json({ success: false });
   }
 });
+const webhookKey = record => createHmac('sha256', record.credentials.privateKey)
+  .update('itsaathi-shipmozo-webhook-v1').digest('hex');
+
+router.post('/webhook/:key', async (req, res) => {
+  try {
+    const record = await getShipmozoRecord();
+    if (!record || !/^[a-f0-9]{64}$/.test(req.params.key) ||
+        !timingSafeEqual(Buffer.from(req.params.key), Buffer.from(webhookKey(record)))) return res.sendStatus(403);
+    const event = shipmentEvent(req.body);
+    if (event.type && event.type.toLowerCase() !== 'forward') return res.json({ success: true, matched: false });
+    if ((!event.order && !event.reference && !event.awb) || (!event.status && !event.awb)) return res.sendStatus(400);
+    const order = await syncNotification(record.credentials, event);
+    return res.json({ success: true, matched: Boolean(order) });
+  } catch {
+    return res.sendStatus(503);
+  }
+});
+
 router.use(protect, adminOrManager);
+
+router.get('/webhook-url', requireAdminPermission('app_store', 'manage'), async (_req, res) => {
+  try {
+    const record = await requireConnection();
+    res.set('Cache-Control', 'no-store').json({ path: '/api/shipmozo/webhook/' + webhookKey(record) });
+  } catch (error) {
+    return respondError(res, error);
+  }
+});
 
 const respondError = (res, error) => res.status(error.statusCode || 502).json({
   success: false,
@@ -75,15 +106,6 @@ const requireConnection = async () => {
 const itemData = (payload) => {
   const data = shipmozoData(payload);
   return Array.isArray(data) ? data[0] || {} : data || {};
-};
-
-const storeOrderStatusFromTracking = (status) => {
-  const value = String(status || '').trim().toLowerCase().replace(/[_-]+/g, ' ');
-  if (value === 'delivered') return 'Delivered';
-  if (value.includes('cancel')) return 'Cancelled';
-  if (value.includes('return') || value.includes('rto')) return 'Returned';
-  if (['shipped', 'picked', 'dispatch', 'transit', 'manifest', 'out for delivery'].some((word) => value.includes(word))) return 'Shipped';
-  return null;
 };
 
 router.get('/status', requireAnyAdminPermission(['app_store', 'orders'], 'view'), async (_req, res) => {
@@ -161,6 +183,24 @@ router.delete('/connection', requireAdminPermission('app_store', 'manage'), asyn
   try {
     await disconnectShipmozo();
     return res.status(200).json({ success: true, connected: false });
+  } catch (error) {
+    return respondError(res, error);
+  }
+});
+
+router.post('/orders/:orderId/rebook', requireAdminPermission('orders', 'manage'), async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.orderId);
+    if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
+    if (req.body?.confirmedCancelled !== true || !order.shipmozoReferenceId ||
+        order.shipmozoReferenceId !== req.body.referenceId ||
+        (order.trackingNumber || '') !== req.body.awb || order.shipmozoStatus !== req.body.shipmentStatus ||
+        /^(cancelled|returned|delivered|shipped)$/i.test(order.status)) {
+      return res.status(409).json({ success: false, message: 'Check the current shipment and order status before rebooking.' });
+    }
+    const updated = await Order.resetShipmozo(order);
+    if (!updated) return res.status(409).json({ success: false, message: 'Shipment changed. Refresh orders first.' });
+    return res.json({ success: true, order: updated });
   } catch (error) {
     return respondError(res, error);
   }
@@ -260,10 +300,11 @@ router.post(['/orders/:orderId/push', '/orders/:orderId/rates', '/orders/:orderI
       return res.status(400).json({ success: false, message: 'Shipmozo requires a 10-digit consignee phone number. Check the order phone number.' });
     }
     const orderDate = new Date(order.createdAt || Date.now()).toISOString().slice(0, 10);
+    const bookingId = order.shipmozoPackage?.retryId || order.orderId;
     const payload = await shipmozoRequest(record.credentials, 'push-order', {
       method: 'POST',
       body: {
-        order_id: order.orderId,
+        order_id: bookingId,
         order_date: orderDate,
         consignee_name: order.customerName,
         consignee_phone: phone,
@@ -297,7 +338,7 @@ router.post(['/orders/:orderId/push', '/orders/:orderId/rates', '/orders/:orderI
     const referenceId = result.reference_id || result.order_id;
     if (!referenceId) throw new Error('Missing Shipmozo reference. Check the seller panel before retrying.');
     const updatedOrder = await Order.updateShipmozo(order._id, {
-      orderId: String(result.order_id || order.orderId),
+      orderId: String(result.order_id || bookingId),
       referenceId: String(referenceId || ''),
       status: 'Order pushed',
       package: packageInfo,
@@ -361,20 +402,25 @@ router.post('/orders/:orderId/schedule-pickup', requireAdminPermission('orders',
   }
 });
 
-router.post('/orders/:orderId/track', requireAdminPermission('orders', 'manage'), async (req, res) => {
+router.post(['/orders/:orderId/track', '/orders/:orderId/link'], requireAdminPermission('orders', 'manage'), async (req, res) => {
   try {
     const record = await requireConnection();
     const order = await Order.findById(req.params.orderId);
     if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
-    if (!order.trackingNumber) return res.status(400).json({ success: false, message: 'This shipment does not have an AWB yet' });
+    const linking = req.path.endsWith('/link');
+    const awb = linking ? String(req.body?.awb || '').trim() : order.trackingNumber;
+    if (!awb || !/^[a-zA-Z0-9_-]{4,64}$/.test(awb)) return res.status(400).json({ success: false, message: 'Enter a valid AWB.' });
     const result = itemData(await shipmozoRequest(record.credentials, 'track-order', {
-      queryParams: { awb_number: order.trackingNumber },
+      queryParams: { awb_number: awb },
     }));
-    const updatedOrder = await Order.updateShipmozo(order._id, {
-      courier: result.courier || null,
-      status: result.current_status || order.shipmozoStatus,
-      orderStatus: storeOrderStatusFromTracking(result.current_status),
-    });
+    const event = shipmentEvent(result);
+    if (event.awb !== awb || !event.status || (linking && (!event.order || event.order !== req.body?.remoteId?.trim() ||
+        result.is_rto === 'YES' || /cancel/i.test(event.status)))) {
+      return res.status(409).json({ success: false, message: 'Check the Shipmozo order ID, AWB and shipment status.' });
+    }
+    const updatedOrder = await receiveShipment(event, shipmentStage(event.status),
+      linking ? { linkId: order._id } : { trackingId: order._id });
+    if (!updatedOrder) return res.status(409).json({ success: false, message: 'Shipment conflict, older update or closed order. Refresh and verify the AWB.' });
     if (updatedOrder?.status === 'Delivered') {
       await Wallet.creditDeliveredOrder({
         orderId: updatedOrder.orderId,

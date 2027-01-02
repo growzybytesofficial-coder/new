@@ -1,11 +1,8 @@
 import { priceLine } from '../../../shared/price.mjs';
 import { getWholesalePrice } from './storefrontProduct.js';
 
-export const DEFAULT_BULK_PRICING = [
-  { minQty: 5, type: 'discount', value: 5 },
-  { minQty: 20, type: 'discount', value: 12 },
-  { minQty: 50, type: 'discount', value: 20 },
-];
+import { DEFAULT_BULK_PRICING } from '../../../shared/bulkProduct.mjs';
+export { DEFAULT_BULK_PRICING };
 
 const invalidBulkPricing = (message) => {
   const error = new Error(message);

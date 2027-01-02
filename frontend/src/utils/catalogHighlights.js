@@ -1,5 +1,6 @@
+import { isProductOutOfStock } from '../../../shared/cartStock.mjs';
 export function catalogHighlights(products) {
-  const available = products.filter(item => Number(item.stock) > 0 && item.isActive !== false)
+  const available = products.filter(item => Number(item.stock) > 0 && !isProductOutOfStock(item) && item.isActive !== false)
   const best = available.filter(item => /^best[\s_-]*sellers?$/i.test(String(item.badge || '').trim()))
   const featured = available.filter(item => String(item.section || '').trim().toLowerCase() === 'featured'
     || String(item.badge || '').trim().toLowerCase() === 'popular')

@@ -1,3 +1,5 @@
+import BulkEditor from './BulkEditor.jsx';
+import { saveRecords } from '../utils/saveRecords.js';
 import { billingText } from '../../../shared/billing.mjs'
 import { lookupPin } from '../../../shared/pincode.mjs'
 import OrderBillEditor from './OrderBillEditor.jsx'
@@ -28,6 +30,75 @@ import { orderExportColumns } from '../utils/dataTransfer.js';
 import { apiFetch } from '../utils/api.js';
 import useAdminPageSize from '../hooks/useAdminPageSize.js';
 
+const orderCompany = order => order.billingAddress?.company?.trim() || order.companyName?.trim() || ''
+const companyHtml = order => orderCompany(order).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+
+function ShippingLabel({ label, awb }) {
+  const [url, setUrl] = useState('');
+  React.useEffect(() => {
+    const href = URL.createObjectURL(label);
+    setUrl(href);
+    return () => URL.revokeObjectURL(href);
+  }, [label]);
+  if (!url) return null;
+  const pdf = label.type === 'application/pdf';
+  return <div className="w-full space-y-2 rounded-xl border border-slate-200 p-3">
+    <div className="flex flex-wrap gap-4 text-xs font-bold text-blue-800">
+      <a href={url} download={`Shipmozo-${awb}.${pdf ? 'pdf' : label.type.split('/')[1]}`}>Download label</a>
+      <a href={url} target="_blank" rel="noopener noreferrer">Open full size / Print</a>
+    </div>
+    {pdf ? <iframe title="Shipping label" src={url} className="h-96 w-full" />
+      : <img src={url} alt={`Shipping label for AWB ${awb}`} className="mx-auto max-h-96 max-w-full object-contain" />}
+  </div>;
+}
+
+function ShippingDetails({ order }) {
+  const parcel = order.shipmozoPackage || {};
+  const event = order.shipmozoEvent || {};
+  const rate = parcel.selectedRate;
+  const sections = [
+    ['Shipment', { 'Shipmozo order': order.shipmozoOrderId, Reference: order.shipmozoReferenceId,
+      Courier: order.shipmozoCourier || rate?.name, AWB: order.trackingNumber, Status: order.shipmozoStatus,
+      Booking: event.bookingStatus, Type: event.type, 'Status time': event.updated }],
+    ['Pickup & delivery', { 'Warehouse ID': parcel.warehouseId, Pickup: event.pickup,
+      'Expected delivery': event.eta || rate?.eta, 'Last location': event.location, Remarks: event.remark,
+      'Last API sync': event.syncedAt && new Date(event.syncedAt).toLocaleString('en-IN'),
+      'Last webhook': event.receivedAt && new Date(event.receivedAt).toLocaleString('en-IN') }],
+    ['Consignee', { Name: order.customerName, Phone: order.customerPhone, Email: order.customerEmail,
+      'Shipmozo recipient': event.deliveryName, 'Delivery phone': event.deliveryPhone,
+      Address: [order.shippingAddress, order.nearestLandmark, order.shippingArea, parcel.city || order.shippingCity,
+        parcel.state || order.shippingState, order.shippingPincode].filter(Boolean).join(', ') }],
+    ['Payment & documents', { Payment: order.paymentMethod,
+      'COD due': order.paymentMethod === 'COD' ? 'Rs. ' + (order.payableAmount ?? order.totalAmount) : 'None',
+      'Quoted freight': rate?.total != null && 'Rs. ' + rate.total, 'E-way bill': parcel.ewayBill }],
+  ];
+  return <div className="grid gap-2 sm:grid-cols-2">
+    {sections.map(([title, fields]) => <div key={title} className="rounded-xl border border-slate-200 p-3">
+      <h5 className="mb-2 text-xs font-bold text-slate-900">{title}</h5>
+      <dl className="space-y-1 text-[11px]">{Object.entries(fields).map(([label, value]) =>
+        <div key={label} className="flex justify-between gap-2">
+          <dt className="shrink-0 text-slate-500">{label}</dt>
+          <dd className="break-all text-right font-semibold text-slate-800">{value ? String(value) : '—'}</dd>
+        </div>)}</dl>
+    </div>)}
+    {order.trackingNumber && <div className="rounded-xl border border-slate-200 p-3 text-xs sm:col-span-2">
+      <strong>Package details</strong>
+      {parcel.boxes?.length ? parcel.boxes.map((box, i) => <div key={i}>
+        Box {i+1} &middot; {box.weight / 1000} kg &middot; {box.length} &times; {box.width} &times; {box.height} cm
+      </div>) : <p>Dimensions unavailable from tracking API</p>}
+    </div>}
+    {event.scans?.length > 0 && <details className="rounded-xl border border-slate-200 p-3 text-xs sm:col-span-2">
+      <summary className="cursor-pointer font-bold">Tracking history ({event.scans.length})</summary>
+      <ol className="mt-2 max-h-56 divide-y overflow-auto">
+        {event.scans.map((scan, index) => <li key={index} className="py-2">
+          <strong>{scan.status}</strong>
+          <div className="text-slate-600">{[scan.date, scan.location].filter(Boolean).join(' · ')}</div>
+        </li>)}
+      </ol>
+    </details>}
+  </div>;
+}
+
 export default function OrdersView({
   orders,
   setOrders,
@@ -48,6 +119,8 @@ export default function OrdersView({
   const [shipmozoConnected, setShipmozoConnected] = useState(false);
   const [shipmozoBusy, setShipmozoBusy] = useState(false);
   const [shipmentError, setShipmentError] = useState('');
+  const [shippingLabel, setShippingLabel] = useState(null);
+  const [loadingLabel, setLoadingLabel] = useState(false);
   const [quote, setQuote] = useState(null);
   const [shippingOnly, setShippingOnly] = useState(false);
   const [shipmozoPackage, setShipmozoPackage] = useState({ boxes: [] });
@@ -106,6 +179,18 @@ export default function OrdersView({
       .catch(() => setAiSensyConfigured(false));
   }, []);
 
+  React.useEffect(() => {
+    if (!shippingOnly || !selectedOrderForInvoice || shipmozoBusy) return;
+    const fresh = orders.find(row => row._id === selectedOrderForInvoice._id);
+    if (fresh && fresh !== selectedOrderForInvoice &&
+        (fresh.shipmozoEvent?.receivedAt !== selectedOrderForInvoice.shipmozoEvent?.receivedAt ||
+         fresh.trackingNumber !== selectedOrderForInvoice.trackingNumber)) {
+      setSelectedOrderForInvoice(fresh);
+      setTrackingNumber(fresh.trackingNumber || '');
+      setQuote(null);
+    }
+  }, [orders, shippingOnly, shipmozoBusy, selectedOrderForInvoice]);
+
   // Search/Filter logic
   const filteredOrders = orders.filter((o) => {
     const customerField = (o.customerName || '').toLowerCase();
@@ -115,7 +200,7 @@ export default function OrdersView({
     const term = orderSearchTerm.toLowerCase();
 
     const matchesSearch = 
-      customerField.includes(term) || 
+      customerField.includes(term) || orderCompany(o).toLowerCase().includes(term) ||
       emailField.includes(term) || 
       phoneField.includes(term) || 
       idField.includes(term);
@@ -160,24 +245,34 @@ export default function OrdersView({
   };
 
   const handleBulkDeleteOrders = async () => {
-    if (!selectedOrderIds.length || !window.confirm(`Delete ${selectedOrderIds.length} selected order(s)? This cannot be undone.`)) return;
+    if (!selectedOrderIds.length || !window.confirm(`Delete ${selectedOrderIds.length} selected order(s). This cannot be undone.`)) return;
     await Promise.all(selectedOrderIds.map(id => deleteOrder(id, false)));
     setSelectedOrderIds([]);
   };
 
-  const handleBulkUpdateOrders = async () => {
-    if (!selectedOrderIds.length) return;
-    const value = window.prompt('Set order status: Pending, Processing, Shipped, Delivered, or Cancelled');
-    if (!value) return;
-    const allowedStatuses = ['pending', 'processing', 'shipped', 'delivered', 'cancelled'];
-    if (!allowedStatuses.includes(value.trim().toLowerCase())) return;
-    const normalized = value.trim();
-    const status = normalized[0].toUpperCase() + normalized.slice(1).toLowerCase();
-    await Promise.all(selectedOrderIds.map(id => updateOrderStatus(id, status)));
-    setSelectedOrderIds([]);
+  const [bulkRows, setBulkRows] = useState(null);
+  const handleBulkUpdateOrders = () => {
+    const ids = new Set(selectedOrderIds);
+    setBulkRows(orders.filter(row => ids.has(row._id)));
+  };
+  const saveBulk = async (items, change, onProgress) => {
+    await saveRecords(items, async (id, patch) => {
+      const endpoint = change.key === 'status' ? 'status' : 'details';
+      const response = await apiFetch('/api/orders/' + encodeURIComponent(id) + '/' + endpoint, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success || !data.order) throw new Error(data.message || 'Order save failed');
+      return data.order;
+    }, (saved, failed) => {
+      setOrders(prev => prev.map(row => saved.has(row._id) ? { ...row, ...saved.get(row._id) } : row));
+      setSelectedOrderIds(failed);
+      if (failed.length) setBulkRows(prev => prev.filter(row => failed.includes(row._id)));
+    }, onProgress);
   };
 
   const openInvoiceModal = (order, shipping = false) => {
+    setShippingLabel(null);
     setShippingOnly(shipping);
     setProviderRequiresBill(false);
     setEwayBill(order.shipmozoPackage?.ewayBill || '');
@@ -199,11 +294,7 @@ export default function OrdersView({
 
   const runShipmozoAction = async (action, body) => {
     if (!selectedOrderForInvoice) return null;
-    const labelWindow = action === 'label' ? window.open('', '_blank') : null;
-    if (action === 'label' && !labelWindow) {
-      showToast('Allow pop-ups to open the shipping label.', 'error');
-      return null;
-    }
+    if (action === 'label') setLoadingLabel(true);
     setShipmentError('');
     setShipmozoBusy(true);
     try {
@@ -227,13 +318,18 @@ export default function OrdersView({
       if (!response.ok || !data.success) throw new Error(data.message || `Shipmozo ${action} failed`);
       if (data.order) {
         setOrders((current) => current.map((order) => order._id === data.order._id ? data.order : order));
-        setSelectedOrderForInvoice(data.order);
-        setTrackingNumber(data.order.trackingNumber || '');
+        if (action === 'rebook') openInvoiceModal(data.order, shippingOnly);
+        else setSelectedOrderForInvoice(current => current?._id === data.order._id ? data.order : current);
+        if (action !== 'track') setTrackingNumber(data.order.trackingNumber || '');
       }
       if (action === 'label') {
         if (!data.label) throw new Error('Shipmozo did not return a label');
-        const labelData = data.label.startsWith('data:') ? data.label : `data:image/png;base64,${data.label}`;
-        labelWindow.location.href = labelData;
+        const encoded = data.label.replace(/^data:[^,]*;base64,/i, '').replace(/\s/g, '');
+        const type = encoded.startsWith('iVBORw0KGgo') ? 'image/png' :
+          encoded.startsWith('JVBERi0') ? 'application/pdf' : encoded.startsWith('/9j/') ? 'image/jpeg' : null;
+        if (!type) throw new Error('Shipmozo returned an unsupported label format.');
+        const bytes = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
+        setShippingLabel({ awb: selectedOrderForInvoice.trackingNumber, file: new Blob([bytes], { type }) });
       } else if (action === 'rates') {
         setQuote({ parcel: body, rates: data.rates });
       } else if (action === 'track') {
@@ -243,14 +339,23 @@ export default function OrdersView({
       }
       return data;
     } catch (error) {
-      if (labelWindow) labelWindow.close();
       if (/e[- ]?way.*required/i.test(error.message)) setProviderRequiresBill(true);
       setShipmentError(error.message || 'Shipmozo request failed');
       return null;
     } finally {
+      if (action === 'label') setLoadingLabel(false);
       setShipmozoBusy(false);
     }
   };
+
+  React.useEffect(() => {
+    if (!shippingOnly || !shipmozoConnected || !selectedOrderForInvoice?.trackingNumber ||
+        !selectedOrderForInvoice.shipmozoOrderId || /^(delivered|returned|cancelled)$/i.test(selectedOrderForInvoice.status)) return;
+    const timer = window.setTimeout(() => {
+      if (!shipmozoBusy) runShipmozoAction('track');
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [shippingOnly, shipmozoConnected, selectedOrderForInvoice?._id, selectedOrderForInvoice?.trackingNumber]);
 
   const awaitingCourier = !selectedOrderForInvoice?.trackingNumber &&
     !selectedOrderForInvoice?.shipmozoPackage?.selectedRate &&
@@ -515,6 +620,7 @@ export default function OrdersView({
               <div>
                 <div class="section-label">Billing / Shipping Consignee</div>
                 <div class="cust-name">${o.customerName || 'Valued Customer'}</div>
+                ${orderCompany(o) ? '<div>Company: ' + companyHtml(o) + '</div>' : ''}
                 <div style="color: #475569; margin-top: 4px;">
                   <div>Mobile: ${o.customerPhone || 'N/A'}</div>
                   <div>Email: ${o.customerEmail || 'N/A'}</div>
@@ -553,7 +659,7 @@ export default function OrdersView({
                   <span>Coupon −₹${couponTotal.toFixed(2)} · Taxable Value:</span>
                   <span style="font-family: monospace;">₹${taxableVal.toLocaleString('en-IN')}</span>
                 </div>
-                ${processingFee > 0 ? `<div class="totals-row"><span>Processing fee:</span><span>₹${processingFee.toFixed(2)}</span></div>` : ""}
+                ${processingFee > 0 ? `<div class="totals-row"><span>Plateform Fess:</span><span>₹${processingFee.toFixed(2)}</span></div>` : ""}
                 ${taxBreakdown.map(row => `<div class="totals-row"><span>${row.label}</span><span>₹${row.amount.toFixed(2)}</span></div>`).join("")}
                 <div class="totals-row">
                   <span>Order total before wallet:</span>
@@ -660,7 +766,7 @@ export default function OrdersView({
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
             <input
               type="text"
-              placeholder="Search orders by ID, Name, Phone or Email..."
+              placeholder="Search orders by ID, Name, Company, Phone or Email..."
               className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-4 text-xs font-semibold text-slate-800 transition focus:border-red-500 focus:outline-none"
               value={orderSearchTerm}
               onChange={(e) => {
@@ -713,6 +819,8 @@ export default function OrdersView({
 
       {/* Orders Table */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+        {bulkRows && <BulkEditor type="orders" rows={bulkRows}
+          showToast={showToast} onSave={saveBulk} onClose={() => setBulkRows(null)} />}
         <BulkActionBar
           selectedCount={selectedOrderIds.length}
           totalCount={currentOrders.length}
@@ -721,7 +829,7 @@ export default function OrdersView({
           onClear={() => setSelectedOrderIds([])}
           onDelete={handleBulkDeleteOrders}
           onUpdate={handleBulkUpdateOrders}
-          updateLabel="Bulk Status"
+          updateLabel="Bulk Update"
         />
         {isFetchingOrders && orders.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20">
@@ -781,6 +889,9 @@ export default function OrdersView({
                             year: 'numeric'
                           })}
                         </div>
+                        {(o.shipmozoCourier || o.shipmozoStatus) && <div className="mt-1 text-[11px] font-semibold text-slate-700">
+                          {[o.shipmozoCourier, o.shipmozoStatus].filter(Boolean).join(' - ')}
+                        </div>}
                         {o.trackingNumber && (
                           <div className="mt-1.5 flex items-center gap-1 text-[10px] text-sky-700 font-bold">
                             <Truck size={10} />
@@ -792,6 +903,7 @@ export default function OrdersView({
                       {/* Customer Details */}
                       <td className="px-5 py-4 space-y-1">
                         <div className="font-black text-slate-900 leading-tight">{o.customerName}</div>
+                        {orderCompany(o) && <div className="text-[11px] font-bold text-slate-700 break-words">Company: {orderCompany(o)}</div>}
                         <div className="text-[11px] text-slate-500 flex items-center gap-1">
                           <Phone size={10} />
                           <a href={`tel:${o.customerPhone}`} className="hover:underline">{o.customerPhone}</a>
@@ -1001,6 +1113,7 @@ export default function OrdersView({
                 <div>
                   <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Billing / Shipping Consignee</h4>
                   <div className="font-black text-slate-800 text-sm">{selectedOrderForInvoice.customerName}</div>
+                  {orderCompany(selectedOrderForInvoice) && <div className="font-semibold text-slate-700">Company: {orderCompany(selectedOrderForInvoice)}</div>}
                   <div className="mt-1 space-y-0.5 font-medium text-slate-500">
                     <div>Mobile: {selectedOrderForInvoice.customerPhone}</div>
                     {selectedOrderForInvoice.alternatePhone && <div>Alternate: {selectedOrderForInvoice.alternatePhone}</div>}
@@ -1083,11 +1196,45 @@ export default function OrdersView({
                     Selected service: {selectedOrderForInvoice.shipmozoPackage.selectedRate.name} #{selectedOrderForInvoice.shipmozoPackage.selectedRate.id}
                   </p>
                 )}
+                <ShippingDetails order={selectedOrderForInvoice} />
                 {shipmentError && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-800">{shipmentError}</div>}
                 {!shipmozoConnected ? (
                   <p className="text-[11px] text-slate-500">Connect Shipmozo from Integration Apps before booking a courier.</p>
                 ) : (
                   <>
+                    {!selectedOrderForInvoice.trackingNumber && !selectedOrderForInvoice.shipmozoReferenceId &&
+                      !/^(cancelled|returned|delivered)$/i.test(selectedOrderForInvoice.status) && (
+                      <details key={selectedOrderForInvoice._id} className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs">
+                        <summary className="cursor-pointer font-bold text-blue-900">Link an existing Shipmozo shipment</summary>
+                        <form className="mt-2 grid gap-2" onSubmit={e => {
+                          e.preventDefault();
+                          const fields = Object.fromEntries(new FormData(e.currentTarget));
+                          if (window.confirm(`Confirm the recipient and COD amount match ${selectedOrderForInvoice.orderId}. Link AWB ${fields.awb} and replace the draft. The customer will see this tracking ID.`)) runShipmozoAction('link', fields);
+                        }}>
+                          <label>Shipmozo order ID<input required name="remoteId" className="block w-full rounded p-2" /></label>
+                          <label>AWB number<input required name="awb" className="block w-full rounded p-2" /></label>
+                          <button disabled={shipmozoBusy} className="rounded bg-blue-900 p-2 text-white">Verify &amp; link shipment</button>
+                        </form>
+                      </details>
+                    )}
+                    {selectedOrderForInvoice.shipmozoReferenceId && (
+                      <div className="rounded-lg border border-slate-200 p-3 text-xs space-y-2">
+                        <div>Shipmozo ref. {selectedOrderForInvoice.shipmozoReferenceId} &middot; {shipmozoPackage.city}, {shipmozoPackage.state}</div>
+                        {!selectedOrderForInvoice.trackingNumber && selectedOrderForInvoice.shipmozoPackage && boxes.map((box, index) => (
+                          <div key={index}>Box {index + 1} &middot; {box.weightKg} kg &middot; {box.length} &times; {box.width} &times; {box.height} cm</div>
+                        ))}
+                        {!/^(cancelled|returned|delivered|shipped)$/i.test(selectedOrderForInvoice.status) && (
+                          <button type="button" disabled={shipmozoBusy} className="font-bold text-red-700 underline"
+                            onClick={() => {
+                              const shipment = selectedOrderForInvoice;
+                              if (window.confirm(`Confirm you have already cancelled Shipmozo reference ${shipment.shipmozoReferenceId} in the seller panel. This clears the saved courier and AWB for rebooking. It does not cancel a live shipment.`)) {
+                                runShipmozoAction('rebook', { confirmedCancelled: true, referenceId: shipment.shipmozoReferenceId,
+                                  awb: shipment.trackingNumber || '', shipmentStatus: shipment.shipmozoStatus });
+                              }
+                            }}>Edit dimensions & rebook after cancelling in Shipmozo</button>
+                        )}
+                      </div>
+                    )}
                     {!awaitingCourier && !selectedOrderForInvoice.trackingNumber && (
                       <p className="text-xs text-slate-700">
                         {selectedOrderForInvoice.shipmozoCourier || 'Courier'} &middot; {selectedOrderForInvoice.shipmozoStatus === 'Courier assigned'
@@ -1182,7 +1329,7 @@ export default function OrdersView({
                       </>
                     )}
                     <div className="flex flex-wrap gap-2">
-                      {!selectedOrderForInvoice.shipmozoReferenceId ? (
+                      {!selectedOrderForInvoice.shipmozoReferenceId && !selectedOrderForInvoice.trackingNumber ? (
                         <button type="button" disabled={shipmozoBusy || billInvalid} onClick={pushOrderToShipmozo} className="rounded-lg bg-red-600 px-3 py-2 text-[10px] font-bold text-white disabled:opacity-50">
                           {shipmozoBusy ? 'Working…' : 'Push order to Shipmozo'}
                         </button>
@@ -1195,14 +1342,16 @@ export default function OrdersView({
                               Confirm & assign {selectedRate.name} #{selectedRate.id} &middot; &#8377;{selectedRate.total.toFixed(2)}
                             </button>
                           )}
-                          {(selectedOrderForInvoice.trackingNumber || selectedOrderForInvoice.shipmozoStatus === 'Courier assigned') &&
-                            !/^Pickup (scheduled|requested)$/i.test(selectedOrderForInvoice.shipmozoStatus) &&
+                          {selectedOrderForInvoice.shipmozoReferenceId && (selectedOrderForInvoice.trackingNumber || selectedOrderForInvoice.shipmozoStatus === 'Courier assigned') &&
+                            !/^Pickup (scheduled|requested|pending)$/i.test(selectedOrderForInvoice.shipmozoStatus) &&
                             !selectedOrderForInvoice.shipmozoPackage?.selectedRate?.autoPickup && (
                             <button type="button" disabled={shipmozoBusy} onClick={() => runShipmozoAction('schedule-pickup')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 disabled:opacity-50">Schedule pickup</button>
                           )}
                           {selectedOrderForInvoice.trackingNumber && <>
                             <button type="button" disabled={shipmozoBusy} onClick={() => runShipmozoAction('track')} className="rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-700 disabled:opacity-50">Sync tracking</button>
-                            <button type="button" disabled={shipmozoBusy} onClick={() => runShipmozoAction('label')} className="rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-700 disabled:opacity-50">Get label</button>
+                            <button type="button" disabled={shipmozoBusy} onClick={() => runShipmozoAction('label')} className="rounded-lg border border-slate-200 px-3 py-2 text-[10px] font-bold text-slate-700 disabled:opacity-50">{loadingLabel ? 'Fetching label…' : 'Get label'}</button>
+                            {shippingLabel?.awb === selectedOrderForInvoice.trackingNumber &&
+                              <ShippingLabel label={shippingLabel.file} awb={shippingLabel.awb} />}
                           </>}
                         </>
                       )}
@@ -1248,7 +1397,7 @@ export default function OrdersView({
                     <span>Coupon −₹{couponTotal.toFixed(2)} · Taxable Value:</span>
                     <span className="font-mono text-slate-800">₹{taxableVal.toLocaleString('en-IN')}</span>
                   </div>
-                  {processingFee > 0 && <div className="flex justify-between"><span>Processing fee:</span><span>₹{processingFee.toFixed(2)}</span></div>}
+                  {processingFee > 0 && <div className="flex justify-between"><span>Plateform Fess:</span><span>₹{processingFee.toFixed(2)}</span></div>}
                   {taxBreakdown.map(row => (
                     <div key={row.label} className="flex justify-between">
                       <span>{row.label}</span><span>₹{row.amount.toFixed(2)}</span>

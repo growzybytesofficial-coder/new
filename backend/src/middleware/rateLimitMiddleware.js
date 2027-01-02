@@ -147,6 +147,7 @@ export const verifyOtpLimiter = [
   customerLimit(10, 'verification code', req => req.body?.challengeId
     ? `otp:${hashRateLimitIdentity(req.body.challengeId)}` : `invalid:${req.ip}`),
 ];
+export const gstLookupLimiter = customerLimit(10, 'network');
 export const authLimiter = customerLimit(10, 'network');
 
 // Public Inquiry submission limiter

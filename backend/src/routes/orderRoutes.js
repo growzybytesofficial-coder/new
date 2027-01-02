@@ -178,6 +178,9 @@ router.post('/', protect, customerOnly, async (req, res) => {
       whatsappOptIn = false,
       useWallet = false,
     } = req.body;
+    if (!['COD', 'Wallet'].includes(paymentMethod ?? 'COD') || (paymentMethod === 'Wallet' && useWallet !== true)) {
+      return res.status(400).json({ success: false, message: 'Use Cashfree checkout for online payments.' });
+    }
     const billingAddress = readBilling(req.body.billingAddress);
 
     if (String(req.user.email || '').trim().toLowerCase() !== String(customerEmail || '').trim().toLowerCase()) {
@@ -247,6 +250,7 @@ router.post('/', protect, customerOnly, async (req, res) => {
       customerPhone,
       alternatePhone: String(alternatePhone || '').trim() || null,
       billingAddress,
+      companyName: (String(req.body.companyName || '').trim() || String(req.user.companyName || '').trim()).slice(0, 255),
       shippingAddress: String(shippingAddress).trim(),
       nearestLandmark: String(nearestLandmark || '').trim() || null,
       shippingArea: String(shippingArea).trim(),
@@ -498,13 +502,13 @@ router.post('/invoice/email', protectAdminRoute('manage', 'invoices'), async (re
     const emailResult = await sendEmail({
       to,
       subject: `IT SAATHI - Tax Invoice #${invoiceNumber || 'INV'}`,
-      text: `Hello ${customerName || 'Customer'},\n\nPlease find details for Tax Invoice #${invoiceNumber || 'INV'}. ${processingFee ? "Processing fee: ₹" + processingFee + ". " : ""}Order total: ₹${orderTotal}.${walletApplied > 0 ? ` Wallet applied: ₹${walletApplied}.` : ''} Final amount due: ₹${totalAmount}.\n\nThank you for choosing IT SAATHI.`,
+      text: `Hello ${customerName || 'Customer'},\n\nPlease find details for Tax Invoice #${invoiceNumber || 'INV'}. ${processingFee ? "Plateform Fess: ₹" + processingFee + ". " : ""}Order total: ₹${orderTotal}.${walletApplied > 0 ? ` Wallet applied: ₹${walletApplied}.` : ''} Final amount due: ₹${totalAmount}.\n\nThank you for choosing IT SAATHI.`,
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px;">
           <h2 style="color: #0066cc;">IT SAATHI - Tax Invoice</h2>
           <p>Hello <strong>${customerName || 'Customer'}</strong>,</p>
           <p>Your invoice <strong>#${invoiceNumber || 'INV'}</strong> has been processed.</p>
-          ${processingFee ? `<p><strong>Processing fee:</strong> ₹${processingFee}</p>` : ""}
+          ${processingFee ? `<p><strong>Plateform Fess:</strong> ₹${processingFee}</p>` : ""}
           <p><strong>Order total:</strong> ₹${orderTotal}</p>
           ${walletApplied > 0 ? `<p><strong>Wallet applied:</strong> -₹${walletApplied}</p>` : ''}
           <p><strong>Final amount due:</strong> ₹${totalAmount}</p>

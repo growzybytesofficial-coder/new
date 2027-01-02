@@ -1,9 +1,10 @@
 import dotenv from 'dotenv';
+import { startShipmentSync } from './services/shipmentSync.js';
 import http from 'http';
 import net from 'net';
 import path from 'path';
 import fs from 'fs';
-import connectDB from './config/db.js';
+import { database } from './config/db.js';
 import app, { setupFrontendRouting } from './app.js';
 
 const currentDirectory = process.cwd();
@@ -79,14 +80,7 @@ async function resolveServerPort() {
 }
 
 async function startServer() {
-  let databaseReady = false;
-  try {
-    await connectDB();
-    databaseReady = true;
-  } catch (err) {
-    console.error('MySQL connection failed; starting with database-dependent API disabled:', err.message);
-  }
-  app.locals.databaseReady = databaseReady;
+  await database.refresh();
 
   // Setup routing and middleware
   try {
@@ -96,25 +90,34 @@ async function startServer() {
   }
 
   const host = '0.0.0.0';
-  const port = await resolveServerPort();
+  const preferredPort = await resolveServerPort();
+  let port = preferredPort;
+  const managedDev = process.env.NODE_ENV === 'development' &&
+    process.env.ITSAATHI_DEV_LAUNCHER === '1' && process.connected;
   const srv = http.createServer(app);
 
   srv.on('error', (err) => {
+    if (managedDev && err.code === 'EADDRINUSE' && port < preferredPort + 20) {
+      console.warn(`[dev] Port ${port} is busy. Trying ${port + 1}.`);
+      port += 1;
+      process.env.PORT = String(port);
+      srv.listen(port, host);
+      return;
+    }
     console.error(`Server could not listen on port ${port}:`, err.message);
     process.exit(1);
   });
 
-  srv.on('error', (err) => {
-    console.error(`⚠️ Server listener notice on port ${port}:`, err.message);
-  });
-
-  srv.listen(port, host, () => {
+  srv.once('listening', () => {
+    srv.once('close', startShipmentSync());
+    if (managedDev) process.send({ type: 'listening', port });
     console.log(`====================================================`);
     console.log(`📡 IT SAATHI Server bound to http://${host}:${port}`);
     console.log(`🚀 Mode: ${process.env.NODE_ENV || 'production'}`);
     console.log(`====================================================`);
   });
 
+  srv.listen(port, host);
   const handleShutdown = (signal) => {
     console.log(`Received ${signal}, closing HTTP listener gracefully...`);
     try {

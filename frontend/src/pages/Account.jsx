@@ -1,10 +1,12 @@
+import OrderPdfButton from '../components/OrderPdfButton.jsx'
 import ProfileOverview from '../components/ProfileOverview.jsx'
-import { changePin } from '../../../shared/pincode.mjs'
+import { getIndianStateName } from '../../../shared/invoiceTax.mjs'
+import { lookupPin, changePin } from '../../../shared/pincode.mjs'
 import PinHint from '../../../shared/PinHint.jsx'
 import { downloadOrderBill } from '../../../shared/downloadOrderBill.mjs'
 import { billLines, storeGstRate } from '../../../shared/invoiceTax.mjs'
 import { useStoreContact } from '../context/StoreContentContext.jsx'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { apiFetch } from '../utils/api.js'
 import { AUTH_STATE_EVENT_NAME } from '../data/liveProducts.js'
@@ -220,8 +222,74 @@ export default function Account() {
     }
   }
 
+  const [gstLoading, setGstLoading] = useState(false)
+  const [gstMessage, setGstMessage] = useState('')
+  const [gstResult, setGstResult] = useState(null)
+
+  const gstRequest = useRef(null)
+  useEffect(() => () => gstRequest.current?.abort(), [])
+
+  function updateGstin(value) {
+    const next = value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15)
+    if (next === regGstin) return
+    gstRequest.current?.abort()
+    gstRequest.current = null
+    setGstLoading(false)
+    if (gstResult) {
+      // Clear only values that still match the previous lookup.
+      for (const [key, setter] of Object.entries(businessFields)) {
+        setter(old => old === gstResult[key] ? '' : old)
+      }
+    }
+    setGstResult(null)
+    setGstMessage('')
+    setRegGstin(next)
+    if (next.length === 15) fetchBusiness(next)
+  }
+
+  const businessFields = { companyName: setRegCompanyName, pan: setRegPanNumber,
+    address: setRegAddress, area: setRegArea, pincode: setRegPincode, city: setRegCity, state: setRegState }
+
+  async function fetchBusiness(gstin) {
+    if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/.test(gstin)) {
+      setGstMessage('Enter a valid 15-character GSTIN to fetch details.')
+      return
+    }
+    const controller = new AbortController()
+    gstRequest.current = controller
+    const timer = setTimeout(() => controller.abort(), 12000)
+    setGstLoading(true)
+    let business
+    try {
+      const res = await apiFetch('/api/auth/gst-details', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ gstin }), signal: controller.signal
+      })
+      if (res.ok) business = (await res.json()).business
+    } catch {
+      // PAN and state can still be derived locally.
+    } finally {
+      clearTimeout(timer)
+    }
+    if (gstRequest.current !== controller) return
+    gstRequest.current = null
+    setGstLoading(false)
+    const place = lookupPin(business?.pincode)
+    const details = { ...business, pan: gstin.slice(2, 12),
+      city: business?.city || place?.city,
+      state: business?.state || place?.state || getIndianStateName(gstin.slice(0, 2)) }
+    for (const [key, setter] of Object.entries(businessFields)) {
+      if (details[key]) setter(old => old || details[key])
+    }
+    setGstResult(details)
+    setGstMessage(business?.companyName
+      ? 'Found: ' + business.companyName + '. Please review your details.'
+      : 'Check your PAN and state. Enter the company name and address. Your PIN code fills in the city and state.')
+  }
+
   const handleRegister = async (e) => {
     e.preventDefault()
+    if (gstLoading) return
     setErrorMsg('')
     setSuccessMsg('')
     setActionLoading(true)
@@ -233,7 +301,7 @@ export default function Account() {
       role: regRole,
       companyName: regRole === 'wholesaler' ? regCompanyName : '',
       panNumber: regPanNumber,
-      gstin: regGstin,
+      gstin: regRole === 'wholesaler' ? regGstin : '',
       referralCode: regReferralCode.trim(),
       dateOfBirth: regDateOfBirth,
       address: regAddress,
@@ -583,7 +651,7 @@ export default function Account() {
                     disabled={actionLoading}
                     className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 px-4 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
                   />
-                  <p className="text-xs text-slate-500">We'll send a 6-digit OTP to your registered mobile number or email.</p>
+                  <p className="text-xs text-slate-500">We'll send a 6-digit OTP by WhatsApp to your registered mobile number or by email.</p>
 
                   <button
                     type="submit"
@@ -597,13 +665,14 @@ export default function Account() {
 
               {/* REGISTER FORM */}
               {!otpChallenge && authMode === 'register' && (
-                <form onSubmit={handleRegister} className="space-y-4 text-sm">
+                <form onSubmit={handleRegister} className="text-sm">
+                  <fieldset className="min-w-0 space-y-4">
                   <div>
                     <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Account Type</label>
                     <div className="grid grid-cols-2 gap-3">
                       <button
                         type="button"
-                        onClick={() => setRegRole('customer')}
+                        aria-pressed={regRole === 'customer'} onClick={() => { updateGstin(''); setRegRole('customer') }}
                         className={`p-3 rounded-2xl border text-xs font-bold transition flex items-center justify-center gap-2 ${
                           regRole === 'customer'
                             ? 'border-red-600 bg-red-50/40 text-red-700'
@@ -611,11 +680,11 @@ export default function Account() {
                         }`}
                       >
                         <User size={16} />
-                        <span>Individual</span>
+                        <span>Customer</span>
                       </button>
                       <button
                         type="button"
-                        onClick={() => setRegRole('wholesaler')}
+                        aria-pressed={regRole === 'wholesaler'} onClick={() => setRegRole('wholesaler')}
                         className={`p-3 rounded-2xl border text-xs font-bold transition flex items-center justify-center gap-2 ${
                           regRole === 'wholesaler'
                             ? 'border-red-600 bg-red-50/40 text-red-700'
@@ -628,6 +697,23 @@ export default function Account() {
                     </div>
                   </div>
 
+                  {regRole === 'wholesaler' && (
+                    <div>
+                      <label htmlFor="reg-gst" className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">GSTIN / UIN Number (Optional)</label>
+                      <div className="flex flex-wrap gap-2">
+                        <input id="reg-gst" className="min-w-0 flex-auto rounded-xl border border-slate-300 px-4 py-3 uppercase" placeholder="Enter GSTIN / UIN" autoCapitalize="characters" spellCheck={false}
+                          value={regGstin} onChange={e => updateGstin(e.target.value)}
+                          pattern="[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]" title="Enter a valid 15-character GSTIN" />
+                      </div>
+                      <p role="status" className={gstResult?.companyName ? 'mt-2 text-emerald-700' : 'mt-2 text-slate-600'}>{gstLoading ? 'Checking details...' : gstMessage || 'Enter your GSTIN to fill in your PAN and state.'}</p>
+                      {gstResult && !gstResult.companyName && (
+                        <a href="https://services.gst.gov.in/services/searchtp" target="_blank" rel="noopener noreferrer"
+                          className="mt-2 inline-block font-semibold text-blue-700 underline">
+                          Check company details on the GST portal
+                        </a>
+                      )}
+                    </div>
+                  )}
                   <div className="grid gap-4 sm:grid-cols-2">
                   <div>
                     <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Full Name</label>
@@ -697,22 +783,6 @@ export default function Account() {
                     <p id="birthday-hint" className="mt-1.5 text-xs text-slate-400">Share your birthday so we can send you a little surprise.</p>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">GSTIN / UIN Number (Optional)</label>
-                    <div className="relative">
-                      <FileText className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                      <input
-                        type="text"
-                        placeholder="Enter GSTIN / UIN number"
-                        value={regGstin}
-                        onChange={(e) => setRegGstin(e.target.value.toUpperCase())}
-                        maxLength={15}
-                        pattern="[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z][A-Za-z0-9][Zz][A-Za-z0-9]"
-                        title="Enter a valid 15-character GSTIN"
-                        className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 py-3 pl-10 pr-4 outline-none transition focus:border-red-500 focus:bg-white focus:ring-2 focus:ring-red-100 font-medium"
-                      />
-                    </div>
-                  </div>
                   </div>
 
                   <div className="grid gap-4 sm:grid-cols-2">
@@ -831,11 +901,12 @@ export default function Account() {
 
                   <button
                     type="submit"
-                    disabled={actionLoading}
+                    disabled={actionLoading || gstLoading}
                     className="w-full rounded-full bg-slate-950 py-3.5 text-sm font-bold text-white transition hover:bg-red-600 focus:ring-4 focus:ring-red-100 disabled:opacity-50 mt-2 shadow-md inline-flex items-center justify-center gap-2"
                   >
                     {actionLoading ? 'Sending OTP...' : 'Send WhatsApp OTP'}
                   </button>
+                  </fieldset>
                 </form>
               )}
             </div>
@@ -884,7 +955,7 @@ export default function Account() {
                   {[
                     { id: 'profile', label: 'My Profile', icon: User },
                     { id: 'orders', label: 'Order History', icon: ShoppingBag },
-                    { id: 'bills', label: 'Bill', icon: FileText },
+                    { id: 'bills', label: 'GST BILL', icon: FileText },
                     { id: 'addresses', label: 'Address Book', icon: MapPin },
                     { id: 'wholesale', label: 'Wholesale & B2B', icon: Building, cond: user.role === 'wholesaler' }
                   ].map(tab => {
@@ -1063,16 +1134,17 @@ export default function Account() {
               {/* ORDER HISTORY TAB PANEL */}
               {activeTab === 'bills' && (
                 <section className="space-y-4 rounded-3xl border border-slate-200 bg-white p-5 sm:p-7">
-                  <h2 className="flex items-center gap-2 text-lg font-black"><FileText size={20} className="text-red-600" />Bill</h2>
+                  <h2 className="flex items-center gap-2 text-lg font-black"><FileText size={20} className="text-red-600" />GST BILL</h2>
                   {isFetchingOrders ? <p role="status">Loading bills...</p> :
-                    !orders.some(o => o.billName) ? <p className="text-sm text-slate-500">Your bills will appear here once uploaded.</p> :
-                    orders.filter(o => o.billName).map(order => (
+                    !orders.length ? <p className="text-sm text-slate-500">Your bills will appear here after checkout.</p> :
+                    orders.map(order => (
                       <article key={order._id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 p-4">
                         <div className="min-w-0 [overflow-wrap:anywhere]">
-                          <h3 className="font-bold">{order.billName}</h3>
+                          <h3 className="font-bold">{order.billName || 'Order PDF'}</h3>
                           <p className="text-xs text-slate-500">Order {order.orderId} | {new Date(order.createdAt).toLocaleDateString('en-IN')}</p>
                         </div>
-                        <button type="button" className="rounded-full bg-red-700 px-4 py-2 text-sm font-bold text-white"
+                        <OrderPdfButton order={order} />
+                        {order.billName && <button type="button" className="rounded-full bg-red-700 px-4 py-2 text-sm font-bold text-white"
                           onClick={async () => {
                             setErrorMsg('')
                             try {
@@ -1081,7 +1153,7 @@ export default function Account() {
                               })
                               await downloadOrderBill(res, order)
                             } catch (err) { setErrorMsg(err.message) }
-                          }}>Download Bill</button>
+                          }}>Download uploaded bill</button>}
                       </article>
                     ))}
                 </section>
@@ -1159,6 +1231,12 @@ export default function Account() {
                               </div>
                             </div>
 
+                            {order.trackingNumber && (
+                              <div className="border-b border-slate-100 bg-blue-50 px-4 py-3 text-xs text-slate-800">
+                                <div>Tracking ID (AWB) <strong className="select-all break-all font-mono">{order.trackingNumber}</strong></div>
+                                <div>{[order.shipmozoCourier, order.shipmozoStatus].filter(Boolean).join(' - ')}</div>
+                              </div>
+                            )}
                             {/* Order Body */}
                             <div className="p-3 sm:p-5 space-y-4 text-xs font-medium">
                               
@@ -1187,19 +1265,18 @@ export default function Account() {
                                 </div>
                                 <div>
                                   <span className="block font-black text-slate-700 uppercase tracking-wide text-[9px] mb-1">Billing Summary</span>
-                                  {order.processingFee > 0 && <p>Processing fee: ₹{order.processingFee}</p>}
+                                  {order.processingFee > 0 && <p>Plateform Fess: ₹{order.processingFee}</p>}
                                   <p>Payment: <span className="font-bold">{order.paymentMethod === 'COD'
                                     ? 'Cash on Delivery (COD)'
-                                    : order.paymentMethod === 'Razorpay'
-                                      ? 'Razorpay'
-                                      : 'UPI Scan'}</span></p>
-                                  {order.paymentMethod === 'Razorpay' && (
+                                    : order.paymentMethod}</span></p>
+                                  {['Razorpay', 'Cashfree', 'Wallet'].includes(order.paymentMethod) && (
                                     <p className="mt-1">Payment status: <span className="font-bold">{order.paymentStatus || 'Authorized'}</span></p>
                                   )}
                                   <p className="mt-1">For delivery dispatch queries, our support executive can assist with your transaction.</p>
                                 </div>
                               </div>
 
+                              <OrderPdfButton order={order} />
                               <div className="flex justify-between items-center flex-wrap gap-2 pt-1">
                                 <span className="text-[10px] text-slate-400">Order Ref: #{order.orderId}</span>
                                 <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-100 px-3 py-1 rounded-lg">

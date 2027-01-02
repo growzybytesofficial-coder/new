@@ -42,7 +42,7 @@ export default function BillButton({ order, items, wallet, total, rate, shipping
     ['Coupon', -sum('couponDiscount') || 0],
     ['Taxable Amt', sum('taxableAmount')],
     ...taxes.map(row => ['+ ' + row.label, row.amount]),
-    ...(fee > 0 ? [['Processing fee', fee]] : []),
+    ...(fee > 0 ? [['Plateform Fess', fee]] : []),
     ['Total incl. GST', amount],
     ['Wallet', -credit || 0],
     ['Final amount', order?.payableAmount ?? amount - credit],

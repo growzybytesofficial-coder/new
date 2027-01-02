@@ -120,18 +120,22 @@ export default function Footer() {
             </div>
             {instagramPosts.length > 0 && (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {instagramPosts.slice(0, 6).map((postUrl) => {
+                {instagramPosts.slice(0, 6).map((postUrl, index) => {
                   const postPath = new URL(postUrl).pathname.replace(/\/+$/, '')
                   return (
+                    <div key={postUrl} className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white">
                     <iframe
-                      key={postUrl}
-                      src={`https://www.instagram.com${postPath}/embed`}
-                      title="IT SAATHI Instagram post"
+                      src={`https://www.instagram.com${postPath}/embed/`}
+                      title={`IT SAATHI Instagram post ${index + 1}`}
                       loading="lazy"
                       referrerPolicy="strict-origin-when-cross-origin"
-                      className="h-[440px] w-full rounded-2xl border border-slate-200 bg-slate-50"
+                      className="block h-[500px] w-full border-0 bg-slate-50"
                       allow="clipboard-write; encrypted-media; picture-in-picture; web-share"
                     />
+                    <a href={postUrl} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center gap-2 py-3 text-xs font-bold text-fuchsia-800 hover:underline">
+                      View post on Instagram <ExternalLink size={13} />
+                    </a>
+                    </div>
                   )
                 })}
               </div>
@@ -413,7 +417,7 @@ export default function Footer() {
             {/* Payment & Security badges */}
             <div className="flex flex-wrap items-center justify-center gap-2">
               <span className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 shadow-xs">
-                UPI Scan &amp; Pay
+                Cashfree UPI &amp; Cards
               </span>
               <span className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 shadow-xs">
                 Net Banking

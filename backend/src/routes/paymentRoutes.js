@@ -7,11 +7,8 @@ import { protect, customerOnly } from '../middleware/authMiddleware.js';
 import { requireAdminPermission } from '../middleware/adminMiddleware.js';
 import { calculateVerifiedOrder } from './orderRoutes.js';
 import Wallet from '../models/Wallet.js';
-import {
-  getRazorpayClient,
-  getRazorpayConfiguration,
-  verifyHmacSignature,
-} from '../services/razorpayPaymentService.js';
+import { verifyHmacSignature } from '../services/razorpayPaymentService.js';
+import { cashfreeConfig, createCashfreeOrder, confirmCashfree, validCashfreeWebhook } from '../services/cashfree.js';
 
 const router = express.Router();
 
@@ -28,9 +25,11 @@ const parseJson = (value, fallback = null) => {
   }
 };
 
+// Row 1 belongs to Razorpay. Test activation must not enable live payments.
+const gatewaySettingsId = mode => mode === 'production' ? 2 : 3;
 const getGatewayStatus = async () => {
-  const [rows] = await query('SELECT enabled FROM payment_gateway_settings WHERE id = 1 LIMIT 1');
-  const configuration = getRazorpayConfiguration();
+  const configuration = cashfreeConfig();
+  const [rows] = await query('SELECT enabled FROM payment_gateway_settings WHERE id = ? LIMIT 1', [gatewaySettingsId(configuration.mode)]);
   const enabled = rows[0]?.enabled === true || rows[0]?.enabled === 1 || rows[0]?.enabled === '1';
   return {
     ...configuration,
@@ -112,7 +111,7 @@ const recordSuccessfulPayment = async (transaction, payment, source, providerEve
         ...checkout,
         orderId: `JIT-${transaction.id.slice(0, 10).toUpperCase()}`,
         totalAmount: Number(transaction.amount),
-        paymentMethod: 'Razorpay',
+        paymentMethod: checkout.paymentMethod,
         paymentStatus: paidStatus,
         razorpayOrderId: transaction.razorpayOrderId,
         razorpayPaymentId: payment.id,
@@ -170,11 +169,11 @@ router.get('/config', async (req, res) => {
     return res.status(200).json({
       success: true,
       enabled: status.enabled,
-      keyId: status.enabled ? status.keyId : '',
+      provider: 'Cashfree', mode: status.mode,
       currency: 'INR',
     });
   } catch (error) {
-    console.error('Unable to read Razorpay configuration:', error.message);
+    console.error('Unable to read Cashfree configuration:', error.message);
     return res.status(503).json({ success: false, message: 'Payment configuration is temporarily unavailable.' });
   }
 });
@@ -183,7 +182,7 @@ router.post('/checkout', protect, customerOnly, async (req, res) => {
   try {
     const status = await getGatewayStatus();
     if (!status.enabled) {
-      return res.status(503).json({ success: false, message: 'Razorpay is not currently enabled.' });
+      return res.status(503).json({ success: false, message: 'Cashfree is not currently enabled.' });
     }
 
     const body = req.body || {};
@@ -215,7 +214,7 @@ router.post('/checkout', protect, customerOnly, async (req, res) => {
       return res.status(400).json({
         success: false,
         message: body.useWallet
-          ? 'Turn off wallet redemption to use Razorpay. Wallet redemption remains available with COD and UPI.'
+          ? 'Turn off wallet redemption to use Razorpay. Wallet redemption remains available with COD.'
           : 'Please provide valid checkout fields.',
       });
     }
@@ -230,19 +229,14 @@ router.post('/checkout', protect, customerOnly, async (req, res) => {
       : await Wallet.getCashbackPerDeliveredOrder();
     const totalAmount = Math.round(verified.totalAmount * 100) / 100;
     const transactionId = randomBytes(16).toString('hex');
-    const razorpay = getRazorpayClient();
-    const providerOrder = await razorpay.orders.create({
-      amount: Math.round(totalAmount * 100),
-      currency: 'INR',
-      receipt: transactionId,
-      notes: { paymentAttemptId: transactionId },
-    });
+    const providerOrder = await createCashfreeOrder(transactionId, totalAmount, phoneDigits, req.user.email);
     const checkoutData = {
       customerName: String(body.customerName).trim(),
       customerEmail: String(req.user.email).trim().toLowerCase(),
       customerPhone: String(body.customerPhone).trim(),
       alternatePhone: String(body.alternatePhone || '').trim() || null,
       billingAddress,
+      companyName: (String(body.companyName || '').trim() || String(req.user.companyName || '').trim()).slice(0, 255),
       shippingAddress: String(body.shippingAddress).trim(),
       nearestLandmark: String(body.nearestLandmark || '').trim() || null,
       shippingArea: String(body.shippingArea).trim(),
@@ -253,7 +247,7 @@ router.post('/checkout', protect, customerOnly, async (req, res) => {
       processingFee: verified.processingFee,
       gstRate: verified.gstRate,
       cashbackReward,
-      paymentMethod: 'Razorpay',
+      paymentMethod: 'Cashfree', gatewayMode: status.mode,
       couponApplied: body.couponApplied ? body.couponApplied.trim().toUpperCase() : null,
       whatsappOptIn: body.whatsappOptIn === true,
     };
@@ -276,7 +270,7 @@ router.post('/checkout', protect, customerOnly, async (req, res) => {
       transactionId,
       eventType: 'checkout.created',
       source: 'checkout',
-      details: { amount: totalAmount, currency: 'INR', razorpayOrderId: providerOrder.id },
+      details: { amount: totalAmount, currency: 'INR', cashfreeOrderId: providerOrder.id },
     });
 
     return res.status(201).json({
@@ -284,106 +278,32 @@ router.post('/checkout', protect, customerOnly, async (req, res) => {
       payment: {
         transactionId,
         orderId: providerOrder.id,
-        amount: providerOrder.amount,
-        currency: providerOrder.currency,
-        keyId: status.keyId,
-        name: checkoutData.customerName,
-        email: checkoutData.customerEmail,
-        phone: checkoutData.customerPhone,
+        paymentSessionId: providerOrder.session,
+        mode: status.mode,
       },
     });
   } catch (error) {
-    console.error('Unable to create Razorpay checkout:', error.message);
+    console.error('Unable to create Cashfree checkout:', error.message);
     return res.status(error.statusCode || 500).json({
       success: false,
-      message: error.statusCode ? error.message : 'Unable to start Razorpay checkout. Please try again.',
+      message: error.statusCode ? error.message : 'Unable to start Cashfree checkout. Please try again.',
     });
   }
 });
 
 router.post('/verify', protect, customerOnly, async (req, res) => {
-  const {
-    razorpay_order_id: razorpayOrderId,
-    razorpay_payment_id: razorpayPaymentId,
-    razorpay_signature: razorpaySignature,
-  } = req.body || {};
-  if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
-    return res.status(400).json({ success: false, message: 'Razorpay payment verification fields are required.' });
-  }
-
+  const id = req.body?.orderId;
+  if (!/^cf_[a-f0-9]{32}$/.test(id)) return res.sendStatus(400);
   try {
-    const transaction = await findTransaction(razorpayOrderId);
-    if (!transaction) return res.status(404).json({ success: false, message: 'Payment attempt not found.' });
-    if (String(transaction.customerEmail || '').trim().toLowerCase() !== String(req.user.email || '').trim().toLowerCase()) {
-      return res.status(404).json({ success: false, message: 'Payment attempt not found.' });
-    }
-
-    const signatureIsValid = verifyHmacSignature(
-      `${razorpayOrderId}|${razorpayPaymentId}`,
-      razorpaySignature,
-      process.env.RAZORPAY_KEY_SECRET
-    );
-    if (!signatureIsValid) {
-      await addPaymentEvent({
-        transactionId: transaction.id,
-        eventType: 'verification.rejected',
-        source: 'checkout',
-        details: { reason: 'invalid_signature' },
-      });
-      return res.status(400).json({ success: false, message: 'Payment signature could not be verified.' });
-    }
-
-    const payment = await getRazorpayClient().payments.fetch(razorpayPaymentId);
-    if (!validatePayment(transaction, payment)) {
-      await addPaymentEvent({
-        transactionId: transaction.id,
-        eventType: 'verification.rejected',
-        source: 'checkout',
-        details: { reason: 'payment_details_mismatch', paymentId: razorpayPaymentId },
-      });
-      return res.status(409).json({ success: false, message: 'Payment details did not match this order.' });
-    }
-
-    const order = await recordSuccessfulPayment(transaction, payment, 'checkout');
-    return res.status(200).json({
-      success: true,
-      message: 'Payment verified and order placed.',
-      order,
-    });
+    const tx = await findTransaction(id);
+    if (!tx || tx.customerEmail.toLowerCase() !== req.user.email.trim().toLowerCase()) return res.sendStatus(404);
+    const payment = await confirmCashfree(tx);
+    if (!payment) return res.status(409).json({ success: false, message: 'Payment not confirmed. If debited, check My Orders before paying again.' });
+    const order = await recordSuccessfulPayment(tx, payment, 'checkout', 'cf:paid:' + payment.id);
+    return res.json({ success: true, order });
   } catch (error) {
-    console.error('Razorpay payment verification failed:', error.message);
-    return res.status(502).json({
-      success: false,
-      message: 'Payment verification is temporarily unavailable. Do not retry the payment; refresh your orders shortly.',
-    });
-  }
-});
-
-router.post('/failure', protect, customerOnly, async (req, res) => {
-  const { transactionId, payment } = req.body || {};
-  if (typeof transactionId !== 'string' || !transactionId || !payment || typeof payment !== 'object') {
-    return res.status(400).json({ success: false, message: 'A payment attempt and failure response are required.' });
-  }
-  try {
-    const [rows] = await query('SELECT * FROM payment_transactions WHERE id = ? AND customerEmail = ? LIMIT 1', [
-      transactionId,
-      String(req.user.email || '').trim().toLowerCase(),
-    ]);
-    if (!rows[0]) return res.status(404).json({ success: false, message: 'Payment attempt not found.' });
-    await addPaymentEvent({
-      transactionId: rows[0].id,
-      eventType: 'checkout.failure_reported',
-      source: 'checkout',
-      details: {
-        paymentId: payment.id || null,
-        code: String(payment.error_code || '').slice(0, 128),
-        description: String(payment.error_description || '').slice(0, 500),
-      },
-    });
-    return res.status(200).json({ success: true });
-  } catch (error) {
-    console.error('Unable to record Razorpay payment failure:', error.message);
-    return res.status(500).json({ success: false, message: 'Unable to record payment activity.' });
+    console.error('Cashfree verification failed:', error.message);
+    return res.status(502).json({ success: false, message: 'Verification delayed. Check My Orders before paying again.' });
   }
 });
 
@@ -411,21 +331,49 @@ router.post('/cancel', protect, customerOnly, async (req, res) => {
     });
     return res.status(200).json({ success: true });
   } catch (error) {
-    console.error('Unable to record Razorpay checkout dismissal:', error.message);
+    console.error('Unable to record Cashfree checkout dismissal:', error.message);
     return res.status(500).json({ success: false, message: 'Unable to record payment activity.' });
   }
 });
 
 router.post('/webhook', async (req, res) => {
+  if (req.get('x-webhook-signature')) {
+    if (!validCashfreeWebhook(req.rawBody, req.get('x-webhook-timestamp'), req.get('x-webhook-signature'))) {
+      return res.sendStatus(401);
+    }
+    const { type, data } = req.body;
+    const id = data?.order?.order_id;
+    if (!/^cf_[a-f0-9]{32}$/.test(id)) return res.sendStatus(200);
+    try {
+      const tx = await findTransaction(id);
+      if (!tx || tx.checkoutData.paymentMethod !== 'Cashfree') return res.sendStatus(200);
+      if (tx.status === 'captured') return res.sendStatus(200);
+      if (type === 'PAYMENT_SUCCESS_WEBHOOK') {
+        const payment = await confirmCashfree(tx);
+        if (!payment) return res.sendStatus(503);
+        await recordSuccessfulPayment(tx, payment, 'webhook', 'cf:paid:' + payment.id);
+      } else if (['PAYMENT_FAILED_WEBHOOK', 'PAYMENT_USER_DROPPED_WEBHOOK'].includes(type) && data.payment?.cf_payment_id) {
+        await setFailedPayment(tx, {
+          id: String(data.payment.cf_payment_id), amount: Math.round(Number(tx.amount) * 100),
+          error_description: data.payment.payment_message || type
+        }, 'webhook', 'cf:failed:' + data.payment.cf_payment_id);
+      }
+      return res.sendStatus(200);
+    } catch (error) {
+      console.error('Cashfree webhook failed:', error.message);
+      return res.sendStatus(503);
+    }
+  }
+  // Continue reconciling older orders during migration.
   const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
   const signature = req.get('x-razorpay-signature');
   const providerEventId = req.get('x-razorpay-event-id') || null;
   if (!webhookSecret) {
-    return res.status(503).json({ success: false, message: 'Razorpay webhook secret is not configured.' });
+    return res.status(503).json({ success: false, message: 'Legacy webhook secret is not configured.' });
   }
   if (!Buffer.isBuffer(req.rawBody) ||
     !verifyHmacSignature(req.rawBody.toString('utf8'), signature, webhookSecret)) {
-    return res.status(400).json({ success: false, message: 'Invalid Razorpay webhook signature.' });
+    return res.status(400).json({ success: false, message: 'Invalid legacy webhook signature.' });
   }
 
   try {
@@ -440,6 +388,7 @@ router.post('/webhook', async (req, res) => {
     const eventType = String(req.body?.event || 'unknown');
     const payment = req.body?.payload?.payment?.entity;
     let transaction = payment?.order_id ? await findTransaction(payment.order_id) : null;
+    if (transaction?.checkoutData.paymentMethod === 'Cashfree') return res.sendStatus(400);
     if (transaction && eventType === 'payment.failed') {
       if (matchesTransaction(transaction, payment) && payment.status === 'failed') {
         await setFailedPayment(transaction, payment, 'webhook', providerEventId);
@@ -479,8 +428,8 @@ router.post('/webhook', async (req, res) => {
     }
     return res.status(200).json({ success: true });
   } catch (error) {
-    console.error('Unable to process Razorpay webhook:', error.message);
-    return res.status(500).json({ success: false, message: 'Unable to process Razorpay webhook.' });
+    console.error('Unable to process legacy webhook:', error.message);
+    return res.status(500).json({ success: false, message: 'Unable to process legacy webhook.' });
   }
 });
 
@@ -503,11 +452,11 @@ router.get('/activity', protectAdminRoute, async (req, res) => {
         enabled: settings.enabled,
         configured: settings.configured,
         mode: settings.mode,
-        keyId: settings.configured ? settings.keyId : '',
-        webhookConfigured: Boolean(process.env.RAZORPAY_WEBHOOK_SECRET),
+        provider: 'Cashfree',
       },
       payments: payments.map((payment) => ({
         ...payment,
+        provider: payment.razorpayOrderId.startsWith('cf_') ? 'Cashfree' : 'Razorpay',
         amount: Number(payment.amount) || 0,
       })),
       events: events.map((event) => ({ ...event, details: parseJson(event.details, {}) })),
@@ -523,17 +472,17 @@ router.put('/settings', protectAdminSettingsRoute, async (req, res) => {
     return res.status(400).json({ success: false, message: 'enabled must be a boolean.' });
   }
   try {
-    const configuration = getRazorpayConfiguration();
+    const configuration = cashfreeConfig();
     if (req.body.enabled && !configuration.configured) {
       return res.status(409).json({
         success: false,
-        message: 'Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET on the server before enabling payments.',
+        message: 'Set CASHFREE_APP_ID and CASHFREE_SECRET_KEY on the server before enabling payments.',
       });
     }
     await query(
-      `INSERT INTO payment_gateway_settings (id, enabled) VALUES (1, ?)
+      `INSERT INTO payment_gateway_settings (id, enabled) VALUES (?, ?)
        ON DUPLICATE KEY UPDATE enabled = VALUES(enabled)`,
-      [req.body.enabled ? 1 : 0]
+      [gatewaySettingsId(configuration.mode), req.body.enabled ? 1 : 0]
     );
     await addPaymentEvent({
       eventType: req.body.enabled ? 'gateway.enabled' : 'gateway.disabled',
@@ -547,13 +496,12 @@ router.put('/settings', protectAdminSettingsRoute, async (req, res) => {
         enabled: settings.enabled,
         configured: settings.configured,
         mode: settings.mode,
-        keyId: settings.configured ? settings.keyId : '',
-        webhookConfigured: Boolean(process.env.RAZORPAY_WEBHOOK_SECRET),
+        provider: 'Cashfree',
       },
     });
   } catch (error) {
-    console.error('Unable to update Razorpay settings:', error.message);
-    return res.status(500).json({ success: false, message: 'Unable to update Razorpay settings.' });
+    console.error('Unable to update Cashfree settings:', error.message);
+    return res.status(500).json({ success: false, message: 'Unable to update Cashfree settings.' });
   }
 });
 

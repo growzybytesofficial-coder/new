@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   isOtpAuthEnabled,
   isOtpEnabledForPurpose,
-  normalizeOtpPhone, beginOtpChallenge, verifyOtpChallenge,
+  normalizeOtpPhone, verifyOtpChallenge, sendSmsOtp,
 } from './msg91OtpService.js';
 
 test('OTP feature flag is read after environment configuration loads', () => {
@@ -32,15 +32,39 @@ test('Indian mobile numbers are normalized for MSG91', () => {
   assert.throws(() => normalizeOtpPhone('1234'), /valid mobile number/);
 });
 
-test('signup blocks missing providers and single-code verification', async () => {
-  const old = process.env.WHATSAPP_OTP_ENABLED;
-  try {
-    process.env.WHATSAPP_OTP_ENABLED = 'false';
-    await assert.rejects(beginOtpChallenge({ purpose: 'register', phone: '9000000000', email: 'test@example.com' }), { statusCode: 503 });
-    assert.equal(await verifyOtpChallenge('id', '123456', 'register'), false);
-    assert.equal(await verifyOtpChallenge('id', '123456', 'register', '123456'), false);
-  } finally {
-    if (old === undefined) delete process.env.WHATSAPP_OTP_ENABLED;
-    else process.env.WHATSAPP_OTP_ENABLED = old;
-  }
+function setSmsEnabled(t, enabled) {
+  const old = process.env.MSG91_OTP_ENABLED;
+  process.env.MSG91_OTP_ENABLED = String(enabled);
+  t.after(() => {
+    if (old === undefined) delete process.env.MSG91_OTP_ENABLED;
+    else process.env.MSG91_OTP_ENABLED = old;
+  });
+}
+
+test('disabled MSG91 cannot send even with explicit credentials', async t => {
+  setSmsEnabled(t, false);
+  const request = t.mock.method(globalThis, 'fetch', async () => Response.json({ type: 'success' }));
+  await assert.rejects(sendSmsOtp('919000000000', '123456', { authKey: 'mock', templateId: 'mock' }), { statusCode: 503 });
+  assert.equal(request.mock.callCount(), 0);
+  assert.equal(await verifyOtpChallenge('id', '12345', 'register'), false);
+});
+
+test('MSG91 sends the generated code and records the provider request ID', async t => {
+  setSmsEnabled(t, true);
+  const config = { authKey: 'test-key', templateId: 'test-template' };
+  const mock = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url.origin, 'https://control.msg91.com');
+    assert.equal(url.searchParams.get('mobile'), '919000000000');
+    assert.equal(url.searchParams.get('template_id'), config.templateId);
+    assert.equal(url.searchParams.get('otp'), '123456');
+    assert.deepEqual(JSON.parse(options.body), { OTP: '123456' });
+    assert.equal(url.searchParams.has('authkey'), false);
+    assert.equal(options.headers.authkey, config.authKey);
+    return Response.json({type: 'success', request_id: 'test-id'});
+  });
+  assert.equal(await sendSmsOtp('919000000000', '123456', config), 'test-id');
+  mock.mock.mockImplementation(async () => Response.json({ type: 'error' }));
+  await assert.rejects(sendSmsOtp('919000000000', '123456', config), { statusCode: 503 });
+  mock.mock.mockImplementation(async () => new Response('invalid'));
+  await assert.rejects(sendSmsOtp('919000000000', '123456', config), { statusCode: 503 });
 });

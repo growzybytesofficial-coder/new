@@ -1,3 +1,4 @@
+import BulkOffer from '../components/BulkOffer'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, Pause, Play, Plus, ShoppingBag } from 'lucide-react'
@@ -92,6 +93,7 @@ export default function CartSuggestions() {
               <h3 className="mt-1 line-clamp-2 break-words text-xs font-bold leading-4">{product.name}</h3>
             </Link>
             <p className="my-2 text-sm font-black text-slate-900">₹{formatPriceAmount(product.price)}</p>
+            <BulkOffer product={product} />
             <button type="button" onClick={() => addToCart(product)} aria-label={`Add ${product.name} to cart`}
               className="flex min-h-10 items-center justify-center gap-1 rounded-xl bg-red-50 text-xs font-bold text-red-700 transition hover:bg-red-600 hover:text-white">
               <Plus size={15} /> Add to cart

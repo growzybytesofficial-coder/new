@@ -1,3 +1,7 @@
+import BulkOffer from '../components/BulkOffer'
+import StockRequestModal from '../components/StockRequestModal'
+import { matchesProduct, normalizeProductSearch } from '../../../shared/productSearch.mjs';
+import { isProductOutOfStock } from '../../../shared/cartStock.mjs';
 import ProductPhoto from '../../../shared/ProductPhoto.jsx'
 import { useMemo, useState, useEffect } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
@@ -50,6 +54,7 @@ export default function Shop() {
   const [viewMode, setViewMode] = useState('grid') // 'grid' or 'list'
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
   const [pageLimit, setPageLimit] = useState(24)
+  const [requestProduct, setRequestProduct] = useState(null)
   const [quickViewProduct, setQuickViewProduct] = useState(null)
   const [products, setProducts] = useState(() => readCatalogProductsSync())
 
@@ -111,19 +116,13 @@ export default function Shop() {
     }
 
     if (search.trim()) {
-      const q = search.trim().toLowerCase()
-      filtered = filtered.filter(
-        (item) =>
-          item.name.toLowerCase().includes(q) ||
-          (item.categories || [item.category]).some((name) => String(name).toLowerCase().includes(q)) ||
-          item.sku?.toLowerCase().includes(q) ||
-          (item.short && item.short.toLowerCase().includes(q))
-      )
+      const q = normalizeProductSearch(search)
+      filtered = filtered.filter(item => matchesProduct(item, q))
     }
 
     if (budget) filtered = filtered.filter(item => Number(item.price) <= Number(budget))
     if (inStockOnly) {
-      filtered = filtered.filter(item => Number(item.stock) > 0)
+      filtered = filtered.filter(item => Number(item.stock) > 0 && !isProductOutOfStock(item))
     }
 
     if (onSaleOnly) {
@@ -461,6 +460,7 @@ export default function Shop() {
                             <div className="text-xs text-slate-400 line-through">₹{product.oldPrice}</div>
                           )}
                         </div>
+                        <BulkOffer product={product} />
                         <div className="flex items-center gap-2 w-full sm:w-auto">
                           <button
                             onClick={() => setQuickViewProduct(product)}
@@ -469,6 +469,12 @@ export default function Shop() {
                           >
                             <Eye size={14} />
                           </button>
+                          {isProductOutOfStock(product) ? (
+                            <button type="button" onClick={() => setRequestProduct(product)}
+                              className="rounded-xl bg-amber-500 py-2 px-4 text-xs font-bold text-white">
+                              Notify Me
+                            </button>
+                          ) : (
                           <button
                             onClick={() => {
                               addToCart(product, 1)
@@ -486,6 +492,7 @@ export default function Shop() {
                           >
                             Add to Cart
                           </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -607,6 +614,7 @@ export default function Shop() {
         </dialog>
       )}
 
+      <StockRequestModal product={requestProduct} isOpen={Boolean(requestProduct)} onClose={() => setRequestProduct(null)} />
       {/* Embedded Quick View Modal */}
       {quickViewProduct && (
         <QuickViewModal

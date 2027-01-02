@@ -50,3 +50,18 @@ export function allocateOrderAmounts(items, discount, tax) {
       totalWithTax: (amount - couponDiscount + gstAmount) / 100 };
   });
 }
+
+export const getWholesalePrice = (product) => {
+  const purchaseRate = Number(product.purchaseRate ?? product.purchase_rate);
+  const supplierMargin = Number(product.supplierMargin ?? product.supplier_margin);
+  if (Number.isFinite(purchaseRate) && purchaseRate > 0 && Number.isFinite(supplierMargin)) {
+    const calculatedSalePrice = applyPricePercentage(purchaseRate, supplierMargin);
+    if (calculatedSalePrice > 0) return calculatedSalePrice;
+  }
+
+  const salePrice = Number(product.salePrice ?? product.sale_price);
+  if (Number.isFinite(salePrice) && salePrice > 0) return salePrice;
+
+  const price = Number(product.price);
+  return Number.isFinite(price) ? price : 0;
+};

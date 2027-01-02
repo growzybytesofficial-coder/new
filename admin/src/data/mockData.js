@@ -63,8 +63,8 @@ export const defaultLogistics = [
 
 export const initialApps = [
   { id: 'APP01', name: 'WhatsApp Live Chat Widget', category: 'Support & Chat', icon: 'MessageSquare', status: 'Active', desc: 'Allows customers to chat directly with IT SAATHI support desk.' },
-  { id: 'APP02', name: 'Razorpay Payment Gateway', category: 'Payments', icon: 'ShieldAlert', status: 'Active', desc: 'Enables quick online checkouts via Cards, UPI, Netbanking, and Wallets.' },
-  { id: 'APP03', name: 'Shiprocket Delivery Integration', category: 'Logistics', icon: 'Truck', status: 'Inactive', desc: 'Sync tracking numbers automatically with major Indian shipping companies.' },
+  { id: 'APP02', name: 'Cashfree Payment Gateway', category: 'Payments', icon: 'ShieldAlert', status: 'Active', desc: 'Enables quick online checkouts via Cards, UPI, Netbanking, and Wallets.' },
+  { id: 'APP03', name: 'Shipmozo Delivery', category: 'Logistics', icon: 'Truck', status: 'Inactive', desc: 'Book shipments, print labels and sync courier tracking with Shipmozo.' },
   { id: 'APP04', name: 'Twilio OTP SMS Verifier', category: 'Security', icon: 'Bell', status: 'Inactive', desc: 'Verify customer phone registration with standard OTP verification codes.' }
 ];
 
