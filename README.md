@@ -211,3 +211,5 @@ Make sure the API allows the storefront and admin origins in `CLIENT_URL` and
 editing them in a local environment does not automatically copy them to
 Hostinger. Update the banners through the admin panel connected to the
 production API/database.
+#   i t s a a t h i  
+ 
